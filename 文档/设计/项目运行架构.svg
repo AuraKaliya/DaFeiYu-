@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1244" viewBox="0 0 1560 1244" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+  <title id="title">大肥鱼项目运行架构</title>
+  <desc id="desc">桌面与普通终端通过本地管道接入常驻本体。MC 专用运行目录另建宿主实例。主会话与插件子会话各自使用同一种运行循环，模型、原生工具、持久档案与游戏桥接各有明确边界。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#476577" stroke-width="1.65" stroke-linejoin="round"/></marker>
+    <style>
+      text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif; fill: #192f3d; }
+      .title { font-size: 39px; font-weight: 700; } .subtitle { font-size: 19px; fill: #425b69; }
+      .meta { font-size: 16px; fill: #526b79; } .section { font-size: 21px; font-weight: 700; }
+      .node { font-size: 22px; font-weight: 700; } .detail { font-size: 17px; fill: #354e5c; }
+      .service { font-size: 19px; font-weight: 700; }
+      .card { stroke-width: 1.5; } .client .card { fill: #fff; stroke: #91a6b1; } .client .accent { fill: #617987; }
+      .core .card { fill: #fff; stroke: #7ba99f; } .core .accent { fill: #147563; }
+      .data .card { fill: #fcf9ff; stroke: #b4a0c3; } .data .accent { fill: #78568e; }
+      .plugin .card { fill: #fffaf0; stroke: #c9ab78; } .plugin .accent { fill: #98661e; }
+      .focus .card { fill: #10574f; stroke: #10574f; } .focus .accent { fill: #85ccac; }
+      .focus .node, .focus .detail { fill: #fff; }
+      .edge { fill: none; stroke: #476577; stroke-width: 2.2; marker-end: url(#arrow); stroke-linejoin: round; }
+      .both { marker-start: url(#arrow); } .label { font-size: 16px; fill: #334f60; text-anchor: middle; }
+    </style>
+  </defs>
+  <rect width="1560" height="1244" fill="#fbfcfa"/>
+  <rect x="40" y="30" width="7" height="66" rx="3" fill="#147563"/>
+  <text class="title" x="64" y="63">大肥鱼项目运行架构</text>
+  <text class="subtitle" x="64" y="95">从用户入口追到模型、工具、持久档案和游戏现场</text>
+  <text class="meta" x="1512" y="55" text-anchor="end">源码基线　master · 7932c91</text>
+  <text class="meta" x="1512" y="85" text-anchor="end">箭头标注调用或数据方向，双箭头表示双向交互</text>
+  <path d="M40 115 H1520" stroke="#c9d5d9"/>
+  <text class="section" x="50" y="150">进程与入口</text>
+  <g id="clients" class="client" transform="translate(50 168)">
+    <rect class="card" width="398" height="98" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
+    <text class="node" x="19" y="31">桌面管理中心 / 普通聊天终端</text>
+    <text class="detail" x="19" y="58">dafeiyu · Vue / WebView2</text>
+    <text class="detail" x="19" y="81">dafeiyu-cli · 默认聊天或 --chat</text>
+  </g>
+  <g id="resident" class="core" transform="translate(580 168)">
+    <rect class="card" width="400" height="98" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
+    <text class="node" x="19" y="31">常驻本体 · dafeiyu-host</text>
+    <text class="detail" x="19" y="58">管理管道、业务线程、原生托盘</text>
+    <text class="detail" x="19" y="81">独占用户数据目录，窗口关闭后继续运行</text>
+  </g>
+  <g id="game-host" class="plugin" transform="translate(1102 168)">
+    <rect class="card" width="408" height="98" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
+    <text class="node" x="19" y="31">专用游戏宿主 · 可选 CLI</text>
+    <text class="detail" x="19" y="58">dafeiyu-cli --mc-partner</text>
+    <text class="detail" x="19" y="81">独立运行目录与实例，显式加载 MC 包</text>
+  </g>
+  <path class="edge both" d="M452 216 H576"/>
+  <text class="label" x="514" y="202">本地命名管道</text>
+  <path class="edge" d="M780 268 V307"/>
+  <path class="edge" d="M1306 268 V307"/>
+  <text class="label" x="854" y="293">创建本体实例</text>
+  <text class="label" x="1380" y="293">创建游戏实例</text>
+  <rect x="30" y="310" width="1500" height="568" rx="17" fill="#edf5f2" stroke="#94b2a9" stroke-width="1.7"/>
+  <text class="section" x="56" y="345">Application　宿主进程内的服务</text>
+  <text class="meta" x="56" y="373">两种宿主复用应用代码。常驻本体绑定主聊天档案，插件按实际加载情况参与。</text>
+  <g id="intake" class="core" transform="translate(58 396)">
+    <rect class="card" width="400" height="98" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
+    <text class="node" x="19" y="31">房间感知、信箱与 ASK</text>
+    <text class="detail" x="19" y="58">BuiltinRoom 提供角色可感知的事实</text>
+    <text class="detail" x="19" y="81">按信箱取件，依渠道路由提问与回信</text>
+  </g>
+  <g id="main" class="core" transform="translate(580 396)">
+    <rect class="card" width="400" height="98" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
+    <text class="node" x="19" y="31">Conversation · 主会话</text>
+    <text class="detail" x="19" y="58">接纳主人原话、房间点名或获准来信</text>
+    <text class="detail" x="19" y="81">按受众装配人格、事实与工具，衔接待发队列</text>
+  </g>
+  <g id="children" class="plugin" transform="translate(1102 396)">
+    <rect class="card" width="400" height="98" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
+    <text class="node" x="19" y="31">Subagents · 插件子会话</text>
+    <text class="detail" x="19" y="58">宿主按插件实例与委托绑定会话</text>
+    <text class="detail" x="19" y="81">每个会话独立持有上下文和当轮工具范围</text>
+  </g>
+  <path class="edge" d="M460 446 H576"/>
+  <text class="label" x="518" y="430">感知 / 来信</text>
+  <path class="edge" d="M710 495 V568"/>
+  <text class="label" x="755" y="545">主回合</text>
+  <path class="edge" d="M1190 495 V532 H912 V568"/>
+  <text class="label" x="1035" y="521">子回合</text>
+  <path class="edge" d="M1390 570 V498"/>
+  <text class="label" x="1445" y="541">dfy.agent</text>
+  <g id="messages" class="data" transform="translate(58 572)">
+    <rect class="card" width="400" height="100" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="64" rx="2"/>
+    <text class="node" x="19" y="31">MainMessages · 主聊天</text>
+    <text class="detail" x="19" y="58">可见回复、投递去重、按受众选取记忆</text>
+    <text class="detail" x="19" y="81">按需装配原件、近期摘要与检索工具</text>
+  </g>
+  <g id="loop" class="focus" transform="translate(580 572)">
+    <rect class="card" width="400" height="100" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="64" rx="2"/>
+    <text class="node" x="19" y="31">Session / RunLoop · 回合执行</text>
+    <text class="detail" x="19" y="58">提交模型请求，处理计划、工具批次与取消</text>
+    <text class="detail" x="19" y="81">执行前核对授权，分别记录实效与实际退出</text>
+  </g>
+  <g id="plugin-host" class="plugin" transform="translate(1102 572)">
+    <rect class="card" width="400" height="100" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="64" rx="2"/>
+    <text class="node" x="19" y="31">PluginTools / PluginManager</text>
+    <text class="detail" x="19" y="58">工具与 Hook 接入回合，管理依赖、实例和代次</text>
+    <text class="detail" x="19" y="81">原工作退出后释放代码，忙碌时保留实例</text>
+  </g>
+  <path class="edge both" d="M462 622 H576"/>
+  <text class="label" x="519" y="604">材料 / 回执</text>
+  <path class="edge both" d="M984 622 H1098"/>
+  <text class="label" x="1041" y="604">工具 / Hook</text>
+  <path class="edge both" d="M258 675 V736"/>
+  <text class="label" x="325" y="711">存取消息 / 记忆</text>
+  <path class="edge both" d="M780 675 V736"/>
+  <text class="label" x="850" y="711">模型请求 / 响应</text>
+  <path class="edge both" d="M1302 675 V736"/>
+  <text class="label" x="1373" y="711">SDK · C ABI v2</text>
+  <g id="store" class="data" transform="translate(58 740)">
+    <rect class="card" width="400" height="104" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="68" rx="2"/>
+    <text class="node" x="19" y="31">MessageStore · 档案读写</text>
+    <text class="detail" x="19" y="58">同一连接与事务保存原件、版本及来源</text>
+    <text class="detail" x="19" y="81">子库、分身和知识读回按身份与授权筛选</text>
+  </g>
+  <g id="model" class="core" transform="translate(580 740)">
+    <rect class="card" width="400" height="104" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="68" rx="2"/>
+    <text class="node" x="19" y="31">Model · 内置 Provider</text>
+    <text class="detail" x="19" y="58">AsyncClient 调用后端，协议层编解码</text>
+    <text class="detail" x="19" y="81">默认提供 DeepSeek / Qwen 的配置与适配</text>
+  </g>
+  <g id="mc" class="plugin" transform="translate(1102 740)">
+    <rect class="card" width="400" height="104" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="68" rx="2"/>
+    <text class="node" x="19" y="31">mc.companion · 同进程可信 DLL</text>
+    <text class="detail" x="19" y="58">保存玩家原话、领域任务、待答与动作回执</text>
+    <text class="detail" x="19" y="81">伙伴模式由插件驱动，通过宿主使用子会话</text>
+  </g>
+  <path class="edge both" d="M258 846 V954"/>
+  <path class="edge both" d="M780 846 V954"/>
+  <path class="edge both" d="M1302 846 V954"/>
+  <text class="section" x="50" y="918">档案与外部连接</text>
+  <text class="label" x="354" y="926">本地 SQLite</text>
+  <text class="label" x="853" y="926">WinHTTP</text>
+  <text class="label" x="1380" y="926">本地命名管道</text>
+  <g id="database" class="data" transform="translate(58 958)">
+    <rect class="card" width="400" height="96" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="60" rx="2"/>
+    <text class="node" x="19" y="31">main-conversation.sqlite3</text>
+    <text class="detail" x="19" y="58">主聊天正文与投递、个人经历、子库信件、</text>
+    <text class="detail" x="19" y="81">已发布知识和授权版本均可按档案读回</text>
+  </g>
+  <g id="provider" class="client" transform="translate(580 958)">
+    <rect class="card" width="400" height="96" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="60" rx="2"/>
+    <text class="node" x="19" y="31">模型服务</text>
+    <text class="detail" x="19" y="58">可用配置下，空插件目录可完成普通问答</text>
+    <text class="detail" x="19" y="81">CLI 的 --complete 直接调用模型客户端</text>
+  </g>
+  <g id="bridge" class="plugin" transform="translate(1102 958)">
+    <rect class="card" width="400" height="96" rx="11"/>
+    <rect class="accent" x="0" y="18" width="4" height="60" rx="2"/>
+    <text class="node" x="19" y="31">Node / Mineflayer ↔ MC 服务器</text>
+    <text class="detail" x="19" y="58">桥接以独立玩家身份连接游戏</text>
+    <text class="detail" x="19" y="81">采样世界、执行动作，并返回现场证据</text>
+  </g>
+  <rect x="30" y="1082" width="1500" height="148" rx="15" fill="#eaf0f4"/>
+  <text class="section" x="55" y="1119">跨模块基础服务</text>
+  <path d="M398 1140 V1210 M754 1140 V1210 M1110 1140 V1210" stroke="#c6d1d8"/>
+  <g transform="translate(58 0)">
+    <text class="service" y="1155">Runtime · 运行控制</text>
+    <text class="detail" y="1183">操作身份、预算、串行调度</text>
+    <text class="detail" y="1207">跟踪接纳、取消和工作退出</text>
+  </g>
+  <g transform="translate(421 0)">
+    <text class="service" y="1155">Events · 通信</text>
+    <text class="detail" y="1183">广播流支持订阅</text>
+    <text class="detail" y="1207">定向信箱按地址独立排队</text>
+  </g>
+  <g transform="translate(778 0)">
+    <text class="service" y="1155">Platform · Windows</text>
+    <text class="detail" y="1183">WinHTTP、DLL 装载、摘要</text>
+    <text class="detail" y="1207">控制台输入等原生能力</text>
+  </g>
+  <g transform="translate(1134 0)">
+    <text class="service" y="1155">Trace · 追溯</text>
+    <text class="detail" y="1183">可选 events.jsonl 与离线回放</text>
+    <text class="detail" y="1207">按会话、回合、步骤和工作号关联</text>
+  </g>
+</svg>
