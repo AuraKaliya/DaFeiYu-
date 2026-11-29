@@ -122,7 +122,7 @@ class CompanionSession {
         std::array<std::pair<std::uint64_t,std::uint64_t>,64> revisions{};
         std::uint64_t settled = 0;
         std::uint64_t delegation = 0, inquiry = 0;
-        bool closed = false;
+        bool stop_accepted = false, closed = false;
     };
     plugins::PluginMailboxHost mailboxes_;
     std::shared_ptr<RunLog> log_;

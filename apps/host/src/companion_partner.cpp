@@ -23,18 +23,23 @@ void CompanionSession::switch_partner(plugins::PluginInstance& instance, bool li
 }
 
 // 启动由插件持有的伙伴会话，宿主仅对接实际注册的信箱。
-// 步骤：启用原实例 → 核对信箱发送方 → 绑定双向地址并开放投影。
+// 步骤：启用原实例并接管退出责任 → 核对双向地址 → 开放投影，绑定失败则向原实例请求停止。
 void CompanionSession::listen_partner(plugins::PluginInstance& instance) {
     if (partner_) return;
     switch_partner(instance,true);
-    const auto addresses = instance.mailbox_addresses();
-    const events::MailboxId sender_box{addresses.outbound};
-    if (mailboxes_.network->sender(mailboxes_.identity,sender_box) != instance.generation())
-        throw std::logic_error("companion: plugin did not bind its own mailbox");
-    partner_.emplace();
-    partner_->inbox = sender_box;
-    partner_->outgoing = {addresses.inbound};
-    partner_->input.enabled = true;
+    auto& projection = partner_.emplace();
+    try {
+        const auto addresses = instance.mailbox_addresses();
+        const events::MailboxId sender_box{addresses.outbound};
+        if (!addresses.inbound || !addresses.outbound || mailboxes_.network->sender(mailboxes_.identity,sender_box) != instance.generation())
+            throw std::logic_error("companion: plugin did not bind its own mailbox");
+        projection.inbox = sender_box;
+        projection.outgoing = {addresses.inbound};
+        projection.input.enabled = true;
+    } catch (...) {
+        close();
+        throw;
+    }
 }
 
 // 验证主会话工具授予的地址仍指向当前配对玩家和世界。
@@ -90,6 +95,7 @@ void CompanionSession::advance_partner() {
         if (!api.status || api.status(plugin,&value,nullptr) || value.ready > 1 ||
             value.phase < DFY_V2_PARTNER_CLOSED || value.phase > DFY_V2_PARTNER_STOPPING)
             throw std::runtime_error("companion: invalid partner status");
+        if (!projection.input.enabled) return std::pair{value.phase,std::string{}};
         projection.input.ready = value.ready != 0;
         projection.input.cursor = value.cursor;
         projection.input.departed = value.departed;
@@ -97,6 +103,9 @@ void CompanionSession::advance_partner() {
         if (value.settled || value.phase == DFY_V2_PARTNER_LISTENING) projection.settled = value.settled;
         return std::pair{value.phase,identity(value.world)};
     });
+    projection.closed = phase == DFY_V2_PARTNER_CLOSED;
+    if (phase != DFY_V2_PARTNER_LISTENING) projection.stop_accepted = true;
+    if (!projection.input.enabled) return;
     projection.input.readable = projection.input.ready;
     if (const auto execution = instance->query<dfy_v2_companion_partner_execution_api>(DFY_V2_COMPANION_PARTNER_EXECUTION_INTERFACE,
         DFY_V2_COMPANION_PARTNER_EXECUTION_VERSION)) instance->invoke(*execution,[&](const auto& api, auto* plugin) {
@@ -134,7 +143,6 @@ void CompanionSession::advance_partner() {
         try { accept_partner(*record.payload); }
         catch (const nlohmann::json::exception&) { projection.input.gap = true; }
     }
-    projection.closed = phase == DFY_V2_PARTNER_CLOSED;
     if (phase != DFY_V2_PARTNER_LISTENING && !stopping_) close();
     if (projection.closed || (world.empty() && phase == DFY_V2_PARTNER_LISTENING)) {
         address_.reset();

@@ -75,24 +75,29 @@ void CompanionSession::advance_conversation(bool auto_refresh) {
 }
 
 // 先撤销新工具接纳，再关闭会话并保留实际退出责任。
+// 步骤：关闭宿主普通接纳 → 向原插件请求停止 → 保存接纳状态以便被拒后重试。
 void CompanionSession::close() {
-    if (stopping_) return;
-    if (partner_ && bound()) switch_partner(*instance_.lock(),false);
-    stopping_ = true;
-    registration_.revoke();
-    reader_.revoke();
-    questions_.withdraw();
-    delivery_.close();
-    mining_.close();
-    if (!partner_) sync_binding();
-    conversation_.close();
+    if (!stopping_) {
+        stopping_ = true;
+        registration_.revoke();
+        reader_.revoke();
+        questions_.withdraw();
+        delivery_.close();
+        mining_.close();
+        if (!partner_) sync_binding();
+        conversation_.close();
+    }
+    if (partner_ && !partner_->stop_accepted && !partner_->closed && bound()) {
+        switch_partner(*instance_.lock(),false);
+        partner_->stop_accepted = true;
+    }
 }
 
 // 先为原绑定保留接管票据，再协作关闭所有普通工作；失败时保留未核实结论。
 // 步骤：核对游戏回执或签发停止 → 提交独立票据 → 关闭普通接纳。
 void CompanionSession::request_stop() {
-    if (stopping_) return;
     if (partner_) { close(); return; }
+    if (stopping_) return;
     if (address_) {
         control_ = inbox_.status().control.value_or(ControlReceipt{address_->world});
         if (control_->phase == ControlPhase::requested) try {
