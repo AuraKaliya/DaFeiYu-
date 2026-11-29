@@ -172,6 +172,9 @@ int wmain(int argc, wchar_t** argv) {
         if (argc==6 && std::wstring_view(argv[5])==L"--case-recall") {
             understanding_recall(argv[3],data,true); return 0;
         }
+        if (argc==6 && std::wstring_view(argv[5])==L"--case-clarification") {
+            comparison_clarification(argv[3],data); return 0;
+        }
         if (argc==6 && std::wstring_view(argv[5])==L"--measure-paraphrases") {
             understanding_recall(argv[3],data,true,true); return 0;
         }

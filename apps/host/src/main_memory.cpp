@@ -110,11 +110,11 @@ void MainMessages::register_memory_tools() {
         "新反馈明确补足范围时，先查本轮待定原件，再填 tone.prior，可省略 reply。转述、泛泛评价和表达来源不清时直接交谈。",
         R"({"type":"object","properties":{"topic":{"type":"string"},"excerpt":{"type":"string"},"kind":{"type":"string","enum":["preference","constraint","commitment","event","correction"]},"scope":{"type":"string","enum":["ongoing","one_time","unconfirmed","private"]},"tone":{"type":"object","properties":{"reply":{"type":"string"},"hint":{"type":"string"},"reason":{"type":"string"},"condition":{"type":"string","enum":["progress","accepted","casual_share"]},"prior":{"type":"string"}},"additionalProperties":false}},"required":["topic","excerpt","kind","scope"],"additionalProperties":false})"},
         true,true,{},{},1,512,true},[this](const agent::ToolInvocation& call){return consider_memory(call);});
-    reply_tools_->add({"main/memory_search",app_.mailbox_host().identity,13,{"memory_search",
+    reply_tools_->add({"main/memory_search",app_.mailbox_host().identity,14,{"memory_search",
         "当答案需要以前的约定、偏好或个人事实，且当前对话依据不足时检索。普通常识、寒暄、当前原话足够时直接回应。"
         "topics 填一至三个主题词，可含同义词。need 按缺少的依据填 single 或 multiple，已有依据填 context_sufficient，常识填 general。"
         "count 按回答所需给出，单个事实取一条，对照时最多三条。"
-        "每轮可查一次。view 默认 current，问变更过程选 history，比较具体原话选 originals，此时 topics 也可填已知原件号。查阅 memory.matches。"
+        "通常每轮查一次。view 默认 current，问变更过程选 history，比较具体原话选 originals，此时 topics 也可填已知原件号。查阅 memory.matches。"
         "觉得当前事情与过去几次经历有关时，可先用 themes 按主题猜测找线索，已有 memory.themes 时也可直接选号。"
         "themes 可传空 topics 查近期主题；如果需要，下一步用 originals 一次展开其中至多三个完整原件号。"
         "语气条目已有浅层提示，追问标注理由时把其完整 reference 单独填进 originals，查阅 memory.tone_original。"
@@ -137,7 +137,8 @@ void MainMessages::register_memory_tools() {
         "主人问已发布的做法时用 knowledge，填条目键、主题或刚看到的单个库名，引用当前版并说明适用条件。需要原文时用 knowledge_source，"
         "topics 只填一条外部资料完整原件号。返回 nextOffset 时可沿此号查下一段。引文属于资料正文。"
         "跨工具对照用 comparisons，填一至三个主题词，先写对象或常用别称，可用度量、条件、检查点区分，也可单填比较键或版本号。"
-        "多个词须同时符合，ambiguous 时询问具体对象或条件。交代对象、量和检查点，区分独立读回、来信作者与自己的解释。"
+        "多个词须同时符合。no_match 或 ambiguous 时可询问对象或条件。主人在本轮补充后，可沿用上次的词，原样摘取最新补充中的新词重查一次。"
+        "当轮澄清仅用于这次定位。交代对象、量和检查点，区分独立读回、来信作者与自己的解释。"
         "同检查点独立读数矛盾时保留疑问并引用两份原件。仅有报告时只归于发信人。"
         "比较两次渠道采样用 observations，topics 分别填两次任务的完整名称或读回回执号。按返回的理由说明可比性，转发须追到原件。",
         R"({"type":"object","properties":{"topics":{"type":"array","items":{"type":"string"}},"count":{"type":"integer"},"need":{"type":"string","enum":["single","multiple","context_sufficient","general"]},"view":{"type":"string","enum":["current","history","originals","themes","episodes","why","change","tasks","understanding","letters","knowledge","knowledge_catalog","knowledge_source","comparisons","observations","tone_pending"]},"offset":{"type":"integer"}},"required":["topics","count","need"],"additionalProperties":false})"},
@@ -204,7 +205,8 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
         if (search_result_) {
             const auto prior=Json::parse(search_result_->samples).at(0);
             const bool catalog_selection=view=="knowledge" && can_open_library(prior,topics);
-            const bool linked=catalog_selection || (document && can_open_document(prior,topics.front(),offset)) ||
+            const bool linked=catalog_selection || (view=="comparisons" && !offset && can_clarify_comparison(call.attempt.step,topics)) ||
+                (document && can_open_document(prior,topics.front(),offset)) ||
                 (page_text && next_source_page(prior,"memory.matches",topics.front(),offset)) ||
                 (view=="originals" && !args.contains("offset") && can_open_theme(prior,topics));
             if (!linked || call.attempt.step.sequence<=search_step_)
@@ -255,7 +257,7 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
             source = observation_source(turn,result);
         } else if (view=="comparisons") {
             result = store_->search_cases(topics,take,offset);
-            source = case_source(turn,result);
+            source = case_source(call.attempt.step,result);
         } else if (view=="letters") {
             result = store_->search_letters(topics,take,offset);
             source = letter_source(turn,result);
@@ -282,6 +284,8 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
         }
 
         const auto size = result.at("items").size();
+        unresolved_comparison_topics_.clear();
+        if (view=="comparisons" && !offset && !size && result.at("limited")==false) unresolved_comparison_topics_=topics;
         search_result_ = std::move(source);
         search_step_ = call.attempt.step.sequence;
         return memory_receipt({{"state",size ? "ready" : result.value("ambiguous",false) ? "ambiguous" : result.at("limited")==true ? "limited" : "no_match"},
@@ -320,6 +324,7 @@ void MainMessages::change_memory(std::string_view identity, const std::optional<
         app_.subagents().invalidate_memory(0,result.reference);
         reflection_->interrupt();
         search_result_.reset();
+        unresolved_comparison_topics_.clear();
         tone_read_.reset();
         tone_pending_.reset();
         if (app_.conversation().busy() && owner_memory_turn_) app_.conversation().cancel();
@@ -371,6 +376,7 @@ std::optional<agent::DecisionStatusSource> MainMessages::tone_projection(std::st
 void MainMessages::prepare_memory(agent::RunOptions& options, DialogueAudience audience, const std::string& prompt) {
     reflection_->interrupt();
     search_result_.reset();
+    unresolved_comparison_topics_.clear();
     tone_read_.reset();
     tone_pending_.reset();
     tone_context_current_=true;

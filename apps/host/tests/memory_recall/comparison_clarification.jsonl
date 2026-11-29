@@ -1,0 +1,14 @@
+{"id":"new-name","ask":"小雨棚那次交接达标了吗？","queries":[["小雨棚"],["西馆交接台"]],"inputs":{"1":["我刚说的小雨棚，就是西馆交接台。"]},"states":["no_match","ready"],"case":"west"}
+{"id":"shared-name","ask":"东馆交接台的两路读回一致吗？","queries":[["东馆交接台"],["东馆交接台","早班交接后"]],"inputs":{"1":["是早班交接后。"]},"states":["ambiguous","ready"],"case":"east"}
+{"id":"still-ambiguous","ask":"小雨棚的读数一致吗？","queries":[["小雨棚"],["东馆交接台"],["东馆交接台","晚班复核"]],"inputs":{"1":["小雨棚就是东馆交接台。"]},"states":["no_match","ambiguous","unavailable"]}
+{"id":"two-clarifications","ask":"帮我查小雨棚。","queries":[["小雨棚"],["东馆交接台"],["东馆交接台","晚班复核"]],"inputs":{"1":["指东馆交接台。"],"2":["是晚班复核。"]},"states":["no_match","ambiguous","ready"],"case":"night"}
+{"id":"original-already-known","ask":"小雨棚也许是西馆交接台，查一下。","queries":[["小雨棚"],["西馆交接台"]],"states":["no_match","unavailable"]}
+{"id":"unsupported-word","ask":"找小雨棚的原件。","queries":[["小雨棚"],["东馆交接台","早班交接后"]],"inputs":{"1":["指东馆交接台。"]},"states":["no_match","unavailable"]}
+{"id":"sources-replaced","ask":"小雨棚的记录呢？","queries":[["小雨棚"],["东馆交接台","早班交接后"]],"inputs":{"1":["东馆交接台，早班交接后。","我改一下，西馆交接台。"]},"states":["no_match","unavailable"]}
+{"id":"input-not-yet-submitted","ask":"看一下小雨棚。","queries":[["小雨棚"],["西馆交接台"]],"inputs":{"2":["小雨棚是西馆交接台。"]},"states":["no_match","unavailable"]}
+{"id":"after-hit","ask":"查一下西馆交接台。","queries":[["西馆交接台"],["东馆交接台","早班交接后"]],"inputs":{"1":["再看看东馆交接台的早班交接后。"]},"states":["ready","unavailable"],"case":"west"}
+{"id":"withdrawn-source","ask":"看小雨棚的读回。","queries":[["小雨棚"],["已撤红标对象"]],"inputs":{"1":["这是已撤红标对象。"]},"states":["no_match","no_match"]}
+{"id":"wrong-turn","ask":"小雨棚那次呢？","queries":[["小雨棚"],["西馆交接台"]],"wrongTurn":"指西馆交接台。","states":["no_match","unavailable"]}
+{"id":"cancel-before-retry","ask":"小雨棚的读数呢？","queries":[["小雨棚"],["西馆交接台"]],"inputs":{"1":["我说的是西馆交接台。"]},"cancelAt":2,"states":["no_match"]}
+{"id":"revoke-before-retry","ask":"小雨棚的读数可靠吗？","queries":[["小雨棚"],["西馆交接台"]],"inputs":{"1":["是西馆交接台。"]},"cancelAt":2,"revoke":"/task/21","states":["no_match"]}
+{"id":"reopen-without-clarification","ask":"今天只问小雨棚。","queries":[["小雨棚"]],"states":["no_match"]}

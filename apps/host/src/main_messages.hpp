@@ -117,7 +117,9 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     // 把本体写下的解释和带角色的任务证据分别装入当前私聊。
     agent::DecisionStatusSource understanding_source(std::uint64_t turn, const nlohmann::json& selection) const;
     // 把跨渠道证据与本体解释按不同字段装配到私聊。
-    agent::DecisionStatusSource case_source(std::uint64_t turn,const nlohmann::json& result) const;
+    agent::DecisionStatusSource case_source(agent::StepId step,const nlohmann::json& result) const;
+    // 核对同轮未定位的比较词与上次查询后实际送模的主人补充。
+    bool can_clarify_comparison(agent::StepId step,const std::vector<std::string>& topics) const;
     // 仅在当前私人回合交付跨渠道判断及其两份原件。
     agent::DecisionStatusSource observation_source(std::uint64_t turn,const nlohmann::json& result) const;
     // 封装记忆工具的确定回执及效果。
@@ -157,6 +159,7 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     std::optional<TaskResume> incoming_task_;
     bool resume_context_current_=true;
     std::optional<agent::DecisionStatusSource> search_result_;
+    std::vector<std::string> unresolved_comparison_topics_;
     std::optional<std::string> tone_read_,tone_pending_;
     const ToneRecallOptions tone_recall_;
     const bool recent_summary_;
