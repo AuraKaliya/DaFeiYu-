@@ -2,7 +2,7 @@
 import { computed, ref, useId } from 'vue';
 import DataBlock from './DataBlock.vue';
 import SourceButton from './SourceButton.vue';
-import { comparePrompts, systemParts } from './model-stages.ts';
+import { comparePrompts, systemParts, type ModelStage } from './model-stages.ts';
 import { preparedMessages, type PreparedMessage } from './prepared-messages.ts';
 import { mcInput } from './rounds.ts';
 import { object, objects, text } from './trace-file.ts';
@@ -11,9 +11,10 @@ import type { RecordEntry } from './rounds.ts';
 import type { LineRef } from './trace-file.ts';
 import type { LoadedTrace } from './viewer-state.ts';
 
-const props = defineProps<{ source: LoadedTrace; prepared: RecordEntry; previous?: RecordEntry }>();
+const props = defineProps<{ source: LoadedTrace; stage: ModelStage; previous?: RecordEntry }>();
 const emit = defineEmits<{ inspect: [ref: LineRef] }>();
-const { value, error, pending } = useRecord(() => props.source, () => props.prepared.ref);
+const prepared = computed(() => props.stage.prepared);
+const { value, error, pending } = useRecord(() => props.source, () => prepared.value?.ref);
 const compare = ref(false);
 const { value: earlierRecord, error: previousError } = useRecord(() => props.source, () => compare.value ? props.previous?.ref : undefined);
 const request = computed(() => object(value.value?.data?.input));
@@ -56,15 +57,20 @@ function messageLabel(entry: PreparedMessage): string {
 </script>
 
 <template>
-  <section class="detail-stack" aria-label="实际送模">
-    <div class="section-heading">
-      <h3>实际送模</h3>
-      <SourceButton :address="prepared.ref" @inspect="emit('inspect', $event)" />
-    </div>
+  <section class="detail-stack" aria-label="模型请求">
+    <h3>请求装配与提交</h3>
+    <dl class="data-grid">
+      <div><dt>请求正文</dt><dd>{{ prepared ? '已装配' : '未见装配记录' }}
+        <SourceButton v-if="prepared" :address="prepared.ref" @inspect="emit('inspect', $event)" /></dd></div>
+      <div><dt>提交</dt><dd>{{ stage.submitted ? '模型客户端已接纳' : '未见提交记录' }}
+        <SourceButton v-if="stage.submitted" :address="stage.submitted.ref" @inspect="emit('inspect', $event)" /></dd></div>
+      <div><dt>调用退出</dt><dd>{{ stage.exited ? '已记录退出' : '未见退出记录' }}
+        <SourceButton v-if="stage.exited" :address="stage.exited.ref" @inspect="emit('inspect', $event)" /></dd></div>
+    </dl>
     <p v-if="error" class="notice" role="alert">{{ error }}</p>
-    <p v-else-if="pending" class="empty" aria-live="polite">正在读取送模原文…</p>
-    <p v-else-if="!request" class="empty">这条装配记录缺少可读取的模型请求。</p>
-    <template v-else>
+    <p v-else-if="pending" class="empty" aria-live="polite">正在读取装配原文…</p>
+    <p v-else-if="prepared && !request" class="empty">这条装配记录缺少可读取的模型请求。</p>
+    <template v-else-if="prepared && request">
       <dl class="data-grid">
         <div><dt>模型</dt><dd>{{ value?.data?.model ?? '—' }}</dd></div>
         <div><dt>提供方</dt><dd>{{ value?.data?.provider ?? '—' }}</dd></div>
@@ -81,7 +87,7 @@ function messageLabel(entry: PreparedMessage): string {
         </div>
         <dl class="data-grid compact-grid">
           <div><dt>快照号</dt><dd>{{ tail.status.snapshot }}</dd></div>
-          <div><dt>送模原记录</dt><dd>步骤 {{ prepared.step }} · 尝试 {{ prepared.attempt }} · 消息 {{ tail.position }}</dd></div>
+          <div><dt>装配原记录</dt><dd>步骤 {{ prepared.step }} · 尝试 {{ prepared.attempt }} · 消息 {{ tail.position }}</dd></div>
           <div><dt>会话 / 代次</dt><dd>{{ tail.status.scope.session }} / {{ tail.status.scope.epoch }}</dd></div>
           <div><dt>尾注回合 / 步骤</dt><dd>{{ tail.status.turn }} / {{ tail.status.step }}</dd></div>
           <div v-if="tail.status.scope.task !== undefined"><dt>任务</dt><dd>{{ tail.status.scope.task }}</dd></div>

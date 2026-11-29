@@ -59,7 +59,7 @@ watch([query, category, status], () => { limit.value = 60; });
           <span class="round-excerpt">{{ round.input?.facts[0]?.text || round.input?.reason || round.input?.trigger.code || '无可读触发正文' }}</span>
           <span class="list-row round-meta">
             <span class="tone-text" :data-tone="round.exit ? tone(round.exit.result) : 'pending'">{{ roundStatus(round) }}</span>
-            <span>{{ round.modelCount }} 次调用</span>
+            <span>{{ round.modelCount }} 条提交记录</span>
           </span>
         </button>
       </li>
