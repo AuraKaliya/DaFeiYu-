@@ -21,9 +21,12 @@ async function run(exe, pkg, temp) {
   const channel = randomUUID(), key = randomBytes(32).toString('hex'), owner = randomUUID();
   fs.writeFileSync(path.join(settings,'settings.json'),JSON.stringify({ channel, bridgeKey:key }));
   const delivered = [], exits = [];
+  const air = { name:'air', shapes:[] }, stone = {name:'stone',shapes:[[0,0,0,1,1,1]]};
+  const slab = {name:'oak_slab',shapes:[[0,0,0,1,0.5,1]]};
+  let terrain = () => air;
   const bot = Object.assign(new EventEmitter(), { _client:new EventEmitter(), player:{ uuid:randomUUID() },
     players:{ Alex:{ uuid:owner, username:'Alex' } }, entity:{ id:7, position:new Position(0,64,0) },
-    game:{ dimension:'overworld' }, inventory:{ items:() => [] }, blockAt:() => null,
+    game:{ dimension:'overworld' }, physics:{playerHalfWidth:0.3}, inventory:{ items:() => [] }, blockAt:p => terrain(p),
     whisper:(name,text) => delivered.push([name,text]) });
   const world = observeWorld(bot), inbox = ownerInbox(bot,world,owner,false,32,undefined,true);
   const partner = partnerService(bot,world,inbox,{},owner);
@@ -33,6 +36,12 @@ async function run(exe, pkg, temp) {
     { question:'你还在往下落吗？', ground:false, y:-0.5, answer:'刚才我还在空中，速度朝下。' },
     { question:'你还在往下落吗？', ground:false, answer:'这次读数还不能确认是否在下落。' },
     { question:'你踩到地面了吗？', teleported:true, answer:'还没有新的运动读数。' },
+    { question:'你现在踩着什么方块？', ground:true, feet:[0.5,64,0.5], terrain:p => p.y === 63 ? stone : air, answer:'我脚底接触的是石头。' },
+    { question:'你脚下是半砖吗？', ground:true, feet:[0.5,63.5,0.5], terrain:p => p.y === 63 ? slab : air, answer:'脚底贴着橡木台阶的半高碰撞面。' },
+    { question:'你现在踩着什么方块？', ground:true, feet:[0,64,0.5], terrain:p => p.y === 63 ? p.x < 0 ? stone : {...slab,shapes:[[0,0.5,0,1,1,1]]} : air,
+      answer:'我的脚跨在两块方块的接触面上。' },
+    { question:'你现在踩着什么方块？', ground:true, feet:[0,64,0.5], terrain:p => p.x < 0 ? null : p.y === 63 ? stone : air,
+      answer:'脚边只读到石头，另一侧地形还不清楚。' },
   ];
   bot.on('partnerSkillExit',event => exits.push([event.order,event.skill,event.result.status]));
   let count = 0, ticking = false;
@@ -42,6 +51,8 @@ async function run(exe, pkg, temp) {
     if (count === scenes.length) { fs.writeFileSync(path.join(root,'stop'),''); return; }
     const scene = scenes[count++];
     ticking = !scene.teleported;
+    terrain = scene.terrain ?? (() => air);
+    if (scene.feet) bot.entity.position.set(...scene.feet);
     Object.assign(bot.entity,{ onGround:scene.ground, velocity:{y:scene.y} });
     bot.emit(ticking ? 'physicsTick' : 'forcedMove');
     bot._client.emit('playerChat',{ sender:owner, plainMessage:scene.question, verified:true });

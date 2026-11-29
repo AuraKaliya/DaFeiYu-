@@ -18,8 +18,8 @@ function observationInput(args) {
   const window = ['sources', 'radius', 'detail', 'samples', 'verify'].some(key => Object.hasOwn(args, key));
   const mode = args.mode ?? (window ? 'scene' : args.message !== undefined || args.focus ? 'pointed' :
     args.around || args.block ? 'search' : 'summary');
-  if (mode === 'vitals') {
-    if (Object.keys(args).length !== 1) throw invalidObservation('observe_vitals_parameters', '生命与氧气观察只读取同场伙伴自身');
+  if (mode === 'vitals' || mode === 'support') {
+    if (Object.keys(args).length !== 1) throw invalidObservation('observe_vitals_parameters', '本人状态与脚底观察只读取同场伙伴自身');
     return { mode };
   }
   if (mode === 'chest') {

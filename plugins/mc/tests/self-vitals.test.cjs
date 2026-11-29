@@ -92,6 +92,60 @@ test('motion keeps its physics tick and body across repeated vitals reads', () =
   assert.deepEqual(f.bot.eventNames(),[]);
 });
 
+// 在真实采样顺序中替换脚底碰撞盒，验证边缘候选、半砖和未加载格。
+// 步骤：等待本轮游戏物理刻 → 核对单格与多格接触 → 缺少地形或接地时保留不确定性。
+test('support uses foot overlap with loaded collision faces on the requested tick', async () => {
+  const { readSupport } = require('../bridge/self-support.cjs');
+  const f = fixture(), bot = f.bot, blocks = new Map();
+  bot.physics = { playerHalfWidth:0.3 };
+  bot.entity.onGround = true;
+  bot.entity.position = new Position(-0.5,63.5,0.5);
+  bot.blockAt = p => blocks.has([p.x,p.y,p.z].join()) ? blocks.get([p.x,p.y,p.z].join()) : {name:'air',shapes:[]};
+  const slab = {name:'oak_slab',shapes:[[0,0,0,1,0.5,1]]};
+  const sample = async () => {
+    const pending = readSupport(bot,{vitals:f.vitals.read},'foot','a',new AbortController().signal);
+    bot.emit('physicsTick');
+    return (await pending).support;
+  };
+  blocks.set('-1,63,0',slab);
+  let support = await sample();
+  assert.deepEqual([support.state,support.contacts[0].cell,support.contacts[0].block],['contact',{x:-1,y:63,z:0},'oak_slab']);
+  bot.entity.position.x = 0;
+  blocks.set('0,63,0',{name:'oak_stairs',shapes:[[0,0,0,1,0.5,1],[0.5,0.5,0,1,1,1]]});
+  support = await sample();
+  assert.equal(support.state,'candidates');
+  assert.equal(support.contacts.length,2);
+  blocks.set('-1,63,0',null);
+  support = await sample();
+  assert.deepEqual([support.state,support.unknownCells,support.contacts.length],['candidates',1,1]);
+  blocks.set('-1,63,0',{name:'stone',shapes:[[0,0,0,1,1,1]]});
+  bot.entity.position.set(-0.3,63.5,0.5);
+  assert.equal((await sample()).state,'unconfirmed');  // 足底只碰到相邻半砖的边线。
+  blocks.clear();
+  bot.entity.position.set(0.2,64.5,0.5);
+  blocks.set('0,63,0',{name:'oak_fence',shapes:[[0.375,0,0.375,0.625,1.5,0.625]]});
+  assert.equal((await sample()).contacts[0].block,'oak_fence');
+  blocks.clear();
+  bot.entity.position.set(0.6,64,0.5);
+  blocks.set('1,63,0',{name:'piston_head',shapes:[[-0.25,0.75,0,0.75,1,1]]});
+  assert.equal((await sample()).contacts[0].cell.x,1);
+  blocks.set('1,63,0',{name:'broken',shapes:[[null]]});
+  assert.equal((await sample()).unknownCells,1);
+  bot.entity.onGround = false;
+  assert.deepEqual(await sample(),{state:'off_ground'});
+  const cancel = new AbortController();
+  const pending = readSupport(bot,{vitals:f.vitals.read},'foot','a',cancel.signal);
+  cancel.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+  assert.equal(bot.listenerCount('physicsTick'),1);
+  const waiting = readSupport(bot,{vitals:f.vitals.read},'foot','a',new AbortController().signal);
+  const keepAlive = setTimeout(() => {},300);
+  try { assert.deepEqual((await waiting).support,{state:'unknown'}); }
+  finally { clearTimeout(keepAlive); }
+  assert.equal(bot.listenerCount('physicsTick'),1);
+  f.vitals.close();
+});
+
 // 让同一本人的余气包分别遇到干岸、封闭水体和缺失地形，核对纯观察的证据边界。
 test('shore evidence separates a dry route, known obstruction and incomplete coverage', () => {
   const f = fixture();

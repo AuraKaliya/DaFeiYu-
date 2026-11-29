@@ -1146,6 +1146,12 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
         if (!input.at("events").empty()) {
             const auto question = input.at("events").back().value("text","");
+            if (question == "你现在踩着什么方块？" || question == "你脚下是半砖吗？") {
+                const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
+                if (tool == request.tools.end() || tool->parameters.find("\"support\"") == std::string::npos)
+                    throw std::runtime_error("support: active observation mode missing");
+                return {{Role::assistant,"",{{"feet",tool->name,R"({"mode":"support"})"}}},FinishReason::tool_calls};
+            }
             if (question == "你踩到地面了吗？" || question == "你还在往下落吗？") {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
                 if (tool == request.tools.end() || tool->parameters.find("verticalBlocksPerTick") == std::string::npos)
@@ -1164,6 +1170,18 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
     } else if (last.role == Role::tool) {
         const auto result = Json::parse(last.content.substr(last.content.find('{')));
         const auto& sample = result.at("vitals");
+        if (last.tool_call_id == "feet") {
+            const auto& support = sample.at("support");
+            const auto& faces = support.at("contacts");
+            if (support.at("state") == "contact" && faces.front().at("block") == "stone") return {{Role::assistant,"我脚底接触的是石头。"}};
+            if (support.at("state") == "contact" && faces.front().at("block") == "oak_slab" && faces.front().at("box").at(4) == 0.5)
+                return {{Role::assistant,"脚底贴着橡木台阶的半高碰撞面。"}};
+            if (support.at("state") == "candidates" && faces.size() == 2 && support.at("unknownCells") == 0)
+                return {{Role::assistant,"我的脚跨在两块方块的接触面上。"}};
+            if (support.at("state") == "candidates" && faces.size() == 1 && faces.front().at("block") == "stone" && support.at("unknownCells") > 0)
+                return {{Role::assistant,"脚边只读到石头，另一侧地形还不清楚。"}};
+            throw std::runtime_error("support: missing scene evidence");
+        }
         if (last.tool_call_id == "self-motion") {
             if (!sample.contains("motion") || sample.at("motion").at("state") == "unknown") return {{Role::assistant,"还没有新的运动读数。"}};
             const auto& motion = sample.at("motion");
