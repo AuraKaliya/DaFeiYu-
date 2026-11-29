@@ -44,6 +44,8 @@ void validate_values(const Json& schema, const Json& content) {
 // 步骤：核对结构及大小 → 比较相同身份 → 固定宿主副本。
 std::uint64_t LogMessages::define(std::string type, const Json& definition) {
     if (!identifier(type) || !definition.is_object() || definition.size()!=5 || definition.dump().size()>8192 ||
+        !definition.contains("event") || !definition.contains("version") || !definition.contains("level") ||
+        !definition.contains("meaning") || !definition.contains("fields") || !definition.at("event").is_string() ||
         !identifier(definition.at("event").get<std::string>()) || !definition.at("version").is_number_integer() ||
         definition.at("version")<=0 || definition.at("version")>UINT32_MAX ||
         !definition.at("meaning").is_string() || definition.at("meaning").get_ref<const std::string&>().empty())

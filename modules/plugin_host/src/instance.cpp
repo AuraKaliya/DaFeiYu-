@@ -117,6 +117,12 @@ void PluginInstance::enable_mailboxes(std::shared_ptr<events::Mailboxes> network
     state_->host.enable_mailboxes(std::move(network),app,state_->generation);
 }
 
+// 把宿主签发的包标识及代次绑定到本实例的日志调用。
+void PluginInstance::enable_log(PluginLogSink sink) {
+    if (state_->create_attempted) throw std::logic_error("instance: log attached after creation");
+    state_->host.enable_log(std::move(sink),state_->id,state_->generation);
+}
+
 // 只为实际传入的原实例配置子会话权限。
 void PluginInstance::enable_agents(std::weak_ptr<PluginAgents> service, const std::shared_ptr<PluginInstance>& instance) {
     if (instance.get() != this || state_->create_attempted || state_->phase != InstancePhase::loaded)

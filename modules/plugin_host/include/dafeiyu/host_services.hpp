@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include <dafeiyu/value.hpp>
+#include <dafeiyu/plugin_log.hpp>
 #include <dafeiyu/struct_descriptor.hpp>
 #include <dafeiyu/struct_value.hpp>
 #include <dafeiyu/subscription_reader.hpp>
@@ -67,6 +68,8 @@ class HostServices {
     std::optional<RoutedEvent> take_routed_event();
     // 为本实例启用订阅服务，明确每个读取控制器的请求容量，禁止替换活动通道。
     void enable_events(std::shared_ptr<events::BroadcastChannel> channel, std::size_t request_capacity);
+    // 装配本实例可选的功能日志登记和提交能力。
+    void enable_log(PluginLogSink sink, std::string package, uint64_t owner);
     // 为原实例授予与本体双向建立信箱的能力，注册由该实例发起。
     void enable_mailboxes(std::shared_ptr<events::Mailboxes> network, runtime::DomainId app, runtime::DomainId plugin);
     // 获取实际接入的地址，未接入时两个地址均为零。

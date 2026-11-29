@@ -142,17 +142,27 @@ void plugin_lifetime(const fs::path& root, const fs::path& fixture) {
         std::this_thread::sleep_for(35ms);
         plugins.advance();
         if (!plugins.loaded().empty()) throw std::runtime_error("fixture still loaded");
+        if (plugins.load("test.log") || plugins.unload("test.log")!=dfy::plugins::ShutdownResult::closed)
+            throw std::runtime_error("log handle survived reload or reload failed");
     }
     std::ifstream input(fs::directory_iterator(profile/"logs")->path());
     std::vector<std::string> stages;
+    std::vector<std::uint64_t> registrations;
     for (std::string line; std::getline(input,line); ) {
         const auto row = nlohmann::json::parse(line);
         if (!row.contains("pluginInstance")) continue;
-        if (row.at("pluginInstance")!=generation) throw std::runtime_error("plugin generation changed");
+        if (row.at("event")=="fixture.started") {
+            if (row.at("type")!="plugin.test.log" || row.at("instance")!="1-2-3") throw std::runtime_error("wrong log owner");
+            registrations.push_back(row.at("pluginInstance"));
+            continue;
+        }
+        if (row.at("pluginInstance")!=generation) continue;
         stages.push_back(row.at("event").get<std::string>()+"."+row.at("result").get<std::string>());
         if (row.at("event")=="plugin.unloaded" && (row.at("durationMs")<30 || row.at("operation")!="stop-1-2-3"))
             throw std::runtime_error("missing original plugin wait");
     }
+    if (registrations.size()!=2 || registrations[0]!=generation || registrations[1]==generation)
+        throw std::runtime_error("plugin log instancing failed");
     if (stages!=std::vector<std::string>{"plugin.load.ok","plugin.stop.busy","plugin.stop.pending","plugin.unloaded.ok"})
         throw std::runtime_error("plugin unload reported before actual release");
 }

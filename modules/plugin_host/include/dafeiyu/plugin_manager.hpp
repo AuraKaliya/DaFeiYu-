@@ -54,6 +54,8 @@ class PluginManager {
     void refresh();
     // 在管理线程观察后续实例阶段，回调只读通知且不得重入管理器，观察失败与业务结果独立。
     void observe_lifecycle(std::function<void(const LifecycleNotice&)> observer);
+    // 在加载前固定可选的功能日志服务，由实例按自己的包标识登记。
+    void enable_log(PluginLogSink sink);
     // 在首次加载前把应用子会话服务交给运行时借用。
     void enable_agents(const std::shared_ptr<PluginAgents>& service);
     // 在加载任何实例前登记统一的事件接纳记录器。

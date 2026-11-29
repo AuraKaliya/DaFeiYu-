@@ -41,6 +41,10 @@ struct HostState : std::enable_shared_from_this<HostState> {
     std::shared_ptr<events::BroadcastChannel> channel;
     std::shared_ptr<EventRoutes> event_routes;
     EventCapture event_capture;
+    PluginLogSink log;
+    std::string log_package;
+    uint64_t log_owner = 0;
+    std::vector<uint64_t> log_keys;
     bool event_routes_sealed = false;
     std::shared_ptr<events::Mailboxes> mailboxes;
     runtime::DomainId mailbox_app = 0, mailbox_plugin = 0;
@@ -60,6 +64,8 @@ struct HostState : std::enable_shared_from_this<HostState> {
     std::size_t callback_pins = 0;
 };
 inline thread_local HostState* current_host = nullptr;
+// 返回原实例日志注册与写入服务表。
+const dfy_v2_log_api& log_api();
 // 返回信箱文本消息读取能力版本 1。
 const dfy_v2_mailbox_text_api& mailbox_text_api();
 // 返回宿主子会话能力版本 1。

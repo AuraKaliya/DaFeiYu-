@@ -27,7 +27,7 @@ add_library(dfy_application STATIC
   src/letter_digest.cpp
   src/task_store.cpp src/task_understanding.cpp src/task_reflection.cpp src/task_reflection.hpp
   src/host_settings_file.cpp src/host_settings_file.hpp src/persona.cpp src/persona.hpp src/reply_delivery.cpp
-  src/reply_delivery.hpp src/room_mailbox.cpp src/run_log.cpp src/run_log.hpp src/subagents.cpp
+  src/plugin_logging.cpp src/plugin_logging.hpp src/reply_delivery.hpp src/room_mailbox.cpp src/run_log.cpp src/run_log.hpp src/subagents.cpp
   src/subagents.hpp src/tool_contract_trace.cpp src/tool_contract_trace.hpp src/tool_verification.cpp src/tool_verification.hpp src/trace_commands.hpp
   src/trace_model.hpp src/trace_read.cpp src/trace_read.hpp src/trace_sizes.cpp src/trace_replay.cpp
   src/transition_notice.cpp src/transition_notice.hpp)

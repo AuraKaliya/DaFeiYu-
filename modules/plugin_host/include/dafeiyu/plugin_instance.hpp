@@ -53,6 +53,8 @@ class PluginInstance {
     uint32_t start() noexcept;
     // 在创建开始前以原实例代次装配信箱宿主服务。
     void enable_mailboxes(std::shared_ptr<events::Mailboxes> network, runtime::DomainId app);
+    // 创建前用原包标识及代次绑定可选记录器。
+    void enable_log(PluginLogSink sink);
     // 在创建前将子会话服务绑定到本实例。
     void enable_agents(std::weak_ptr<PluginAgents> service, const std::shared_ptr<PluginInstance>& instance);
     // 固定接纳记录器并以本实例身份报告事件。

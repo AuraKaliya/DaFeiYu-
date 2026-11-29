@@ -7,6 +7,7 @@ add_library(dfy_sdk INTERFACE
   include/dafeiyu/event_abi_v2.h
   include/dafeiyu/group_abi_v2.h
   include/dafeiyu/hook_abi_v2.h
+  include/dafeiyu/log_abi_v2.h
   include/dafeiyu/lifecycle_abi_v2.h
   include/dafeiyu/mailbox_abi_v2.h
   include/dafeiyu/plugin_abi.h

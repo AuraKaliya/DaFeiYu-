@@ -262,6 +262,7 @@ struct PluginManager::State {
     std::uint64_t registration = 0, hook_revision = 0;
     std::string directory_error;
     EventCapture event_capture;
+    PluginLogSink log;
     std::function<void(const LifecycleNotice&)> lifecycle;
     bool accepting = true, hooks_dirty = false;
     ShutdownResult close_result = ShutdownResult::closed;
@@ -286,6 +287,13 @@ void PluginManager::refresh() {
     try { state_->registry.refresh(); state_->directory_error.clear(); }
     catch (const std::runtime_error& error) { state_->directory_error = error.what(); throw; }
 }
+// 在首次加载前接受应用提供的日志服务，旧插件仍可按原能力启动。
+void PluginManager::enable_log(PluginLogSink sink) {
+    if (!sink.define || !sink.submit || !state_->accepting || !state_->instances.empty() || state_->log.define)
+        throw std::logic_error("plugins: cannot attach log service");
+    state_->log=std::move(sink);
+}
+
 // 在任何实例创建前固定可选子会话服务。
 void PluginManager::enable_agents(const std::shared_ptr<PluginAgents>& service) {
     if (!service || !state_->accepting || state_->registration || !state_->instances.empty() || !state_->agents.expired())
@@ -332,6 +340,7 @@ std::uint32_t PluginManager::load(const std::string& id) {
         if (state_->event_capture) item->second.instance->capture_events(state_->event_capture);
         if (state_->mailboxes.network)
             item->second.instance->enable_mailboxes(state_->mailboxes.network,state_->mailboxes.identity);
+        if (state_->log.define) item->second.instance->enable_log(state_->log);
         if (!state_->agents.expired()) item->second.instance->enable_agents(state_->agents,item->second.instance);
     } catch (...) {
         if (!item->second.owner.empty()) { state_->scheduler.stop(item->second.owner); state_->scheduler.remove(item->second.owner); }

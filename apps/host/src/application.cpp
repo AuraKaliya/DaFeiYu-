@@ -4,6 +4,7 @@
 #include "host_settings.hpp"
 #include "run_log.hpp"
 #include "software_log.hpp"
+#include "plugin_logging.hpp"
 #include "main_messages.hpp"
 #include "task_reflection.hpp"
 #include <dafeiyu/digest.hpp>
@@ -75,6 +76,7 @@ Application::Application(model::Config config, const std::filesystem::path& pack
     if (!tool_clock_) throw std::invalid_argument("application: tool clock required");
     plugins_.enable_agents(subagents_);
     if (const auto log = run.software_log.lock()) {
+        plugins_.enable_log(plugin_logging(log));
         if (!plugins_.directory_error().empty()) log->record(SoftwareEvent::plugin_catalog,SoftwareResult::failed);
         // 把本进程的插件加载、停止受阻和实际卸载写入软件日志。
         // 步骤：核对可能晚于 Application 收尾的弱引用 → 按实例阶段映射真实结果和耗时。

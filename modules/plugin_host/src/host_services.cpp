@@ -203,6 +203,11 @@ dfy_v2_status DFY_V2_CALL HostServices::query(dfy_v2_string_view name, uint32_t 
     if (!output || !name.data || !name.length || !version) return DFY_V2_INVALID_ARGUMENT;
     return detail::boundary(error, [&](auto& host) {
         const std::string_view requested(name.data, name.length);
+        if (requested == DFY_V2_LOG_INTERFACE) {
+            if (version!=DFY_V2_LOG_VERSION || !host.log.define) return DFY_V2_UNSUPPORTED;
+            *output=&detail::log_api();
+            return DFY_V2_OK;
+        }
         if (requested == DFY_V2_AGENT_MEMORY_INTERFACE || requested == DFY_V2_AGENT_LETTERS_INTERFACE || requested==DFY_V2_AGENT_KNOWLEDGE_INTERFACE) {
             const auto service=host.agents.lock();
             if (!service || !service->memory_available()) return DFY_V2_UNSUPPORTED;

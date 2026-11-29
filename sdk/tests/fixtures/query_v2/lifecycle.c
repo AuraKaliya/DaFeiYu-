@@ -1,4 +1,5 @@
 ﻿#include "api.h"
+#include <dafeiyu/log_abi_v2.h>
 #include <stddef.h>
 #include <stdlib.h>
 _Static_assert(sizeof(dfy_v2_lifecycle_api) == 48 && offsetof(dfy_v2_lifecycle_api, destroy) == 40, "lifecycle layout");
@@ -36,6 +37,22 @@ static const void* service(dfy_v2_instance* instance, const char* name, uint64_t
     header = (const dfy_v2_api_header*)table;
     return header && header->struct_size == size && header->interface_version == 1 ? table : 0;
 }
+// 在有日志服务时检查登记、冲突及重载后的过期句柄，旧宿主照常启动。
+static dfy_v2_status check_log(dfy_v2_instance* instance) {
+    static dfy_v2_handle previous;
+    static const char definition[]="{\"event\":\"fixture.started\",\"version\":1,\"level\":\"info\",\"meaning\":\"fixture\",\"fields\":{}}";
+    static const char conflict[]="{\"event\":\"fixture.started\",\"version\":1,\"level\":\"warn\",\"meaning\":\"fixture\",\"fields\":{}}";
+    const dfy_v2_string_view spec={definition,sizeof(definition)-1}, other={conflict,sizeof(conflict)-1}, empty={"{}",2};
+    const dfy_v2_log_api* log=(const dfy_v2_log_api*)service(instance, DFY_V2_LOG_INTERFACE,sizeof(DFY_V2_LOG_INTERFACE)-1,sizeof(dfy_v2_log_api));
+    dfy_v2_handle key, again;
+    if (!log) return DFY_V2_OK;
+    if (log->define(spec,&key,0) || log->define(spec,&again,0) || key.id!=again.id ||
+        log->define(other,&again,0)!=DFY_V2_INVALID_ARGUMENT) return DFY_V2_FAILED;
+    if (previous.id && previous.domain!=key.domain && log->submit(previous,0,empty,0)!=DFY_V2_INVALID_HANDLE)
+        return DFY_V2_FAILED;
+    previous=key;
+    return log->submit(key,0,empty,0);
+}
 // 建立真实订阅和等待，使部分启动失败确有宿主资源需要清理。
 // 步骤：查询服务 → 接纳订阅和读取 → 按模式报告启动结果。
 static dfy_v2_status DFY_V2_CALL start(dfy_v2_instance* instance, dfy_v2_error* error) {
@@ -47,6 +64,7 @@ static dfy_v2_status DFY_V2_CALL start(dfy_v2_instance* instance, dfy_v2_error* 
     reads = (const dfy_v2_reader_api*)service(instance, DFY_V2_READER_INTERFACE, sizeof(DFY_V2_READER_INTERFACE)-1, sizeof(dfy_v2_reader_api));
     if (!instance->refs || !instance->subscriptions || !reads || !instance->refs->release ||
         !instance->subscriptions->subscribe || !instance->subscriptions->close || !reads->next) return report(DFY_V2_UNSUPPORTED, error);
+    status = check_log(instance); if (status) return status;
     status = instance->subscriptions->subscribe(&instance->reader, error); if (status) return status;
     status = reads->next(instance->reader, &instance->request, error); if (status) return status;
     instance->started = 1; ++counts[1];

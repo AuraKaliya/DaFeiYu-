@@ -62,6 +62,11 @@ nlohmann::json diagnostic_fields(const SoftwareFields& fields) {
     if (fields.turn) row["turn"] = fields.turn;
     if (fields.plugin_instance) row["pluginInstance"] = fields.plugin_instance;
     if (fields.plugin_code) row["pluginCode"] = *fields.plugin_code;
+    if (fields.step) row["step"]=fields.step;
+    if (fields.attempt) row["attempt"]=fields.attempt;
+    if (fields.invocation) row["invocation"]=fields.invocation;
+    if (!fields.work.empty()) row["work"]=fields.work;
+    if (!fields.trigger_kind.empty()) row["trigger"]={{"kind",fields.trigger_kind},{"event",fields.trigger_event},{"id",fields.trigger_id}};
     if (fields.peer_pid) row["peerPid"] = fields.peer_pid;
     constexpr std::array failures{"transport","protocol","management"};
     if (fields.poll_failure) row["failureKind"] = failures.at(static_cast<std::size_t>(*fields.poll_failure));

@@ -26,6 +26,8 @@ struct SoftwareFields {
     std::optional<std::uint64_t> count{};
     std::uint64_t session = 0, turn = 0;
     std::uint64_t plugin_instance = 0;
+    std::uint64_t step = 0, attempt = 0, invocation = 0;
+    std::string_view work{}, trigger_kind{}, trigger_event{}, trigger_id{};
     std::optional<std::uint32_t> plugin_code{};
     std::uint32_t peer_pid = 0;
     std::optional<PollFailureKind> poll_failure{};
