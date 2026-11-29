@@ -1,4 +1,5 @@
 #include "world_protocol.hpp"
+#include "world_conditions.hpp"
 #include "partner_effect.hpp"
 #include "partner_skills.hpp"
 #include "handoff_receipt.hpp"
@@ -722,6 +723,8 @@ std::string partner_request(std::string_view method, std::string_view id, const 
     if (skill == "pickup_drop" && !valid_pickup_request(envelope.at("arguments")))
         throw std::invalid_argument("MC: invalid ground pickup arguments");
     const auto& args = envelope.at("arguments");
+    if (skill == "observe" && args.value("mode","") == "world_conditions" && args.size() != 1)
+        throw std::invalid_argument("MC: world conditions accept only this map");
     if (skill == "eat_bread" && (args.size() != 1 || !args.at("sourceMessage").is_number_unsigned() || args.at("sourceMessage") != context.at("order")))
         throw std::invalid_argument("MC: meal requires the current player message");
     if (skill == "observe" && args.value("mode","") == "chest" && (args.size() != 3 ||
@@ -763,6 +766,19 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
         throw std::invalid_argument("MC: invalid partner receipt");
     const bool exited = action.at("exited");
     const auto& result = action.at("result");
+    const bool conditions = skill == "observe" && args.value("mode","") == "world_conditions";
+    if (result.contains("environment")) {
+        const auto& sample = result.at("environment");
+        if (!conditions || args.size() != 1 || sample.at("id").get_ref<const std::string&>() != id || sample.at("generation") != context.at("generation") ||
+            !game_uuid(sample.at("actor")) || !dimension(sample.at("dimension")) || (!sample.at("level").is_null() && !dimension(sample.at("level"))))
+            throw std::invalid_argument("MC: unexpected environment or mismatched world");
+        verify_world_conditions(sample);
+    } else if (conditions && exited && result.at("status") == "done") {
+        // 旧桥接曾将未知观察用途作为普通现场返回，原请求只得到缺少所问数据的回执。
+        const Json unavailable{{"status","blocked"},{"reasonCode","world_conditions_unavailable"},{"source","host.validation"},
+            {"reason","当前桥接没有提供所问地图的时间和天气读数"}};
+        return {true,false,false,false,false,ReplyDelivery{},unavailable.dump(),{},false,false};
+    }
     const auto field = withdraw ? "withdrawal" : "deposit";
     if (chest_transfer && result.contains(withdraw ? "deposit" : "withdrawal")) throw std::invalid_argument("MC: wrong chest transfer result");
     if (chest_transfer && (result.contains(field) || (exited && result.at("status") == "done"))) {

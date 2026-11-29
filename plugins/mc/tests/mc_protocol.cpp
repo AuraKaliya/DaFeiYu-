@@ -220,6 +220,34 @@ void ground_pickup_protocol() {
     rejects(read);
 }
 
+// 校验世界时刻、维度级天气和旧桥接，防止把泛化场景、其他维度或过期读数当作末次报告。
+void conditions_protocol() {
+    const std::string world = "00112233-4455-6677-8899-aabbccddeeff", controller(32,'c');
+    const Json context{{"generation",world},{"order",2}}, missing{{"state","unknown"}};
+    Json command{{"context",context},{"arguments",{{"mode","world_conditions"}}}};
+    Json action = context;
+    action.update(Json{{"controller",controller},{"skill","observe"},{"exited",true},{"result",{{"status","done"}}}});
+    Json frame{{"version",1},{"id","weather"},{"action",action}};
+    auto& result = frame["action"]["result"];
+    const auto read = [&] { return dfy::mc::partner_reply(frame.dump(),"weather",controller,"observe",command.dump()); };
+    if (read().arrived || Json::parse(read().payload).at("reasonCode") != "world_conditions_unavailable")
+        throw std::runtime_error("old bridge observation incorrectly supplied weather");
+    auto& sample = result["environment"] = {{"id","weather"},{"generation",world},{"actor",world},{"dimension","overworld"},
+        {"level","server:map"},{"readAtMs",10000},{"weatherScope","overworld_packets"},{"clock",missing},{"ticking",missing},
+        {"rain",{{"state","reported"},{"source","start_raining"},{"active",true},{"sampledAtMs",123}}},{"rainLevel",missing},{"thunderLevel",missing}};
+    if (!read().arrived || read().changed) throw std::runtime_error("valid weather observation lost");
+    sample["clock"] = {{"state","reported"},{"source","update_time"},{"sampledAtMs",70},{"tickDayTime",false},{"dayTick",12400}};
+    rejects(read);
+    sample["clock"]["state"] = "old_report";
+    if (!read().arrived) throw std::runtime_error("old game time report lost");
+    sample["rain"]["active"] = false; rejects(read); sample["rain"]["active"] = true;
+    sample["dimension"] = "the_nether"; sample["weatherScope"] = "outside_overworld"; rejects(read);
+    sample["rain"] = missing;
+    if (!read().arrived) throw std::runtime_error("nether clock lost");
+    sample["generation"] = "old"; rejects(read); sample["generation"] = world;
+    command["arguments"]["mode"] = "vitals"; rejects(read);
+}
+
 // 回放进食工作从已提交到部分及完整证据的回执，拒绝未同时核实的成功结果。
 void meal_protocol() {
     const std::string world = "00112233-4455-6677-8899-aabbccddeeff", controller(32,'c');
@@ -773,6 +801,7 @@ int main() {
         chest_transfer_protocol(true);
         handoff_protocol();
         vitals_protocol();
+        conditions_protocol();
         meal_protocol();
         const auto source = Json{{"generation","00112233-4455-6677-8899-aabbccddeeff"},{"order",2}};
         const auto config = dfy::mc::configured_bridge(Json{{"channel","test"},{"bridgeKey",std::string(64,'a')}}.dump());

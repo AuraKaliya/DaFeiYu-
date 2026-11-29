@@ -432,7 +432,9 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
       }
       const player = Object.values(bot.players).find(p => p.uuid === owner);
       const observation = r.skill === 'observe' ? observationInput(args) : null;
-      if (observation?.mode === 'effects') {
+      if (observation?.mode === 'world_conditions') {
+        result.environment = world.conditions(job.id,r.generation);
+      } else if (observation?.mode === 'effects') {
         result.vitals = world.vitals(job.id,r.generation,observation.options);
       } else if (observation?.mode === 'support') {
         result.vitals = await readSupport(bot,world,job.id,r.generation,job.abort.signal);

@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { trackSelfVitals } = require('./self-vitals.cjs');
+const { trackWorldConditions } = require('./world-conditions.cjs');
 
 // 返回实体脚位所在格正下方的整数格，负坐标也向下取整。
 function belowFeet(point) { return point.floored().offset(0, -1, 0); }
@@ -13,14 +14,15 @@ function observeWorld(bot) {
   let lastSignal = 0;
   let closed = false;
   const vitals = trackSelfVitals(bot, () => generation);
+  const conditions = trackWorldConditions(bot);
   const signal = () => { lastSignal = performance.now(); };
-  const enter = () => { generation = randomUUID(); spawnMaps.clear(); signal(); };
+  const enter = () => { generation = randomUUID(); conditions.spawn(generation); spawnMaps.clear(); signal(); };
   const leave = () => { generation = null; spawnMaps.clear(); };
   // 从服务端出生信息读取实际地图名，区分同维度类型的不同地图。
-  const readLevel = packet => { level = packet.worldState?.name || null; };
+  const readLevel = packet => { level = packet.worldState?.name || null; conditions.map(); };
   // 新登录隔离上一条连接，即使两个服务器选用了相同的地图名。
   const login = packet => { maps.clear(); readLevel(packet); };
-  const disconnect = () => { leave(); maps.clear(); level = null; };
+  const disconnect = () => { leave(); conditions.clear(); maps.clear(); level = null; };
   bot._client?.on('login', login);
   bot._client?.on('respawn', readLevel);
   bot.on('spawn', enter);
@@ -33,6 +35,10 @@ function observeWorld(bot) {
   return {
     vitals: vitals.read,
     airNotice: vitals.notice,
+    // 局部环境按本次出生与服端地图查询，普通心跳保持原样。
+    conditions(id,scope) {
+      return conditions.read(id,scope === generation ? scope : null,bot.player?.uuid,level);
+    },
     // 为同一连接到过的地图提供可复用的对象身份。
     // 步骤：核对出生和维度 → 或按地图名、或按本次出生保留独立身份。
     space() {
@@ -56,6 +62,7 @@ function observeWorld(bot) {
     close() {
       closed = true;
       vitals.close();
+      conditions.close();
       disconnect();
       bot._client?.removeListener('login', login);
       bot._client?.removeListener('respawn', readLevel);
