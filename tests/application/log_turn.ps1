@@ -33,6 +33,12 @@ $none = @(Read-Turn @())
 if ($none[-1].traceStatus -ne 'notProvided' -or $none[-1].softwareMatched -ne 1) { throw 'missing trace hid original software record' }
 [IO.File]::WriteAllText($trace, ($lines[0..4] -join "`n")+"`n"+'{"seq":', $utf8)
 if (@(Read-Turn @('--trace',$trace))[-1].traceStatus -ne 'incomplete') { throw 'truncated trace hidden' }
+# 字段类型错误和 JSON 断裂都应定位到坏行，且保留此前已读记录。
+foreach ($badLine in @($lines[4].Replace('"accepted":true','"accepted":"wrong"'), '{"invalid":')) {
+    [IO.File]::WriteAllText($trace, (($lines[0..3] + $badLine) -join "`n")+"`n", $utf8)
+    $result = @(Read-Turn @('--trace',$trace) 1)
+    if ($result[-1].traceErrorLine -ne 5 -or $result[-1].traceMatched -ne 3) { throw 'invalid Trace record location or prefix' }
+}
 foreach ($item in @(@('{"schema":1,"seq":1,"kind":"trace.open","instance":"B"}','differentInstance'),@('{"schema":1,"seq":1,"kind":"trace.open"}','unlinked'))) {
     [IO.File]::WriteAllText($trace, $item[0]+"`n", $utf8)
     $result = @(Read-Turn @('--trace',$trace) 1)

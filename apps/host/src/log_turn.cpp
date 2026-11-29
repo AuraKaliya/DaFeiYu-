@@ -80,17 +80,18 @@ bool related(const Json& row,const TurnSelection& s,const Links& links) {
 // 步骤：检查文件头实例 → 区分回合记录及领域回执 → 输出原行与计时 → 报告有效前缀。
 void review(const TurnSelection& s,Links& links,Json& summary,std::ostream& out) {
     if (s.trace.empty()) { summary["traceStatus"]="notProvided"; return; }
-    std::string status="unlinked";
-    uint64_t count=0,line=0;
+    std::string status="readError";
+    uint64_t count=0,nextLine=1;
     bool exited=false;
     std::map<uint64_t,Json> candidates,starts;
     const bool focused=s.invocation || !s.work.empty();
     const auto path=std::filesystem::absolute(s.trace);
     try {
-        const auto closed=read_trace(s.trace,[&](const Json& row) {
-            ++line;
+        // 核对当前行的身份并输出已证关联；整行处理成功后才推进物理行号。
+        const auto inspect=[&](const Json& row) {
             const auto& kind=row.at("kind");
-            if (line==1) {
+            if (nextLine==1) {
+                status="unlinked";
                 if (row.contains("instance") && row.at("instance").is_string())
                     status=row.at("instance")==s.instance ? "linked" : "differentInstance";
                 if (status!="linked") throw std::domain_error("trace instance not verified");
@@ -123,13 +124,17 @@ void review(const TurnSelection& s,Links& links,Json& summary,std::ostream& out)
                 timing["queue"]=interval(row.value("submittedNs",Json(nullptr)),row.value("startedNs",Json(nullptr)));
             }
             output(row,std::move(timing));
+        };
+        const auto closed=read_trace(s.trace,[&](const Json& row) {
+            inspect(row);
+            ++nextLine;
         });
         status=closed ? "closed" : "incomplete";
         summary["runExited"]=exited;
     } catch (const std::exception& error) {
         summary["ok"]=false;
         summary["traceError"]=error.what();
-        if (status=="linked" || line==0) { status="readError"; summary["traceErrorLine"]=line+1; }
+        if (status=="linked" || status=="readError") { status="readError"; summary["traceErrorLine"]=nextLine; }
     }
     summary["traceStatus"]=status;
     summary["traceMatched"]=count;
