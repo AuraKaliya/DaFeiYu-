@@ -129,8 +129,7 @@ void Host::shutdown(app::Application& application) {
     set_stop_phase(StopPhase::conversation,run);
     conversation.close();
     while (!conversation.closed()) {
-        application.advance_plugins();
-        conversation.advance();
+        application.advance();
         std::this_thread::sleep_for(interval);
     }
 
@@ -423,8 +422,8 @@ void Host::run(std::stop_token stop, const Open& open, const Drive& drive, app::
             terminal_.advance(*application);
             advance_dialogue(*application,stop_command_);
             advance_dialogue(*application,pending_);
-            if (application->advance_plugins() == runtime::RunResult::failed) std::fputs("A plugin notification failed.\n",stderr);
-            if (auto result = conversation.advance()) terminal_.completed(*result,bool(messages_));
+            auto result = application->advance([] { std::fputs("A plugin notification failed.\n",stderr); });
+            if (result) terminal_.completed(*result,bool(messages_));
 
             const auto snapshot = application->run_status();
             const auto self = application->room().self(layout.room);

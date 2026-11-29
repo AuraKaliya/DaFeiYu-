@@ -512,6 +512,13 @@ std::optional<CompletedTurn> Application::companion_result(agent::RunId run) con
     return companion_->result(run.sequence);
 }
 
+// 由宿主业务线程按同一顺序推进，回合完成回执交还给当前入口。
+// 步骤：推进服务及收件 → 如有失败先通知入口 → 推进主会话并取出首次完成回执。
+std::optional<CompletedTurn> Application::advance(void (*on_service_failure)()) {
+    if (advance_plugins() == runtime::RunResult::failed && on_service_failure) on_service_failure();
+    return conversation_.advance();
+}
+
 // 在宿主线程上推进子会话和插件，主会话的调用方仍拥有其结算回执。
 // 步骤：复核原工具范围 → 推进子会话与插件 → 处理排队对话和信箱。
 runtime::RunResult Application::advance_plugins() {

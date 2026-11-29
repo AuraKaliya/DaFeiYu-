@@ -183,6 +183,8 @@ class Application {
     std::vector<agent::ConfirmationSnapshot> confirmations() const;
     // 根据当前运行的原请求及期望修订登记决定，同一决定复用原回执。
     agent::ConfirmationReceipt decide(runtime::DomainId request, std::uint64_t revision, bool approve);
+    // 依次推进应用服务与主会话，首次结算时返回回执；服务失败处理器可抛出以中止本步。
+    std::optional<CompletedTurn> advance(void (*on_service_failure)() = nullptr);
     // 回收退出或失效的运行工具绑定，并推进原插件通知和收尾。
     runtime::RunResult advance_plugins();
     // 等原会话实际退出后推进插件关闭，保留管理器的本轮结果。

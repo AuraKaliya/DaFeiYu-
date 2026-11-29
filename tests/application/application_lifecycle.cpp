@@ -80,7 +80,7 @@ void shared_application(const fs::path& run) {
     const auto deadline = std::chrono::steady_clock::now()+std::chrono::seconds(2);
     std::optional<dfy::app::CompletedTurn> result;
     while (conversation.busy() && std::chrono::steady_clock::now() < deadline) {
-        if (auto latest = conversation.advance()) result = std::move(latest);
+        if (auto latest = application.advance()) result = std::move(latest);
         std::this_thread::yield();
     }
     check(result && result->answer == "shared:"+prompt && result->status.turn == accepted.turn &&
@@ -91,7 +91,7 @@ void shared_application(const fs::path& run) {
         display.turns.front().result == OperationState::succeeded && display.turns.front().exit == OperationState::succeeded,
         "display lost the first ordinary reply or exit");
     const auto revision = display.revision;
-    check(!conversation.advance() && display.revision == revision &&
+    check(!application.advance() && display.revision == revision &&
         dfy::agent::encode_diagnostic(*conversation.diagnostic()).find(prompt) == std::string::npos,
         "repeated advance changed visible completion or public diagnostic published text");
     dfy::app::review_trace(application.trace_file(),id,observed);

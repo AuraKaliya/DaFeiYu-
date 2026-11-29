@@ -29,8 +29,7 @@ void run_companion_host(Application& host, const std::filesystem::path& package,
     auto next = std::chrono::steady_clock::now();
     while (!host.companion_status()->closed) {
         host.set_console_ask_available(input && input->interactive_console() && std::cout);
-        if (host.advance_plugins() == runtime::RunResult::failed) throw std::runtime_error("game host step failed");
-        host.conversation().advance();
+        host.advance([] { throw std::runtime_error("game host step failed"); });
         present_console_ask(host,std::cout);
         if (input) {
             const auto line = input->poll();
@@ -75,8 +74,7 @@ void run_companion_host(Application& host, const std::filesystem::path& package,
     host.set_console_ask_available(false);
     host.conversation().close();
     while (!host.conversation().closed()) {
-        host.advance_plugins();
-        host.conversation().advance();
+        host.advance();
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     while (host.close_plugins() == plugins::ShutdownResult::pending) host.advance_plugins();
