@@ -26,7 +26,7 @@
     </style>
   </defs>
   <rect width="1278" height="3105" fill="#eef2f4"/>
-  <text x="27" y="53" class="header" text-anchor="start">大肥鱼架构流程图</text><text x="1250" y="44" class="meta" text-anchor="end">架构核对　fca869a</text>
+  <text x="27" y="53" class="header" text-anchor="start">大肥鱼架构流程图</text><text x="1250" y="44" class="meta" text-anchor="end">架构核对　c553ac8</text>
   <text x="29" y="85" class="sub" text-anchor="start">从每节上方开始，沿箭头经过判断与分支。右上方的知识检索是桌面聊天中一次可选的工具调用。</text>
   <rect x="29" y="107" width="19" height="19" rx="4" class="key-repeat"/><text x="57" y="122" class="legend" text-anchor="start">红 · 已复现风险</text>
   <rect x="257" y="107" width="19" height="19" rx="4" class="key-mixed"/><text x="285" y="122" class="legend" text-anchor="start">橙 · 仍共用职责</text>
@@ -457,10 +457,10 @@
 <text x="146.5" y="241" class="nd" text-anchor="middle">modelStep 为 0，本步没有新调用。</text>
 <text x="146.5" y="261" class="nd" text-anchor="middle">前一步已生效的工具回执保留。</text>
 </a>
-<a id="step-call" class="node plain" href="../../modules/agent/src/run_loop.cpp#L563" aria-label="提交并取得模型请求句柄，模型客户端已接纳本步请求。"><title>modules/agent/src/run_loop.cpp · auto request = models.submit_request(</title>
+<a id="step-call" class="node plain" href="../../modules/agent/src/run_loop.cpp#L563" aria-label="提交并取得模型请求句柄，模型客户端接纳 → model.submitted。"><title>modules/agent/src/run_loop.cpp · auto request = models.submit_request(</title>
 <rect x="315" y="307" width="270" height="62" rx="9" class="shape"/>
 <text x="450" y="333" class="nt" text-anchor="middle">提交并取得模型请求句柄</text>
-<text x="450" y="353" class="nd" text-anchor="middle">模型客户端已接纳本步请求。</text>
+<text x="450" y="353" class="nd" text-anchor="middle">模型客户端接纳 → model.submitted。</text>
 </a>
 <a id="step-input" class="node resolved" href="../../modules/agent/src/run_loop.cpp#L569" aria-label="结算原输入 M，此时才写 submitted 和步号 S。"><title>modules/agent/src/run_loop.cpp · record-&gt;settle_inputs(InputState::submitted,</title>
 <rect x="25" y="411" width="259" height="73" rx="9" class="shape"/>
@@ -472,6 +472,7 @@
 <text x="450" y="442.5" class="nt" text-anchor="middle">推进已送观察与检查点</text>
 <text x="450" y="462.5" class="nd" text-anchor="middle">按原会话、回合、步号串查回执。</text>
 </a>
+<text x="27" y="493" class="branch">查看器按同一步和同次尝试核对装配、接纳和退出的原始行。</text>
 </g>
 <g id="flow-10" transform="translate(642 2574)">
 <rect width="610" height="510" rx="14" class="panel"/>
