@@ -115,6 +115,16 @@ void registered_messages(const fs::path& profile) {
             try { log.submit(key,value); throw std::runtime_error("unregistered field accepted"); }
             catch (const std::invalid_argument&) {}
         }
+        auto optional=definition;
+        optional["version"]=2;
+        optional["fields"]["distance"]="number?";
+        const auto with_distance=log.define("sample",optional);
+        if (!log.submit(with_distance,{{"count",1}}) || !log.submit(with_distance,{{"count",1},{"distance",1.25}}))
+            throw std::runtime_error("optional quantity lost");
+        for (const auto& bad : {nlohmann::json::object(),nlohmann::json{{"count",1},{"distance","unknown"}}}) {
+            try { log.submit(with_distance,bad); throw std::runtime_error("invalid optional quantity"); }
+            catch (const std::invalid_argument&) {}
+        }
         if (!log.submit(key,{{"count",2}})) throw std::runtime_error("submission failed");
     }
     std::ifstream file(fs::directory_iterator(profile/"logs")->path());

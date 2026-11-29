@@ -1,5 +1,6 @@
 #include "log_messages.hpp"
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace dfy::app {
@@ -11,14 +12,25 @@ bool identifier(const std::string& value) {
         value.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") == value.npos;
 }
 
+// 叶子类型后的问号表示可缺省，已提供的值仍按原类型校验。
+std::string_view scalar(const Json& kind) {
+    if (!kind.is_string()) throw std::invalid_argument("log: scalar type required");
+    std::string_view value=kind.get_ref<const std::string&>();
+    if (value.ends_with('?')) value.remove_suffix(1);
+    return value;
+}
+
 // 递归校验有界的字段定义，叶子固定为标识符、整数、布尔或有界文本。
 void validate_fields(const Json& fields, unsigned depth) {
     if (!fields.is_object() || depth > 4 || fields.size() > 32) throw std::invalid_argument("log: invalid field schema");
     for (const auto& [name,kind] : fields.items()) {
         if (!identifier(name) || name.find('.') != name.npos) throw std::invalid_argument("log: invalid field name");
         if (kind.is_object()) validate_fields(kind,depth+1);
-        else if (kind!="token" && kind!="integer" && kind!="boolean" && kind!="text")
-            throw std::invalid_argument("log: unknown field type: "+name);
+        else {
+            const auto type=scalar(kind);
+            if (type!="token" && type!="integer" && type!="number" && type!="boolean" && type!="text")
+                throw std::invalid_argument("log: unknown field type: "+name);
+        }
     }
 }
 
@@ -29,14 +41,16 @@ void validate_values(const Json& schema, const Json& content) {
         if (!schema.contains(name)) throw std::invalid_argument("log: undeclared field: "+name);
         const auto& kind = schema.at(name);
         if (kind.is_object()) { validate_values(kind,value); continue; }
-        if (kind=="integer" && value.is_number_integer()) continue;
-        if (kind=="boolean" && value.is_boolean()) continue;
+        const auto type=scalar(kind);
+        if (type=="number" && value.is_number() && std::isfinite(value.get<double>())) continue;
+        if (type=="integer" && value.is_number_integer()) continue;
+        if (type=="boolean" && value.is_boolean()) continue;
         const auto* str = value.get_ptr<const std::string*>();
-        if (str && ((kind=="token" && identifier(*str)) || (kind=="text" && str->size()<=1024))) continue;
+        if (str && ((type=="token" && identifier(*str)) || (type=="text" && str->size()<=1024))) continue;
         throw std::invalid_argument("log: invalid field value: "+name);
     }
     for (const auto& [name,kind] : schema.items())
-        if (!content.contains(name)) throw std::invalid_argument("log: missing field: "+name);
+        if (!content.contains(name) && !(kind.is_string() && kind.get_ref<const std::string&>().ends_with('?'))) throw std::invalid_argument("log: missing field: "+name);
 }
 }
 
