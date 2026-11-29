@@ -67,9 +67,16 @@ target_link_libraries(dfy_persistent_dialogue_tests PRIVATE dfy_application dfy_
 add_test(NAME app.persistent_dialogue COMMAND dfy_persistent_dialogue_tests "${CMAKE_CURRENT_BINARY_DIR}/persistent-dialogue")
 
 dfy_test_executable(dfy_message_recovery_tests message_recovery.cpp)
-target_sources(dfy_message_recovery_tests PRIVATE legacy_memory_schema.hpp)
+target_sources(dfy_message_recovery_tests PRIVATE legacy_memory_schema.hpp chat_recovery_fixture.cpp)
 target_link_libraries(dfy_message_recovery_tests PRIVATE dfy_management dfy_build_options winsqlite3)
 add_test(NAME app.message_recovery COMMAND dfy_message_recovery_tests "${CMAKE_CURRENT_BINARY_DIR}/message-recovery")
+if(BUILD_CLI)
+  add_dependencies(dfy_message_recovery_tests dafeiyu-cli)
+  add_test(NAME app.chat_storage_log COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
+    -File "${CMAKE_CURRENT_SOURCE_DIR}/chat_storage_log.ps1" -Cli "$<TARGET_FILE:dafeiyu-cli>"
+    -Fixture "$<TARGET_FILE:dfy_message_recovery_tests>" -Root "${CMAKE_CURRENT_BINARY_DIR}/chat-storage-log")
+  set_tests_properties(app.chat_storage_log PROPERTIES TIMEOUT 45)
+endif()
 
 dfy_test_executable(dfy_companion_messages_tests companion_messages.cpp)
 target_link_libraries(dfy_companion_messages_tests PRIVATE dfy_application dfy_build_options)

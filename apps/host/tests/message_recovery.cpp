@@ -13,6 +13,8 @@
 #include <semaphore>
 #include <utility>
 
+// 在独立进程中执行指定的旧实例、恢复实例或写盘故障验收。
+void run_chat_recovery_phase(std::wstring_view phase,const std::filesystem::path& data);
 namespace {
 using namespace dfy;
 using Json = nlohmann::json;
@@ -239,6 +241,9 @@ void corrected_reply(const std::filesystem::path& data) {
 // 重开原库时核对四种崩溃边界，之后阻塞真实写盘并核对最终投递次数。
 // 步骤：准备不同的已提交状态 → 验证重启归属与原队列 → 验证交付前失败 → 验证输出补写。
 void verify(const std::filesystem::path& data) {
+    app::SoftwareLog log(data,app::SoftwareRole::host);
+    const auto instance=app::new_host_instance();
+    log.bind(instance);
     const agent::RunId old_run{3,9};
     {
         app::MessageStore old(data);
@@ -262,7 +267,7 @@ void verify(const std::filesystem::path& data) {
         if (sqlite3_exec(legacy,schema.c_str(),nullptr,nullptr,nullptr)!=SQLITE_OK)
             throw std::runtime_error("legacy fixture schema failed");
     }
-    auto db = std::make_shared<app::MessageStore>(data);
+    auto db = std::make_shared<app::MessageStore>(data,&log);
     std::atomic_uint calls{0};
     const auto stored = db->find("desktop","safe")->utc_ms;
     std::vector<std::optional<std::int64_t>> times;
@@ -274,7 +279,7 @@ void verify(const std::filesystem::path& data) {
         ++calls;
         return model::Response{{model::Role::assistant,"fixed answer"}};
     }});
-    application.bind_messages(db,"new",nullptr);
+    application.bind_messages(db,instance,&log);
     const auto& queue = application.conversation().display();
     if (db->find("desktop","uncertain")->receipt.at("state")!="unknown" || db->find("desktop","maybe-in-model")->receipt.at("state")!="unknown" ||
         db->find("desktop","stale")->receipt.at("state")!="stale" || !queue.queue_paused || queue.queue.size()!=1 || calls!=0)
@@ -295,6 +300,9 @@ void verify(const std::filesystem::path& data) {
         auto& channel = *application.main_messages();
         if (channel.deliver(original.message.id,envelope,original.message.utc_ms).at("state")!="pending" || calls!=2 ||
             db->watermark()!=original.message.revision) throw std::runtime_error("write failure started a model call");
+        std::this_thread::sleep_for(std::chrono::milliseconds(260));
+        channel.flush();
+        if (calls!=2) throw std::runtime_error("retry started a turn before dispatch marker commit");
     }
     until(application,[&] { return calls==3 && !application.conversation().busy(); });
     const auto prior = db->watermark();
@@ -309,11 +317,26 @@ void verify(const std::filesystem::path& data) {
     if (db->watermark()<=prior || db->page(true,0,db->watermark(),1).records.front().source!="main" || calls!=4 ||
         !db->unfinished(0).empty() || application.conversation().display().turns.back().answer!="fixed answer")
         throw std::runtime_error("verified output did not finish writing exactly once");
+
+    {
+        WriteLock lock(data);
+        bool failed=false;
+        try { application.main_messages()->terminal("before-store","first insert blocked"); }
+        catch (const std::runtime_error&) { failed=true; }
+        if (!failed || db->find("terminal","before-store") || calls!=4) throw std::runtime_error("failed insert entered a turn");
+    }
+    application.main_messages()->terminal("before-store","first insert blocked");
+    until(application,[&] { return calls==5 && !application.conversation().busy(); });
 }
 }
 // 用独立数据目录验证重开和失败恢复，不连接真实模型。
 int wmain(int argc, wchar_t** argv) {
     try {
+        if (argc==3) {
+            if (std::wstring_view(argv[1])==L"writes") verify(argv[2]);
+            else run_chat_recovery_phase(argv[1],argv[2]);
+            return 0;
+        }
         if (argc!=2) return 2;
         const auto root = std::filesystem::path(argv[1])/std::to_string(GetCurrentProcessId())/std::to_string(GetTickCount64());
         verify(root/"restart");

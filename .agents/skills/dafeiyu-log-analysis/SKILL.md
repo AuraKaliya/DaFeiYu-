@@ -1,6 +1,6 @@
 ---
 name: dafeiyu-log-analysis
-description: 分析大肥鱼已有的软件日志、Agent Trace 和 MC 行动回执。用于按原提交、消息、回合、工作或时间查原始记录，核对主聊天入轮与回复实写、行动次数、实效和执行耗时。
+description: 分析大肥鱼已有的软件日志、Agent Trace 和 MC 行动回执。用于按原提交、消息、回合、工作或时间查原始记录，核对主聊天入轮、存储补写、重启恢复与回复实写、行动次数、实效和执行耗时。
 ---
 
 # 大肥鱼日志分析
@@ -35,6 +35,12 @@ description: 分析大肥鱼已有的软件日志、Agent Trace 和 MC 行动回
 用正式 CLI 的 `--type chat.main --field content.source=desktop --field "content.submission=$submission"` 查桌面原提交，普通终端用 `terminal`。按 `input.stored` 计首次落库，`input.reused` 引用已有原件，`input.refused` 给出本次拒绝。业务裁定读 `input.admission`。`queued` 只给等待目标，`accepted` 的公共 session、turn 才是实际启动；追加等待看 `waiting`，实际送模看 `submitted` 和 modelStep。核对实例、原消息号及日志覆盖后再下结论。[查询示例](../../../文档/使用说明/构建与运行说明.md#按原提交查询主聊天)
 
 回复先读 `turn.settled` 的 `state`、`disposition`。用 `reply.committed` 的 `delivery` 和 `channelMessage` 确认实际写入。显式发言可能早于结算，同文 `reply.reused` 沿原投递计一次。写入为 `pending` 或 `unverified` 时分别说明待补写或待核；补查迟到结果时放开时间窗。跨启动核对 `content.conversation` 和持久消息号；恢复出的 `queued` 行若带 `paused=true`，沿用原队列项。追加已送模时，后续答复的原件可能变为该追加，沿最初入轮行的 `instance/session/turn` 查全轮，再按回复的 `message` 说明具体回复了哪条输入。
+
+## 查主聊天存储恢复
+
+1. 沿原提交取档案会话、持久消息号和适用的投递号。跨启动放开 `--instance` 和原时间窗，以 `recovery.*` 行的本次实例、`priorInstance`、`fromState` 核对恢复边界。
+2. 按原件及 `operation` 配对 `storage.pending` 与 `storage.repaired`。回执中待写的 `accepted` 表示已有业务裁定，补写该裁定只计一次入轮。首次插入失败后沿同号重投查 `input.stored`。
+3. `paused` 只证实原队列项已重建。实际入轮数从 `input.admission/accepted` 读取。`unknown` 表示新实例保留待核且停止重放。分别检查旧实例已证的入轮、按原投递号可见的 `reply.committed` 和渠道消息号。缺成功端点时只报告已证数量及证据缺口。[查询命令与字段](../../../文档/使用说明/构建与运行说明.md#查主聊天存储故障与重启恢复)
 
 ## 组织结论
 
