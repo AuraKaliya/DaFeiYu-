@@ -1192,7 +1192,10 @@ dfy::model::Response placement_policy_sample(const dfy::model::Request& request)
             const auto order = input.at("events").back().at("sequence");
             auto cells = Json::array({target});
             if (several) { auto next = target; next["z"] = 1; cells.push_back(next); next["x"] = 1; cells.push_back(next); }
-            return call("_task_update","target",{{"goal","用泥土补上指定空格"},{"next","continue"},{"target",{{"message",order},{"cells",cells}}}});
+            Json binding{{"message",order},{"cells",cells}};
+            if (input.at("task").contains("target") && input.at("task").at("target").value("message",0u) != order)
+                binding["replace"] = true;
+            return call("_task_update","target",{{"goal","用泥土补上指定空格"},{"next","continue"},{"target",binding}});
         }
         if (input.at("trigger") == "skills.expanded") return place(input.at("task").at("target").at("cells").size() == 3);
     } else if (last.role == Role::tool) {
@@ -1705,7 +1708,7 @@ int wmain(int argc, wchar_t** argv) {
         const bool handoff = eight || gather_handoff || mode == L"--handoff-probe" || mode == L"--handoff-unobserved-probe" ||
             mode == L"--handoff-late-probe" || mode == L"--handoff-progress-probe" || mode == L"--handoff-feedback-probe" ||
             mode == L"--handoff-stale-feedback-probe" || mode == L"--handoff-partial-probe" || mode == L"--handoff-other-probe";
-        const bool vitals = mode == L"--vitals-probe" || mode == L"--air-episode-probe";
+        const bool vitals = mode == L"--vitals-probe" || mode == L"--air-episode-probe" || mode == L"--cross-life-probe";
         const bool partner = wall || gap_group || follow || door || materials || fill_four || water || layered || craft || pickup || ground_pickup || handoff || mode == L"--partner-probe" || mode == L"--placement-policy-probe" || vitals;
         if (argc != 3 && !partner) throw std::invalid_argument("package and playtest directory required");
         const std::filesystem::path root = argv[2];
@@ -1727,6 +1730,19 @@ int wmain(int argc, wchar_t** argv) {
                 const auto request = dfy::mc_test::scenario_request(formal);
                 if (eight) return eight_stone_sample(request);
                 if (mode == L"--placement-policy-probe") return placement_policy_sample(request);
+                if (mode == L"--cross-life-probe") {
+                    const auto& last = request.messages.back();
+                    if (last.role == dfy::model::Role::tool && (last.tool_call_id == "target" || last.tool_call_id == "disclose" ||
+                        last.tool_call_id == "place" || last.tool_call_id == "report-policy")) return placement_policy_sample(request);
+                    if (last.role == dfy::model::Role::user) {
+                        const auto input = nlohmann::json::parse(last.content);
+                        if (input.at("trigger") == "skills.expanded" ||
+                            (input.at("trigger") == "motion.finished" && primary_receipt(input).at("skill") == "place") ||
+                            (!input.at("events").empty() && input.at("events").back().value("text","") == "请用一块泥土补上坐标 2 90 0 这一格。"))
+                            return placement_policy_sample(request);
+                    }
+                    return vitals_sample(request);
+                }
                 if (mode == L"--vitals-probe" || mode == L"--air-episode-probe") return vitals_sample(request);
                 if (gather_handoff) return gather_handoff_sample(request);
                 if (handoff) return handoff_sample(request,mode,root);

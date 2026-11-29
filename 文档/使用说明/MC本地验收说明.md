@@ -123,6 +123,20 @@ node $probe $exe $pkg "$fixture/evidence" rest-old-bridge "$modeOld/plugins/mc/b
 
 各局的 `rest.json` 记录原话、私聊实收、原工作号、床格数据、时刻来源和最终脚位。十二轮合计无方块交互、放置、使用、挖掘、挥手或实际位移。已知时刻与空床共同出现时仍保留危险和入睡资格未知。下界、朝向冲突和超出窗口的另一半另由固定传输验证。[回环游戏断言](../../tests/mc-companion/loopback-rest.cjs) · [床格测试](../../plugins/mc/tests/rest-survey.test.cjs)
 
+### 连续查床、查模式、进食和放置
+
+同一局连续切换四种技能，来宾对每条新的原话只接受属于本轮的答复。用上文构建的当前 DLL，分别连接当前桥接、已支持生存放置的 `7924f59`、早于生存放置的 `506e3d5`。
+
+```powershell
+node $probe $exe $pkg "$fixture/evidence" cross-life
+node $probe $exe $pkg "$fixture/evidence" cross-life-pre-meal "$modeOld/plugins/mc/bridge"
+node $probe $exe $pkg "$fixture/evidence" cross-life-pre-placement $oldBridge
+```
+
+每局有 11 条玩家原话，其中 6 条查询均为零使用和放置包。服务端先报告生存，来宾查床后由服务端改为创造，随后的进食与放置重新判断权限。当前桥接在下一次进食发包后切创造，原回执记录一次使用、一次释放及受控服端的面包 2→1、饥饿 13→18，并标为部分证据。同原话的新工作号查回原消费，新的模式询问也无法借用那条进食委托。后来明确委托放置时，原话重新绑定至目标格，生存建材 6→5。之后的新进食委托独立核实成功。
+
+在支持放置的旧桥接上，全局仅有一次受权的生存放置；在更早的桥接上全局零使用、零放置。各局 `life-cross.json` 保存按序的原话编号、工作号、出生代次、服务端前后状态、实际包，以及重复和过期来源的裁定。单次游戏所有记录使用同一出生与控制实例。[组合场景](../../tests/mc-companion/loopback-life-cross.cjs)
+
 ### 体验资源与观察插件
 
 源码中运行 `./tests/mc-companion/prepare-appearance.ps1 -FixtureRoot D:/DaFeiYu-MC-Test` 会核验原 PNG，把图片与本机资源包写入体验根目录的 `appearance`。已有且匹配的图片可离线使用。源码和服端夹具不分发该 PNG。[角色素材来源与散列](第三方软件与素材许可.md#mc-体验素材)

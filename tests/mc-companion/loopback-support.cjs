@@ -61,7 +61,8 @@ async function run(exe, pkg, temp, scenario = '', alternateBridge) {
     const dllPlacement = scenario.startsWith('placement-dll-');
     const dllMode = scenario.startsWith('game-mode-dll-');
     const dllRest = scenario === 'rest' || scenario === 'rest-old-bridge';
-    const start = (dllPlacement || dllMode || dllRest) && alternateBridge ? require(path.resolve(alternateBridge,'start.cjs')).launch : launch;
+    const crossLife = scenario.startsWith('cross-life');
+    const start = (dllPlacement || dllMode || dllRest || crossLife) && alternateBridge ? require(path.resolve(alternateBridge,'start.cjs')).launch : launch;
     session = await start(bridgeFile);
     const bot = session.bot, replies = [], receipts = [], effectReceipts = [], mealReceipts = [], conditionsReceipts = [];
     guest.on('messagestr',text => replies.push(text));
@@ -86,7 +87,7 @@ async function run(exe, pkg, temp, scenario = '', alternateBridge) {
       await require('./loopback-placement.cjs').checkPlacement(server,companion,bot,guest,config,root);
       return;
     }
-    host = spawn(exe,[pkg,root,dllPlacement ? '--placement-policy-probe' : '--vitals-probe'],{stdio:['ignore','pipe','inherit'],windowsHide:true});
+    host = spawn(exe,[pkg,root,dllPlacement ? '--placement-policy-probe' : crossLife ? '--cross-life-probe':'--vitals-probe'],{stdio:['ignore','pipe','inherit'],windowsHide:true});
     hostExit = once(host,'close');
     lines = createInterface({input:host.stdout});
     let listening = false, settled = 0;
@@ -120,6 +121,11 @@ async function run(exe, pkg, temp, scenario = '', alternateBridge) {
     }
     if (dllRest) {
       await require('./loopback-rest.cjs').checkRestDll(server,companion,bot,guest,ask,root,Boolean(alternateBridge));
+      await stopHost();
+      return;
+    }
+    if (crossLife) {
+      await require('./loopback-life-cross.cjs').checkLifeCross(server,companion,bot,guest,ask,root,scenario,config);
       await stopHost();
       return;
     }
