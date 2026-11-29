@@ -22,6 +22,21 @@ void CompanionSession::switch_partner(plugins::PluginInstance& instance, bool li
     });
 }
 
+// 启动由插件持有的伙伴会话，宿主仅对接实际注册的信箱。
+// 步骤：启用原实例 → 核对信箱发送方 → 绑定双向地址并开放投影。
+void CompanionSession::listen_partner(plugins::PluginInstance& instance) {
+    if (partner_) return;
+    switch_partner(instance,true);
+    const auto addresses = instance.mailbox_addresses();
+    const events::MailboxId sender_box{addresses.outbound};
+    if (mailboxes_.network->sender(mailboxes_.identity,sender_box) != instance.generation())
+        throw std::logic_error("companion: plugin did not bind its own mailbox");
+    partner_.emplace();
+    partner_->inbox = sender_box;
+    partner_->outgoing = {addresses.inbound};
+    partner_->input.enabled = true;
+}
+
 // 验证主会话工具授予的地址仍指向当前配对玩家和世界。
 bool CompanionSession::accepts_partner_messages(const CompanionAddress& address) const noexcept {
     return partner_ && !stopping_ && partner_->input.ready && !partner_->input.departed && bound() && address_ == address;

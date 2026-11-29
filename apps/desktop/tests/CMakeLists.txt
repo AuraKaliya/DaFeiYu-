@@ -5,6 +5,7 @@ target_sources(dafeiyu PRIVATE
   ui_mailbox_panel.cpp ui_plugin_settings.cpp ui_plugin_windows.cpp ui_plugin_actions.cpp ui_host_settings.cpp)
 target_include_directories(dafeiyu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(dafeiyu PRIVATE DFY_UI_RUN_STATUS_TEST)
+target_link_libraries(dafeiyu PRIVATE dfy_management)
 add_dependencies(dafeiyu dfy_status_example)
 
 dfy_test_executable(dfy_ui_scope_tests ui_frame_scope.cpp)
@@ -17,6 +18,10 @@ add_test(NAME ui.fixture_business_messages COMMAND dfy_ui_fixture_messages_tests
 
 set(run_status_temp "${PROJECT_BINARY_DIR}/ui-run-temp")
 file(MAKE_DIRECTORY "${run_status_temp}")
+add_test(NAME ui.asset_incremental COMMAND "${CMAKE_COMMAND}"
+  "-DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/BuildDesktopWeb.cmake" "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/assets-test/$<CONFIG>"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/web_assets_test.cmake")
+set_tests_properties(ui.asset_incremental PROPERTIES TIMEOUT 45)
 add_test(NAME ui.message_history_state COMMAND "${DFY_NPM_EXECUTABLE}" run test:history)
 set_tests_properties(ui.message_history_state PROPERTIES WORKING_DIRECTORY "${DFY_UI_WEB}" TIMEOUT 15)
 add_test(NAME ui.mailbox_observer COMMAND "${DFY_NPM_EXECUTABLE}" run test:mailbox)

@@ -1146,6 +1146,12 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
         if (!input.at("events").empty()) {
             const auto question = input.at("events").back().value("text","");
+            if (question == "你为什么走得慢？" || question == "缓慢效果还在吗？") {
+                const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
+                if (tool == request.tools.end() || tool->parameters.find("\"effects\"") == std::string::npos)
+                    throw std::runtime_error("effects: active observation mode missing");
+                return {{Role::assistant,"",{{"slow",tool->name,R"({"mode":"effects","effect":"slowness"})"}}},FinishReason::tool_calls};
+            }
             if (question == "你现在踩着什么方块？" || question == "你脚下是半砖吗？") {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
                 if (tool == request.tools.end() || tool->parameters.find("\"support\"") == std::string::npos)
@@ -1170,6 +1176,17 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
     } else if (last.role == Role::tool) {
         const auto result = Json::parse(last.content.substr(last.content.find('{')));
         const auto& sample = result.at("vitals");
+        if (last.tool_call_id == "slow") {
+            const auto& effects = sample.at("effects");
+            if (effects.at("target") != "slowness") throw std::runtime_error("effects: filter lost");
+            if (effects.at("entries").empty()) return {{Role::assistant,"这次还没有读到我的缓慢效果记录。"}};
+            const auto& entry = effects.at("entries").front();
+            if (entry.at("state") == "removed") return {{Role::assistant,"我收到了缓慢效果的移除记录。"}};
+            if (entry.at("state") == "expiry_unconfirmed") return {{Role::assistant,"按标称时长估算已经到期，还没收到移除记录。"}};
+            if (entry.at("state") == "observed" && entry.at("amplifier") == 1)
+                return {{Role::assistant,"读到了缓慢二级，它可能影响我的移动速度。"}};
+            throw std::runtime_error("effects: unexpected level or state");
+        }
         if (last.tool_call_id == "feet") {
             const auto& support = sample.at("support");
             const auto& faces = support.at("contacts");

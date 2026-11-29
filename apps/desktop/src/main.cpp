@@ -7,11 +7,12 @@
 #include "probe_host.hpp"
 #include "browser_lifetime.hpp"
 #include "panel_activation.hpp"
-#include "management/host.hpp"
 #include "management/client.hpp"
+#include "management/resident_connection.hpp"
+#include "management/run_protocol.hpp"
+#ifdef DFY_UI_RUN_STATUS_TEST
 #include "management/resident.hpp"
 #include "management/protocol.hpp"
-#ifdef DFY_UI_RUN_STATUS_TEST
 #include "ui_main_panel_fixture.hpp"
 #include "ui_run_status_probe.hpp"
 #include <fstream>
@@ -53,9 +54,9 @@ struct Window : std::enable_shared_from_this<Window> {
     std::shared_ptr<dfy::ui::ProbeHost> host;
     std::shared_ptr<const dfy::ui::FrameChecks> checks;
     std::shared_ptr<dfy::ui::InteractionProbe> interaction;
-    std::unique_ptr<dfy::management::Host> run_status_host;
     std::unique_ptr<dfy::management::Client> resident_client;
 #ifdef DFY_UI_RUN_STATUS_TEST
+    std::unique_ptr<dfy::management::Host> run_status_host;
     std::shared_ptr<dfy::tests::UiRunStatusProbe> run_status_probe;
     std::shared_ptr<dfy::tests::UiDialogueGate> panel_gate;
     std::atomic_int fixture_result{-1};
@@ -107,7 +108,9 @@ struct Window : std::enable_shared_from_this<Window> {
         ShowWindow(handle,SW_HIDE);
         KillTimer(handle,1); if (host) host->close();
         if (interaction) interaction->close();
+#ifdef DFY_UI_RUN_STATUS_TEST
         if (run_status_host) run_status_host->close();
+#endif
         if (resident_client) resident_client->close();
         if (environment) {
             try { processes.observe(environment.Get()); }
@@ -126,15 +129,18 @@ struct Window : std::enable_shared_from_this<Window> {
     void finish_close() noexcept {
         const bool callbacks_done = !pending && (!interaction || !interaction->pending());
         const bool frames_done = !checks || (!checks->active && !checks->ready && !checks->live_channels);
-        bool business_done = (!run_status_host || run_status_host->exited()) && (!resident_client || resident_client->exited());
+        bool business_done = !resident_client || resident_client->exited();
 #ifdef DFY_UI_RUN_STATUS_TEST
+        if (run_status_host) {
+            business_done = business_done && run_status_host->exited();
+            if (business_done && run_status_host->failed()) result = 1;
+        }
         if (business_done && fixture_server.joinable()) {
             fixture_server.request_stop();
             business_done = fixture_result.load()>=0;
             if (business_done && fixture_result.load()!=0) result = 1;
         }
 #endif
-        if (business_done && run_status_host && run_status_host->failed()) result = 1;
         const bool released = callbacks_done && frames_done && business_done && processes.exited() && !process_check_failed;
         const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-close_started).count();
         if (released && !browser_released) {
@@ -185,9 +191,13 @@ struct Window : std::enable_shared_from_this<Window> {
                     return self->resident_client->post(request,[file=self->user_data/"dropped-plugin-ack.json"](const auto& value) {
                         std::ofstream(file) << value.dump();
                     });
+                if (self->run_status_host) {
+                    reply(dfy::management::dispatch(self->run_status_host.get(),request));
+                    return true;
+                }
 #endif
                 if (self->resident_client) return self->resident_client->post(request,std::move(reply));
-                reply(dfy::management::dispatch(self->run_status_host.get(),request));
+                reply(dfy::management::disconnected_reply(request));
                 return true;
             });
         if (confirm_on_open) host->confirm_exit();
@@ -208,7 +218,7 @@ struct Window : std::enable_shared_from_this<Window> {
         }).Get(),&navigation));
         navigation_bound = true; resize();
         if (smoke || interaction_mode) deadline = std::chrono::steady_clock::now()+std::chrono::seconds(tray_check || !observer_scenario.empty() ? 60 : main_panel_check ? 35 : 20);
-        if (smoke || interaction_mode || run_status_host || resident_client) SetTimer(handle,1,20,nullptr);
+        if (smoke || interaction_mode || resident_client) SetTimer(handle,1,20,nullptr);
         if (offline) prepare_offline(); else navigate();
     }
     // 按模式导航到正式主面板或固定探针文档。
@@ -274,12 +284,17 @@ struct Window : std::enable_shared_from_this<Window> {
                 if (expected) { close(); return; }
             }
         }
-        if (run_status_host && run_status_host->exited()) { fail("UI application host stopped"); return; }
+#ifdef DFY_UI_RUN_STATUS_TEST
+        const bool local_run = bool(run_status_host);
+        if (local_run && run_status_host->exited()) { fail("UI application host stopped"); return; }
+#else
+        constexpr bool local_run = false;
+#endif
         if (!smoke && !interaction_mode) return;
         if (loaded && interaction_mode && !interaction) {
             try {
                 const auto weak = weak_from_this();
-                if (!lifecycle_mode && !run_status_host && !resident_client) {
+                if (!lifecycle_mode && !local_run && !resident_client) {
                     const auto foreground = GetForegroundWindow();
                     require(controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC));
                     if (foreground != handle && GetForegroundWindow() == handle) throw std::runtime_error("U01: focus probe activated its window");
