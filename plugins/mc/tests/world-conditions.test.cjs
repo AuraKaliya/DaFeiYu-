@@ -84,3 +84,31 @@ test('an old time packet remains separate from the configured server tick rate',
   assert.deepEqual([read().clock.state,read().clock.dayTick,read().ticking.targetTicksPerSecond],['reported',12400,5]);
   track.close();
 });
+
+// 只有新地图的原始模式包可授权放置。无效模式不能借用客户端默认生存，切出再返回会改变修订号。
+test('placement mode follows the active map and remembers a round trip through creative', () => {
+  const f = fixture();
+  f.bot.game.gameMode = 'survival';
+  const read = () => f.world.placementMode(f.world.read()?.generation);
+  assert.deepEqual(read(),{value:'unknown'});
+  f.send('login',{worldState:{name:'minecraft:overworld',gamemode:'survival'}});
+  f.bot.emit('spawn');
+  const first = read();
+  assert.deepEqual([first.value,first.source],['survival','login']);
+  f.send('game_state_change',{reason:'change_game_mode',gameMode:1});
+  assert.deepEqual(read(),{value:'unknown'});
+  f.bot.game.gameMode = 'creative';
+  assert.equal(read().value,'creative');
+  f.bot.game.gameMode = 'survival';
+  f.send('game_state_change',{reason:3,gameMode:0});
+  assert.ok(read().revision > first.revision);
+  f.send('game_state_change',{reason:3,gameMode:7});
+  assert.deepEqual(read(),{value:'unknown'});
+  f.send('respawn',{worldState:{name:'server:second',gamemode:'survival'}});
+  assert.deepEqual(read(),{value:'unknown'});
+  f.bot.emit('spawn');
+  assert.equal(read().source,'respawn');
+  f.bot.emit('end');
+  assert.deepEqual(f.world.placementMode(first.generation),{value:'unknown'});
+  f.world.close();
+});

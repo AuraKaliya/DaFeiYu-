@@ -54,9 +54,21 @@ function stock(bot, name) {
   return bot.inventory.items().filter(item => item.name === name).reduce((sum, item) => sum + item.count, 0);
 }
 
+// 保存本次动作开始和最近的模式采样。曾离开生存模式即终止原动作。
+function requireSurvival(readMode, result, start) {
+  const latest = readMode();
+  result.placementMode = {start:start ?? latest,latest};
+  if (latest.value === 'unknown') throw new PlacementError('placement_mode_unknown','尚未确认当前地图的生存模式');
+  if (latest.value !== 'survival') throw new PlacementError('placement_requires_survival','普通放置需要生存模式');
+  if (start && start.revision !== latest.revision) throw new PlacementError('placement_mode_changed','放置期间游戏模式已改变');
+  return latest;
+}
+
 // 放置一个指定方块或一扇双格门，并用服务端读回确认效果。
 // 步骤：核对目标和材料 → 移到可访问的支撑面 → 重新核对后放置 → 读取方块和库存。
-async function placeBlock(bot, point, type, check, walk, result) {
+async function placeBlock(bot, point, type, check, walk, result, readMode, groupMode) {
+  const start = requireSurvival(readMode,result,groupMode);
+  const checkMode = () => requireSurvival(readMode,result,start);
   const door = type.name.endsWith('_door');
   if ((!door && type.boundingBox !== 'block') || !bot.registry.itemsByName[type.name])
     throw new Error('需要背包中可放置的实心方块或门');
@@ -76,28 +88,41 @@ async function placeBlock(bot, point, type, check, walk, result) {
     }
     finally { result.approachPosition = bot.entity.position.clone(); }
     check();
+    checkMode();
     checkCells(bot, cells);
     goal = supportGoal(bot, point, door);
   }
   if (!goal.getFaceAndRef(eye())) throw new PlacementError('no_face', '实际站位看不到可用支撑面');
   check();
+  checkMode();
   const item = bot.inventory.items().find(stack => stack.name === type.name);
   if (!item) throw new PlacementError('material_missing', '建材已不在背包');
   if (bot.heldItem?.type !== item.type) await bot.equip(item, 'hand');
   check();
+  checkMode();
   checkCells(bot, cells);
-  const before = cells.map(cell => bot.blockAt(cell).name);
   const support = supportGoal(bot, point, door).getFaceAndRef(eye());
   if (!support) throw new PlacementError('no_face', '放置前已看不到可用支撑面');
   if (bot.heldItem?.name !== type.name) throw new PlacementError('hand_changed', '手持建材已经变化');
   const reference = bot.blockAt(support.ref);
+  const face = support.face.scaled(-1);
+  // 单独完成异步转头，再复核权限并用同一面同步提交，避免转头等待期间外部切换创造。
+  await bot.lookAt(reference.position.offset(0.5+face.x/2,0.5+face.y/2,0.5+face.z/2));
+  check();
+  checkMode();
+  checkCells(bot,cells);
+  if (bot.heldItem?.name !== type.name) throw new PlacementError('hand_changed','转头期间手持建材已变化');
+  const current = supportGoal(bot,point,door).getFaceAndRef(eye());
+  if (!current || !current.ref.equals(reference.position) || !current.face.equals(support.face))
+    throw new PlacementError('no_face','转头后原支撑面已失效');
+  const before = cells.map(cell => bot.blockAt(cell).name);
   const sneaking = bot.getControlState('sneak');
   result.materialBefore = stock(bot, type.name);
   result.placementAttempted = true;
   let acknowledged = false;
   try {
     bot.setControlState('sneak', true);
-    await bot.placeBlock(reference, support.face.scaled(-1));
+    await bot._placeBlockWithOptions(reference,face,{forceLook:'ignore',swingArm:'right'});
     acknowledged = true;
   } finally {
     bot.setControlState('sneak', sneaking);
@@ -112,18 +137,21 @@ async function placeBlock(bot, point, type, check, walk, result) {
       result.materialAfter = stock(bot, type.name);
       const observed = result.blocks.every((block, index) => block.block === type.name &&
         (!door || block.half === (index ? 'upper' : 'lower')));
-      result.placed = acknowledged && observed &&
-        (bot.game.gameMode === 'creative' || result.materialAfter < result.materialBefore);
-      if (!acknowledged || result.placed) break;
+      const latest = readMode();
+      result.placementMode.latest = latest;
+      const sameMode = latest.value === 'survival' && latest.revision === start.revision;
+      result.placed = acknowledged && observed && sameMode && result.materialAfter === result.materialBefore-1;
+      if (!acknowledged || !sameMode || result.placed) break;
       await delay(150);
     }
   }
-  if (!result.placed) throw new PlacementError('unverified', '方块或消耗的建材尚未核实');
+  if (!result.placed) { checkMode(); throw new PlacementError('unverified', '方块或一份建材的实际消耗尚未核实'); }
 }
 
 // 在同一组固定目标内延期缺支撑或视线的格，已经产生变化的动作保留原回执。
 // 步骤：检查材料 → 尝试待办格 → 遇到硬阻碍停止 → 有新增支撑时再试延期格。
-async function placeTarget(bot, points, type, check, walk, result) {
+async function placeTarget(bot, points, type, check, walk, result, readMode) {
+  const start = requireSurvival(readMode,result);
   if (type.name.endsWith('_door') || type.boundingBox !== 'block' || !bot.registry.itemsByName[type.name])
     throw new Error('补目标需要库存中的单格实心建材');
   const cells = new Map();
@@ -134,6 +162,7 @@ async function placeTarget(bot, points, type, check, walk, result) {
       progress = false;
       for (const point of pending) {
         check();
+        requireSurvival(readMode,result,start);
         const { x, y, z } = point;
         const before = bot.blockAt(point)?.name ?? null;
         const cell = { x, y, z, before, block: before, status: 'present' };
@@ -142,7 +171,7 @@ async function placeTarget(bot, points, type, check, walk, result) {
         const receipt = {};
         cell.status = 'blocked';
         try {
-          await placeBlock(bot, point, type, check, walk, receipt);
+          await placeBlock(bot, point, type, check, walk, receipt,readMode,start);
           cell.status = 'placed';
           progress = true;
         } catch (error) {
@@ -153,6 +182,8 @@ async function placeTarget(bot, points, type, check, walk, result) {
         } finally {
           cell.block = receipt.blocks?.[0]?.block ?? bot.blockAt(point)?.name ?? null;
           result.placementAttempted ||= Boolean(receipt.placementAttempted);
+          if (receipt.placementMode) result.placementMode.latest = receipt.placementMode.latest;
+          if (receipt.placementAttempted) cell.material = {before:receipt.materialBefore,after:receipt.materialAfter,mode:receipt.placementMode};
           result.changes.push(...(receipt.changes ?? []));
         }
       }
