@@ -24,7 +24,7 @@ test('old and guarded fill receipts share outcomes with different depth limits',
   const sample = {value:'survival',revision:3,source:'login',sampledAtMs:2};
   const cell = {x:2,y:90,z:0,status:'placed',material:{before:6,after:5,mode:{start:sample,latest:sample}}};
   const receipt = {...context,skill:'fill_target',exited:true,result:{status:'done',cells:[cell]}};
-  const bridge = await openBridge(channel,{close(){}},null,key,{partner:{call:() => receipt}});
+  const bridge = await openBridge(channel,{close(){}},null,key,{partner:{call:() => receipt},close(){}});
   const read = skill => exchange(channel,key,'partner.receipt',{context,skill,arguments:{}},'work');
   try {
     const old = (await read('fill_target')).action;
