@@ -1,3 +1,9 @@
+dfy_test_executable(dfy_partner_listen_failure_tests partner_listen_failure.cpp)
+target_link_libraries(dfy_partner_listen_failure_tests PRIVATE dfy_application dfy_build_options nlohmann_json::nlohmann_json)
+add_dependencies(dfy_partner_listen_failure_tests dfy_tools_fixture)
+add_test(NAME app.partner_listen_failure COMMAND dfy_partner_listen_failure_tests "$<TARGET_FILE_DIR:dfy_tools_fixture>" "${PROJECT_BINARY_DIR}/tests/partner-listen-failure/$<CONFIG>")
+set_tests_properties(app.partner_listen_failure PROPERTIES TIMEOUT 10)
+
 dfy_test_executable(dfy_mc_work_receipt_tests mc_work_receipts.cpp ../../plugins/mc/src/partner_facts.cpp)
 target_link_libraries(dfy_mc_work_receipt_tests PRIVATE dfy_application nlohmann_json::nlohmann_json dfy_build_options)
 add_test(NAME plugins.mc_work_receipts COMMAND dfy_mc_work_receipt_tests)
