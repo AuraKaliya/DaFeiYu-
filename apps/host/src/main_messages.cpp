@@ -13,6 +13,11 @@ Json user_envelope(std::string_view route, const std::string& text, const std::s
     if (source_utc_ms) value["sourceUtcMs"] = *source_utc_ms;
     return value;
 }
+// 绑定真实收到的输入和原提交键，新的排队回合及已送模追加各自取得来源。
+void MainMessages::bind_parent(agent::RunId run,std::int64_t message) {
+    parent_={run,message};
+    parent_origin_=chat_log_.origin(*store_,message);
+}
 // 以原后台的身份记录失败，存储层错误与 Agent Trace 独立。
 void MainMessages::storage_failed() const noexcept {
     if (log_) log_->record(SoftwareEvent::message_storage,SoftwareResult::failed);
@@ -91,7 +96,7 @@ Json MainMessages::deliver(std::int64_t id, const Json& envelope, std::int64_t s
             incoming_dialogue_ = id;
             const auto start = app_.submit_dialogue(text,utc,!owner_only,static_cast<std::uint64_t>(id));
             run = {start.session,start.turn};
-            parent_ = {run,id};
+            bind_parent(run,id);
             result["state"] = "accepted";
         } else {
             const auto& target = envelope.at("target");
@@ -227,7 +232,7 @@ std::uint64_t MainMessages::start_queue(std::uint64_t native) {
 // 归还等待项，并将后续回答关联到原入队消息。
 void MainMessages::started_queue(std::uint64_t native, agent::RunId run) {
     if (auto item = queued_.extract(native); !item.empty()) {
-        parent_ = {run,item.mapped()};
+        bind_parent(run,item.mapped());
         publish(item.mapped(),{{"state","accepted"},{"instance",instance_},{"session",std::to_string(run.session)},
             {"turn",std::to_string(run.sequence)},{"nativeMessage",std::to_string(native)}});
     }
@@ -253,13 +258,18 @@ void MainMessages::observe(agent::RunId run, const std::vector<agent::TurnInput>
             explicit_deliveries_.clear();
         }
         if (auto item = appended_.extract(std::pair{run.sequence,input.message}); !item.empty()) {
-            if (input.state == agent::InputState::submitted) parent_ = {run,item.mapped()};
+            if (input.state == agent::InputState::submitted) bind_parent(run,item.mapped());
             publish(item.mapped(),{{"state",agent::input_state_name(input.state)},{"instance",instance_},{"session",std::to_string(run.session)},
                 {"turn",std::to_string(run.sequence)},{"nativeMessage",std::to_string(input.message)},{"modelStep",std::to_string(input.model_step)}});
         }
     }
-    if (!completed || completed->error || completed->status.result!=runtime::OperationState::succeeded ||
-        completed->answer.find_first_not_of(" \t\r\n")==std::string::npos) return;
-    final_reply(run,completed->answer);
+    if (!completed) return;
+    const auto cancelled=completed->status.result==runtime::OperationState::cancelled;
+    const auto succeeded=!completed->error && completed->status.result==runtime::OperationState::succeeded;
+    const auto has_text=completed->answer.find_first_not_of(" \t\r\n")!=std::string::npos;
+    const auto disposition=!completed->user_facing ? "internal" : !succeeded ? "no_answer" : has_text ? "user_text" : "empty";
+    chat_log_.settled(parent_.first==run ? parent_origin_ : ChatOrigin{},run,
+        cancelled ? "cancelled" : succeeded ? "succeeded" : "failed",disposition);
+    if (completed->user_facing && succeeded && has_text) final_reply(run,completed->answer);
 }
 }

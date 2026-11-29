@@ -2,6 +2,7 @@
 #include "legacy_memory_schema.hpp"
 #include "application.hpp"
 #include "main_messages.hpp"
+#include "software_log_read.hpp"
 #include "management/resident.hpp"
 #include "management/protocol.hpp"
 #include "management/local_pipe.hpp"
@@ -100,7 +101,7 @@ void command_recovery(const std::filesystem::path& data) {
 
 // 工具收到待写回执后换调用号重提同文，核实等待中和补写后的查询都沿原投递。
 // 步骤：持有数据库写锁 → 在首份回执处控制补写时机 → 核对两次工具回执、最终文本和渠道行数。
-void repeated_reply(const std::filesystem::path& data, bool recover_before_retry) {
+void repeated_reply(const std::filesystem::path& data, bool recover_before_retry,app::SoftwareLog& log) {
     using namespace model;
     auto store = std::make_shared<app::MessageStore>(data);
     std::vector<Json> receipts;
@@ -117,7 +118,7 @@ void repeated_reply(const std::filesystem::path& data, bool recover_before_retry
         }
         return {{Role::assistant,"",{{receipts.empty() ? "first" : "retry","main_reply",Json{{"text",answer}}.dump()}}},FinishReason::tool_calls};
     }});
-    application.bind_messages(store,"reply-test",nullptr);
+    application.bind_messages(store,"reply-test",&log);
     auto& channel = *application.main_messages();
     unsigned notifications = 0;
     channel.on_reply([&](const std::string&) { ++notifications; });
@@ -143,6 +144,35 @@ void repeated_reply(const std::filesystem::path& data, bool recover_before_retry
         throw std::runtime_error("same original reply received different delivery IDs or channel messages");
 }
 
+// 关闭 Trace 并在软件日志中按原提交和投递号验证写锁期间待补、解锁后唯一实写。
+void verify_reply_retry_log(const std::filesystem::path& data,bool recover_early) {
+    {
+        app::SoftwareLog log(data,app::SoftwareRole::host);
+        repeated_reply(data,recover_early,log);
+    }
+    std::string delivery;
+    unsigned pending=0,committed=0,reused=0;
+    app::scan_software_logs(data/"logs",[&](const auto&,auto,const Json& row) {
+        if (row.value("type","")!="chat.main" || !row.at("event").get_ref<const std::string&>().starts_with("reply.")) return;
+        const auto& content=row.at("content");
+        if (content.at("submission")!="original" || content.at("source")!="terminal" || content.at("message")!=1)
+            throw std::runtime_error("pending or late reply lost its original submission");
+        if (delivery.empty()) delivery=content.at("delivery");
+        if (content.at("delivery")!=delivery) throw std::runtime_error("delivery changed at retry");
+        if (row.at("event")=="reply.pending") {
+            if (committed || row.at("level")!="warn" || content.contains("channelMessage")) throw std::runtime_error("unconfirmed write claimed delivery");
+            ++pending;
+        } else if (row.at("event")=="reply.committed") {
+            if (!pending || content.at("channelMessage")!=2) throw std::runtime_error("commit did not match the durable channel message");
+            ++committed;
+        } else if (row.at("event")=="reply.reused") {
+            if (content.at("state")!=(recover_early ? "delivered" : "pending") || content.contains("channelMessage")!=recover_early)
+                throw std::runtime_error("reuse misreported original delivery state");
+            ++reused;
+        }
+    });
+    if (pending!=1 || committed!=1 || reused!=2) throw std::runtime_error("expected one pending write, one commit and two same-text reuses");
+}
 // 同一运行中，两条已分别送模的原话可以各收到一条相同的答复。
 // 步骤：送达首次发言 → 在原回合补充新问题 → 核对两条渠道发言各自的来源与投递号。
 void separate_reply_sources(const std::filesystem::path& data) {
@@ -288,8 +318,8 @@ int wmain(int argc, wchar_t** argv) {
         const auto root = std::filesystem::path(argv[1])/std::to_string(GetCurrentProcessId())/std::to_string(GetTickCount64());
         verify(root/"restart");
         command_recovery(root/"window");
-        repeated_reply(root/"retry-pending",false);
-        repeated_reply(root/"retry-delivered",true);
+        verify_reply_retry_log(root/"retry-pending",false);
+        verify_reply_retry_log(root/"retry-delivered",true);
         separate_reply_sources(root/"reply-sources");
         corrected_reply(root/"corrected-reply");
         return 0;

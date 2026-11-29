@@ -3,6 +3,7 @@
 #include "main_messages.hpp"
 #include "trace_commands.hpp"
 #include "trace_read.hpp"
+#include "software_log_read.hpp"
 #include <algorithm>
 #include <sstream>
 #include <windows.h>
@@ -208,11 +209,11 @@ void check_output_trace(const std::filesystem::path& path, const app::StoredMess
 
 // 通过共用循环核对提前追问、独立同文答复及内部结算的真实渠道效果。
 // 步骤：显式发言后返回相同最终文本 → 发起独立问答及静默回合 → 比对消息库与 Trace。
-void verify_output(const std::filesystem::path& data) {
+void verify_output(const std::filesystem::path& data,app::SoftwareLog* software=nullptr) {
     auto db = std::make_shared<app::MessageStore>(data);
     const std::string question = "这批材料要交给谁？";
     app::ApplicationRunConfig run;
-    run.trace_directory = data/"trace-evidence";
+    if (!software) run.trace_directory = data/"trace-evidence";
     // 按实际请求给出固定问答与工具材料，让真实宿主决定每条输出的去向。
     // 步骤：识别首次发言或静默场景 → 返回内部回执或应交付用户的最终文本。
     app::Application application({},data/"empty",data,model::Backend{[&](const auto&,const model::Request& request) {
@@ -223,8 +224,9 @@ void verify_output(const std::filesystem::path& data) {
         if (last.content=="内部结算") return model::Response{{model::Role::assistant,"只交给上级的结果"}};
         return model::Response{{model::Role::assistant,question}};
     }},run);
-    application.bind_messages(db,"fixed-instance",nullptr);
+    application.bind_messages(db,"fixed-instance",software);
     auto& channel = *application.main_messages();
+    if (software) channel.on_reply([](const auto&) { throw std::runtime_error("offline terminal notification"); });
     for (const auto& prompt : {"提前追问","独立原话","静默"}) {
         channel.terminal(prompt,prompt);
         drain(application);
@@ -236,7 +238,32 @@ void verify_output(const std::filesystem::path& data) {
         rows[3].envelope.at("text")!=question || rows[1].submission==rows[3].submission ||
         rows[1].envelope.at("replyTo")!=std::to_string(rows[2].id) || rows[3].envelope.at("replyTo")!=std::to_string(rows[4].id))
         throw std::runtime_error("explicit reply, independent final or internal result routed incorrectly");
-    check_output_trace(application.trace_file(),rows[3]);
+    if (!software) check_output_trace(application.trace_file(),rows[3]);
+}
+
+// 用软件日志单独复核同文独立投递、空答和内部结算的去向。
+void verify_silent_log(const std::filesystem::path& data) {
+    {
+        app::SoftwareLog log(data,app::SoftwareRole::host);
+        verify_output(data,&log);
+    }
+    std::map<std::uint64_t,std::string> settlements;
+    std::map<std::uint64_t,unsigned> commits;
+    unsigned missed_notifications=0;
+    app::scan_software_logs(data/"logs",[&](const auto&,auto,const Json& row) {
+        if (row.value("type","")!="chat.main") return;
+        if (row.at("event")=="reply.committed") ++commits[row.at("turn").get<std::uint64_t>()];
+        if (row.at("event")=="reply.pending") throw std::runtime_error("durable write was marked pending after a notification failure");
+        if (row.at("event")=="reply.notification_failed" && row.at("content").contains("channelMessage")) ++missed_notifications;
+        if (row.at("event")=="turn.settled") {
+            const auto& content=row.at("content");
+            if (content.at("disposition")=="internal" && content.contains("submission")) throw std::runtime_error("internal turn inherited an old submitter");
+            if (!settlements.emplace(row.at("turn").get<std::uint64_t>(),content.at("disposition").get<std::string>()).second)
+                throw std::runtime_error("turn settled twice");
+        }
+    });
+    if (settlements.size()!=4 || commits.size()!=2 || missed_notifications!=2 || settlements.at(3)!="empty" || settlements.at(4)!="internal" ||
+        commits.at(1)!=1 || commits.at(2)!=1) throw std::runtime_error("silent or independent reply evidence was incorrect");
 }
 
 // 在正式主聊天中按原快照分别读取发言前后两版，验证同批配对及完整离线重放。
@@ -341,6 +368,7 @@ int wmain(int argc, wchar_t** argv) {
         verify_mail_sources(root/"mixed-mail",false);
         verify(root/"long-history");
         verify_output(root/"output");
+        verify_silent_log(root/"silent-software");
         verify_styles(root/"styles");
         verify_version_query(root/"versions");
         input_failure(root/"input-window",false);

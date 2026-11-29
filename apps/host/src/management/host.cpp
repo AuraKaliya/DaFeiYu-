@@ -150,7 +150,7 @@ void Host::shutdown(app::Application& application) {
 // 将创建和推进入口移交新业务线程，线程的寿命短于快照存储。
 Host::Host(Open open, Drive drive, app::SoftwareLog* software, std::shared_ptr<app::MessageStore> messages, std::string instance,
     app::ToneRecallOptions tone_recall)
-    : messages_(messages), instance_(std::move(instance)), software_(software),chat_log_(software,instance_),terminal_(messages_ ? &chat_log_ : nullptr),
+    : messages_(messages), instance_(std::move(instance)), software_(software),chat_log_(software,instance_,messages_ ? std::string_view(messages_->conversation()) : std::string_view{}),terminal_(messages_ ? &chat_log_ : nullptr),
       worker_([this,open=std::move(open),drive=std::move(drive),archive=std::move(messages),recall=std::move(tone_recall)](std::stop_token stop) mutable {
         run(stop,open,drive,archive,std::move(recall));
       }) {}

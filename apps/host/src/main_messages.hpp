@@ -97,6 +97,8 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     void publish(std::int64_t id, const nlohmann::json& receipt);
     // 将既有裁定写入消息库，失败时按原件重试。
     void save_receipt(std::int64_t id,const nlohmann::json& receipt);
+    // 同文复用已有投递时沿用原写入状态及可核实的渠道消息号。
+    void reused_reply(agent::RunId run,const nlohmann::json& receipt) const;
     // 校验一次显式发言，将实际写入状态交还原工具调用。
     std::unique_ptr<agent::ToolWork> speak(const agent::ToolInvocation& invocation);
     // 注册主人私聊中的记忆判断与按需检索契约。
@@ -197,7 +199,10 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     std::map<std::int64_t,nlohmann::json> retry_;
     std::map<std::uint64_t,std::int64_t> queued_;
     std::map<std::pair<std::uint64_t,std::uint64_t>,std::int64_t> appended_;
+    // 在原件仍可读取时固定回复来源，后续写锁不会抹去提交身份。
+    void bind_parent(agent::RunId run,std::int64_t message);
     std::pair<agent::RunId,std::int64_t> parent_{};
+    ChatOrigin parent_origin_;
     std::map<std::string,nlohmann::json> replies_;
     struct PendingInput { nlohmann::json envelope; std::int64_t stored_utc_ms; };
     std::map<std::int64_t,PendingInput> pending_;

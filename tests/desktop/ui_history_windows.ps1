@@ -214,7 +214,11 @@ try {
         $original = Get-Content -LiteralPath (Join-Path $data 'closed-channel.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         $facts = @(Read-ChatEvidence $LogCli $data desktop $original.submission)
         $inputRow = Check-ChatAdmission $facts
-        if ($inputRow.content.message -ne $original.message) { throw 'Window submission did not resolve its actual stored message' }
+        $channelMessage = Check-ChatReply $facts 'succeeded' $false
+        if ($inputRow.content.message -ne $original.message -or $channelMessage -ne $original.channelMessage) {
+            throw 'Window submission did not resolve its original input and actual durable reply'
+        }
+        Write-Output "Desktop submission=$($original.submission) message=$($inputRow.content.message) turn=$($inputRow.turn) channelMessage=$channelMessage"
     }
 
     & $Fixture seed-interrupted $config $data

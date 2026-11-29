@@ -144,11 +144,18 @@ try {
 }
 
 . (Join-Path $PSScriptRoot 'chat_log_evidence.ps1')
-$inputs = @(Read-ChatEvidence $App $data terminal | Where-Object event -eq 'input.stored')
-if ($inputs.Count -ne 4) { throw 'Expected four independent terminal submissions' }
-foreach ($inputRow in $inputs) {
-    $facts = @(Read-ChatEvidence $App $data terminal $inputRow.content.submission)
-    $null = Check-ChatAdmission $facts
+$inputs = (& $Fixture --terminal-receipts $data | Out-String) | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $inputs.Count -ne 4) { throw 'Expected four independent terminal submissions' }
+for ($index=0; $index -lt $inputs.Count; $index++) {
+    $submission = $inputs[$index].submission
+    $facts = @(Read-ChatEvidence $App $data terminal $submission)
+    $result = if ($index -eq 3) { 'failed' } else { 'succeeded' }
+    $channelMessage = Check-ChatReply $facts $result ($index -eq 2)
+    $admitted = Check-ChatAdmission $facts
+    if ($admitted.content.message -ne $inputs[$index].message -or [int64]$channelMessage -ne $inputs[$index].channelMessage) {
+        throw 'Software evidence disagrees with the actual terminal channel row'
+    }
+    Write-Output "Terminal submission=$submission message=$($admitted.content.message) turn=$($admitted.turn) result=$result channelMessage=$channelMessage"
 }
 
 # 从原任务已退出的 SQLite 副本启动正式终端，核对原件、现场读回和交付。
@@ -178,6 +185,17 @@ try {
 }
 $events = @(Get-Content -LiteralPath (Join-Path $trace 'trace/events.jsonl') -Encoding UTF8 |
     ForEach-Object { ConvertFrom-Json -InputObject $_ })
+# 单独开启录制的旧任务夹具验证由软件原行按实例、会话和回合联查同一 Trace。
+$logs = Join-Path $data 'logs'
+$accepted = @(& $App --log-query $logs --type chat.main --event input.admission --field content.state=accepted |
+    ForEach-Object { $_ | ConvertFrom-Json } | Where-Object kind -eq record)
+if ($LASTEXITCODE -ne 0 -or $accepted.Count -ne 1) { throw 'Expected one actual resumed turn in software evidence' }
+$run = $accepted[0].record
+$linked = @(& $App --log-turn $logs --instance $run.instance --session $run.session --turn $run.turn --trace (Join-Path $trace 'trace/events.jsonl') |
+    ForEach-Object { $_ | ConvertFrom-Json })
+if ($LASTEXITCODE -ne 0 -or $linked[-1].traceStatus -ne 'closed' -or !$linked[-1].runExited -or !$linked[-1].traceMatched -or !$linked[-1].softwareMatched) {
+    throw 'Recorded trace did not resolve the accepted software turn'
+}
 $sent = @($events | Where-Object { $_.kind -eq 'model.prepared' -and $_.source -eq 'main' })
 $work = @($events | Where-Object { $_.kind -eq 'tool.exited' -and $_.source -eq 'main' })
 if ($sent.Count -ne 2 -or $work.Count -ne 1) { throw 'Expected two requests and just one new work receipt' }

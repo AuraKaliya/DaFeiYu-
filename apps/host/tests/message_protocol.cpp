@@ -146,9 +146,11 @@ void admission(const std::filesystem::path& root,app::SoftwareLog& log,bool capa
 }
 // 沿原提交号核对首次落库、重投和队首实际进入的新回合。
 void verify_admission_log(const std::filesystem::path& root,bool capacity) {
-    nlohmann::json states=nlohmann::json::object();
+    nlohmann::json states=nlohmann::json::object(),queue_reply;
     dfy::app::scan_software_logs(root/"logs",[&](const auto&,auto,const nlohmann::json& row) {
         if (row.value("type","")!="chat.main") return;
+        if (row.at("event")=="reply.committed" && row.at("content").value("submission","")=="case-4") queue_reply=row;
+        if (!row.at("event").get_ref<const std::string&>().starts_with("input.")) return;
         const auto& content=row.at("content");
         if (content.at("source")!="desktop" || content.contains("text")) throw std::runtime_error("unexpected input fields");
         states[content.at("submission").get<std::string>()].push_back(row);
@@ -164,6 +166,9 @@ void verify_admission_log(const std::filesystem::path& root,bool capacity) {
         const auto& rows=states.at("case-4");
         const auto& queued=rows.at(1);
         const auto& started=rows.at(2);
+        if (queue_reply.is_null() || queue_reply.at("turn")!=started.at("turn") || queue_reply.at("content").at("message")!=started.at("content").at("message") ||
+            queue_reply.at("content").at("channelMessage").get<std::int64_t>()<=0)
+            throw std::runtime_error("queued original did not lead to its own channel commit");
         if (rows.front().at("event")!="input.stored" || queued.at("content").at("state")!="queued" || queued.contains("turn") ||
             started.at("content").at("state")!="accepted" || queued.at("content").at("targetTurn")==std::to_string(started.at("turn").get<std::uint64_t>()) ||
             queued.at("content").at("message")!=started.at("content").at("message"))

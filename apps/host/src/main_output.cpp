@@ -20,7 +20,7 @@ MainMessages::MainMessages(Application& application, std::shared_ptr<MessageStor
     SoftwareLog* log, RunLog* trace, bool structured, std::shared_ptr<TaskReflection> reflection, ToneRecallOptions tone_recall, bool recent_summary)
     : app_(application),store_(std::move(store)),instance_(std::move(instance)),
       memory_revision_(store_->memory_revision()),tone_recall_(std::move(tone_recall)),recent_summary_(recent_summary),
-      reflection_(std::move(reflection)),log_(log),chat_log_(log,instance_),trace_(trace) {
+      reflection_(std::move(reflection)),log_(log),chat_log_(log,instance_,store_->conversation()),trace_(trace) {
     if (!structured) return;
     reply_tools_ = std::make_unique<agent::ToolCatalog>(9);
     reply_tools_->add({reply_id,app_.mailbox_host().identity,1,{"main_reply",
@@ -107,6 +107,13 @@ std::int64_t MainMessages::commit_reply(const Json& envelope) {
     auto saved = store_->put("main",key,envelope,{{"state","delivered"}});
     const auto message_id = saved.message.id;
     const agent::RunId run{std::stoull(envelope.at("session").get<std::string>()),std::stoull(envelope.at("turn").get<std::string>())};
+    const auto record = [&](ChatEvent event) {
+        if (!log_) return;
+        const auto id=envelope.contains("replyTo") ? std::stoll(envelope.at("replyTo").get_ref<const std::string&>()) : 0;
+        if (parent_.first==run && parent_.second==id) chat_log_.delivery(event,parent_origin_,run,key,"delivered",message_id);
+        else chat_log_.delivery(event,chat_log_.origin(*store_,id),run,key,"delivered",message_id);
+    };
+    record(saved.created ? ChatEvent::committed : ChatEvent::reuse_reply);
     if (run.sequence > context_floor_ && (!delivered_ || message_id > delivered_->id)) delivered_ = std::move(saved.message);
     const auto& text = envelope.at("text").get_ref<const std::string&>();
     const auto spoken = explicit_deliveries_.find(text);
@@ -115,7 +122,10 @@ std::int64_t MainMessages::commit_reply(const Json& envelope) {
     if (!saved.created) return message_id;
 
     app_.conversation().published_reply(run,text);
-    if (reply_sink_) reply_sink_(text);
+    if (reply_sink_) {
+        try { reply_sink_(text); }
+        catch (const std::exception&) { record(ChatEvent::notification_failed); }
+    }
     if (trace_) {
         Json event{{"session",run.session},{"run",run.sequence},{"delivery",key},{"message",std::to_string(message_id)}};
         if (envelope.contains("replyTo")) event["replyTo"] = envelope.at("replyTo");
@@ -137,8 +147,16 @@ Json MainMessages::reply(agent::RunId run, const std::string& suffix, const std:
     try { message = commit_reply(envelope); }
     catch (const std::runtime_error&) {
         // 选择需在同一事务核实原来信，存储不可用时沿同号重试，不能排队盲发。
-        if (!experience.is_null()) { storage_failed(); return {{"state","unverified"},{"delivery",key}}; }
-        if (replies_.try_emplace(key,std::move(envelope)).second) storage_failed();
+        const auto& origin=parent_.first==run ? parent_origin_ : ChatOrigin{};
+        if (!experience.is_null()) {
+            storage_failed();
+            chat_log_.delivery(ChatEvent::unverified,origin,run,key,"unverified");
+            return {{"state","unverified"},{"delivery",key}};
+        }
+        if (replies_.try_emplace(key,std::move(envelope)).second) {
+            storage_failed();
+            chat_log_.delivery(ChatEvent::pending,origin,run,key,"pending");
+        }
         retry_at_ = std::chrono::steady_clock::now()+std::chrono::milliseconds(250);
         return {{"state","pending"},{"delivery",key}};
     }
@@ -153,11 +171,21 @@ std::string MainMessages::pending_reply(agent::RunId run) const {
     return found!=replies_.end() && found->first.starts_with(prefix) ? found->first : std::string{};
 }
 
+// 复用既有投递号时引用最新写入回执，待补写时渠道消息号仍缺省。
+void MainMessages::reused_reply(agent::RunId run,const Json& receipt) const {
+    if (!log_) return;
+    chat_log_.delivery(ChatEvent::reuse_reply,parent_.first==run ? parent_origin_ : ChatOrigin{},run,
+        receipt.at("delivery").get_ref<const std::string&>(),receipt.at("state").get_ref<const std::string&>(),
+        receipt.contains("message") ? std::stoll(receipt.at("message").get_ref<const std::string&>()) : 0);
+}
 // 复用同一回合中同文显式发言的原投递，否则交付本轮独立的最终答复。
 void MainMessages::final_reply(agent::RunId run, const std::string& text) {
     const auto spoken = explicit_deliveries_.find(text);
     if (spoken==explicit_deliveries_.end()) reply(run,"final",text);
-    else if (trace_) trace_->append("dialogue.reply_reused",{{"session",run.session},{"run",run.sequence},{"delivery",spoken->second.at("delivery")}});
+    else {
+        reused_reply(run,spoken->second);
+        if (trace_) trace_->append("dialogue.reply_reused",{{"session",run.session},{"run",run.sequence},{"delivery",spoken->second.at("delivery")}});
+    }
 }
 
 // 同一来源下重复提出的发言沿第一次投递查回执。
@@ -171,7 +199,7 @@ std::unique_ptr<agent::ToolWork> MainMessages::speak(const agent::ToolInvocation
         const auto step = invocation.attempt.step;
         auto receipt = reply(step.run,"tool-"+platform::sha256(std::to_string(step.sequence)+"/"+invocation.call.id),text);
         spoken = explicit_deliveries_.emplace(text,std::move(receipt)).first;
-    }
+    } else reused_reply(invocation.attempt.step.run,spoken->second);
     const auto& receipt = spoken->second;
     const bool delivered = receipt.at("state")=="delivered";
     return agent::completed_tool({delivered,delivered ? agent::ToolEffect::applied : agent::ToolEffect::unknown,
