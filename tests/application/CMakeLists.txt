@@ -6,6 +6,8 @@ add_test(NAME app.software_log COMMAND dfy_software_log_tests "${PROJECT_BINARY_
 set_tests_properties(app.software_log PROPERTIES TIMEOUT 12)
 
 if(BUILD_CLI)
+  add_test(NAME app.log_turn COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
+    -File "${CMAKE_CURRENT_SOURCE_DIR}/log_turn.ps1" -App "$<TARGET_FILE:dafeiyu-cli>" -Root "${PROJECT_BINARY_DIR}/tests/log-turn")
   add_test(NAME app.log_query COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
     -File "${CMAKE_CURRENT_SOURCE_DIR}/log_query.ps1" -App "$<TARGET_FILE:dafeiyu-cli>" -Root "${PROJECT_BINARY_DIR}/tests/log-query")
   dfy_test_executable(dfy_terminal_entry_fixture terminal_entry_fixture.cpp)

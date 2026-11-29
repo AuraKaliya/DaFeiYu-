@@ -54,6 +54,8 @@ int run(const std::vector<std::filesystem::path>& args) {
         const dfy::app::Utf8Console console;
 #endif
 
+        if (args.size()>=2 && args[1]=="--log-turn")
+            return dfy::app::query_log_turn(std::span(args).subspan(2),std::cout);
         if (args.size()>=2 && args[1]=="--log-query")
             return dfy::app::query_software_log(std::span(args).subspan(2),std::cout);
         if (args.size() == 3 && args[1] == "--review-diagnostic") {
@@ -117,7 +119,7 @@ int run(const std::vector<std::filesystem::path>& args) {
         auto& output = help ? std::cout : std::cerr;
         output << "Usage: dafeiyu-cli [--check-config FILE | --complete CONFIG PROMPT_FILE | --chat CONFIG [--plugins DIR] [--data DIR] [--trace DIR]"
             << " | --host CONFIG [--plugins DIR] [--data DIR] [--trace DIR] | --host-status [DATA] | --stop-host [DATA [INSTANCE]]"
-            << " | --log-query DIR_OR_FILE [FILTERS] | --review-diagnostic FILE | --review-trace FILE [SESSION RUN [--sizes]] | --replay-trace FILE SESSION RUN | --mc-partner CONFIG PACKAGE RUN_DIR]\n"
+            << " | --log-query DIR_OR_FILE [FILTERS] | --log-turn DIR_OR_FILE --instance ID --session N --turn N [--trace FILE] | --review-diagnostic FILE | --review-trace FILE [SESSION RUN [--sizes]] | --replay-trace FILE SESSION RUN | --mc-partner CONFIG PACKAGE RUN_DIR]\n"
             << "Default chat uses the bundled DeepSeek configuration and accepts --data, --plugins and --trace.\n"
             << "Chat connects to the resident for this data directory. Use /exit to leave the terminal or --stop-host to stop the resident.\n"
             << "In chat, use /run PACKAGE/TOOL \"GOAL\" to grant one read-only tool.\n"
