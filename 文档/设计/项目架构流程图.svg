@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1278 2575" width="1278" height="2575" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1278 3105" width="1278" height="3105" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
   <title id="title">大肥鱼架构流程图</title>
   <desc id="desc">从桌面提交、知识续读、MC 回信、工具归档、撤权或游戏动作沿箭头阅读，菱形标记判断。绿色 H1、H2、H5 已收敛，橙色 H3、H4 仍有共享职责，红色标出复现过的语义判断风险。</desc>
   <defs>
@@ -15,8 +15,8 @@
       .branch{font-size:13px;fill:#3d5360}.legend{font-size:15px;font-weight:700}.meta{font-size:14px;fill:#425661}
     </style>
   </defs>
-  <rect width="1278" height="2575" fill="#eef2f4"/>
-  <text x="27" y="53" class="header" text-anchor="start">大肥鱼架构流程图</text><text x="1250" y="44" class="meta" text-anchor="end">架构核对　bbbc067</text>
+  <rect width="1278" height="3105" fill="#eef2f4"/>
+  <text x="27" y="53" class="header" text-anchor="start">大肥鱼架构流程图</text><text x="1250" y="44" class="meta" text-anchor="end">架构核对　7918159</text>
   <text x="29" y="85" class="sub" text-anchor="start">从每节上方开始，沿箭头经过判断与分支。右上方的知识检索是桌面聊天中一次可选的工具调用。</text>
   <rect x="29" y="107" width="19" height="19" rx="4" class="key-repeat"/><text x="57" y="122" class="legend" text-anchor="start">红 · 已复现风险</text>
   <rect x="257" y="107" width="19" height="19" rx="4" class="key-mixed"/><text x="285" y="122" class="legend" text-anchor="start">橙 · 仍共用职责</text>
@@ -41,15 +41,15 @@
     <text x="298" y="507" class="branch" text-anchor="middle">是</text>
     <text x="375" y="400" class="branch" text-anchor="middle">带回执续行</text>
     <text x="216" y="577" class="branch" text-anchor="middle">否，最终文本</text>
-    <a id="window" class="node end" href="../../apps/host/src/management/protocol.cpp#L105" aria-label="桌面窗口提交原话，submission + text，经命名管道"><title>apps/host/src/management/protocol.cpp:105</title>
+    <a id="window" class="node mixed" href="../../apps/host/src/management/resident.cpp#L117" aria-label="原话与提交号通过管道入本体，串行管道：后窗等待慢查询"><title>apps/host/src/management/resident.cpp:117</title>
       <rect x="28" y="85" width="250" height="64" rx="28" class="shape"/>
-      <text x="153" y="113" class="nt" text-anchor="middle">桌面窗口提交原话</text><text x="153" y="134" class="nd" text-anchor="middle">submission + text，经命名管道</text>
+      <text x="153" y="113" class="nt" text-anchor="middle">原话与提交号通过管道入本体</text><text x="153" y="134" class="nd" text-anchor="middle">串行管道：后窗等待慢查询</text>
     </a>
     <a id="H5" class="node resolved" href="../../apps/host/CMakeLists.txt#L60" aria-label="H5　窗口只链接管理客户端，管道握手、公开快照与日志留在客户端，本体服务单独构建、随窗口发布。"><title>apps/host/CMakeLists.txt:60</title>
       <rect x="335" y="79" width="250" height="77" rx="9" class="shape"/>
       <text x="460" y="103.5" class="nt" text-anchor="middle">H5　窗口只链接管理客户端</text><text x="460" y="124.5" class="nd" text-anchor="middle">管道握手、公开快照与日志留在客户端</text><text x="460" y="143.5" class="nd" text-anchor="middle">本体服务单独构建、随窗口发布。</text>
     </a>
-    <a id="oldreceipt" class="node end" href="../../apps/host/src/management/host.cpp#L316" aria-label="核对原信封，相同：返回原回执。不同：返回冲突。"><title>apps/host/src/management/host.cpp:316</title>
+    <a id="oldreceipt" class="node end" href="../../apps/host/src/management/host.cpp#L332" aria-label="核对原信封，相同：返回原回执。不同：返回冲突。"><title>apps/host/src/management/host.cpp:332</title>
       <rect x="335" y="179" width="250" height="64" rx="28" class="shape"/>
       <text x="460" y="207" class="nt" text-anchor="middle">核对原信封</text><text x="460" y="228" class="nd" text-anchor="middle">相同：返回原回执。不同：返回冲突。</text>
     </a>
@@ -69,11 +69,11 @@
       <rect x="28" y="591" width="250" height="66" rx="28" class="shape"/>
       <text x="153" y="620" class="nt" text-anchor="middle">投递答复，窗口按游标读回</text><text x="153" y="641" class="nd" text-anchor="middle">delivery、replyTo、message.id</text>
     </a>
-    <a id="duplicate" class="node plain" href="../../apps/host/src/management/host.cpp#L316" aria-label="提交号已存在？"><title>apps/host/src/management/host.cpp:316</title>
+    <a id="duplicate" class="node plain" href="../../apps/host/src/management/host.cpp#L332" aria-label="提交号已存在？"><title>apps/host/src/management/host.cpp:332</title>
       <polygon points="153,170 260,211 153,252 46,211" class="shape decision"/>
       <text x="153" y="217" class="nt" text-anchor="middle">提交号已存在？</text>
     </a>
-    <a id="model-action" class="node plain" href="../../modules/agent/src/run_loop.cpp#L559" aria-label="模型请求工具？"><title>modules/agent/src/run_loop.cpp:559</title>
+    <a id="model-action" class="node plain" href="../../modules/agent/src/run_loop.cpp#L560" aria-label="模型请求工具？"><title>modules/agent/src/run_loop.cpp:560</title>
       <polygon points="153,477 263,516 153,555 43,516" class="shape decision"/>
       <text x="153" y="522" class="nt" text-anchor="middle">模型请求工具？</text>
     </a>
@@ -244,7 +244,7 @@
       <text x="147" y="130" class="nd" text-anchor="middle">渠道 message.id 与本轮收件号分别记录</text>
       <text x="147" y="149" class="nd" text-anchor="middle">排队消息则在启动新轮时取原件号</text>
     </a>
-    <a href="../../modules/agent/src/run_context.cpp#L183" class="node plain" aria-label="最新原话实际送模"><title>RunContext::append_user_inputs</title>
+    <a href="../../modules/agent/src/run_context.cpp#L184" class="node plain" aria-label="最新原话实际送模"><title>RunContext::append_user_inputs</title>
       <rect x="325" y="82" width="255" height="75" rx="9" class="shape"/>
       <text x="452" y="108" class="nt" text-anchor="middle">补充进入实际模型步骤</text>
       <text x="452" y="130" class="nd" text-anchor="middle">Trace 记 modelStep、channelMessage</text>
@@ -295,7 +295,7 @@
       <text x="452" y="352" class="nt" text-anchor="middle">足底与碰撞盒顶面求交</text>
       <text x="452" y="375" class="nd" text-anchor="middle">单格接触、跨格候选或未确认</text>
       <text x="452" y="394" class="nd" text-anchor="middle">随样本返回坐标和未知格数</text></a>
-    <a href="../../tests/mc-companion/loopback-support.cjs#L117" class="node end" aria-label="玩家实际收到私聊"><title>回环服独立玩家实收</title>
+    <a href="../../tests/mc-companion/loopback-support.cjs#L137" class="node end" aria-label="玩家实际收到私聊"><title>回环服独立玩家实收</title>
       <rect x="25" y="325" width="244" height="76" rx="25" class="shape"/>
       <text x="147" y="352" class="nt" text-anchor="middle">玩家实际收到私聊</text>
       <text x="147" y="375" class="nd" text-anchor="middle">满块、半砖、跨两格接缝三种世界</text>
@@ -338,7 +338,7 @@
 <text x="110" y="187.5" class="nt" text-anchor="middle">尝试开新轮</text>
 <text x="110" y="207.5" class="nd" text-anchor="middle">忙碌则拒绝</text>
 </a>
-<a id="revoke-append-gate" class="node plain" href="../../modules/agent/src/run_loop.cpp#L775" aria-label="原回合尝试收件，拒绝已关闭或满额的回合"><title>modules/agent/src/run_loop.cpp · InputReceipt RunLoop::append_input(</title>
+<a id="revoke-append-gate" class="node plain" href="../../modules/agent/src/run_loop.cpp#L776" aria-label="原回合尝试收件，拒绝已关闭或满额的回合"><title>modules/agent/src/run_loop.cpp · InputReceipt RunLoop::append_input(</title>
 <rect x="217" y="164" width="176" height="57" rx="9" class="shape"/>
 <text x="305" y="187.5" class="nt" text-anchor="middle">原回合尝试收件</text>
 <text x="305" y="207.5" class="nd" text-anchor="middle">拒绝已关闭或满额的回合</text>
@@ -354,7 +354,7 @@
 <text x="143.5" y="346.5" class="nt" text-anchor="middle">读取权保持原修订</text>
 <text x="143.5" y="366.5" class="nd" text-anchor="middle">按原入口返回拒绝或等待状态。</text>
 </a>
-<a id="revoke-store" class="node resolved" href="../../apps/host/src/message_store.cpp#L50" aria-label="同一事务　R 的权限修订 1 → 2，把引用、修订及是否改变写入 C 的回执。"><title>apps/host/src/message_store.cpp · void record_revocation(</title>
+<a id="revoke-store" class="node resolved" href="../../apps/host/src/message_store.cpp#L57" aria-label="同一事务　R 的权限修订 1 → 2，把引用、修订及是否改变写入 C 的回执。"><title>apps/host/src/message_store.cpp · void record_revocation(</title>
 <rect x="285" y="321" width="302" height="61" rx="9" class="shape"/>
 <text x="436" y="346.5" class="nt" text-anchor="middle">同一事务　R 的权限修订 1 → 2</text>
 <text x="436" y="366.5" class="nd" text-anchor="middle">把引用、修订及是否改变写入 C 的回执。</text>
@@ -386,10 +386,11 @@
 <text x="284" y="326" class="branch">不足</text>
 <path d="M452 380 V410" class="route" marker-end="url(#arrow)"/>
 <text x="465" y="399" class="branch">齐全</text>
-<a id="meal-intent" class="node plain" href="../../plugins/mc/bridge/eat-bread.cjs#L16" aria-label="玩家原话 + 本局身体，手持普通面包，饥饿值低于 20。"><title>plugins/mc/bridge/eat-bread.cjs · async function eatBread(</title>
+<a id="meal-intent" class="node plain" href="../../plugins/mc/bridge/eat-bread.cjs#L16" aria-label="玩家原话 + 本局身体，生存模式，主手普通面包。，饥饿值低于 20。"><title>plugins/mc/bridge/eat-bread.cjs · async function eatBread(</title>
 <rect x="25" y="88" width="234" height="73" rx="9" class="shape"/>
-<text x="142" y="119.5" class="nt" text-anchor="middle">玩家原话 + 本局身体</text>
-<text x="142" y="139.5" class="nd" text-anchor="middle">手持普通面包，饥饿值低于 20。</text>
+<text x="142" y="109.5" class="nt" text-anchor="middle">玩家原话 + 本局身体</text>
+<text x="142" y="129.5" class="nd" text-anchor="middle">生存模式，主手普通面包。</text>
+<text x="142" y="149.5" class="nd" text-anchor="middle">饥饿值低于 20。</text>
 </a>
 <a id="meal-order" class="node plain" href="../../plugins/mc/bridge/chat.cjs#L117" aria-label="原消息，已认领？"><title>plugins/mc/bridge/chat.cjs</title><polygon points="452,84 570,125 452,166 334,125" class="shape"/><text x="452" y="122" class="nt" text-anchor="middle">原消息</text><text x="452" y="140" class="nd" text-anchor="middle">已认领？</text></a>
 <a id="meal-repeat" class="node resolved" href="../../tests/mc-companion/loopback-meal.cjs#L70" aria-label="重投仅查原工作，即使换工作号，也没有第二次使用。"><title>tests/mc-companion/loopback-meal.cjs · original.duplicate =</title>
@@ -397,13 +398,13 @@
 <text x="145" y="230.5" class="nt" text-anchor="middle">重投仅查原工作</text>
 <text x="145" y="250.5" class="nd" text-anchor="middle">即使换工作号，也没有第二次使用。</text>
 </a>
-<a id="meal-submit" class="node plain" href="../../plugins/mc/bridge/eat-bread.cjs#L115" aria-label="同一工作提交一次 use_item，服务端收到动作，开始等独立回包。"><title>plugins/mc/bridge/eat-bread.cjs · bot.activateItem()</title>
+<a id="meal-submit" class="node plain" href="../../plugins/mc/bridge/eat-bread.cjs#L131" aria-label="同一工作提交一次 use_item，服务端收到动作，开始等独立回包。"><title>plugins/mc/bridge/eat-bread.cjs · bot.activateItem()</title>
 <rect x="322" y="202" width="258" height="67" rx="9" class="shape"/>
 <text x="451" y="230.5" class="nt" text-anchor="middle">同一工作提交一次 use_item</text>
 <text x="451" y="250.5" class="nd" text-anchor="middle">服务端收到动作，开始等独立回包。</text>
 </a>
-<a id="meal-verify" class="node plain" href="../../plugins/mc/src/meal_evidence.hpp#L43" aria-label="使用、库存、，饥饿回包齐全？"><title>plugins/mc/src/meal_evidence.hpp</title><polygon points="452,296 570,338 452,380 334,338" class="shape"/><text x="452" y="335" class="nt" text-anchor="middle">使用、库存、</text><text x="452" y="353" class="nd" text-anchor="middle">饥饿回包齐全？</text></a>
-<a id="meal-partial" class="node end" href="../../plugins/mc/bridge/eat-bread.cjs#L127" aria-label="不足　部分实效或未知，只扣库存：报告面包减少。，原服 2→2、饥饿 13→13：未知。"><title>plugins/mc/bridge/eat-bread.cjs · if (meal.state !== 'verified')</title>
+<a id="meal-verify" class="node plain" href="../../plugins/mc/src/meal_evidence.hpp#L53" aria-label="使用、库存、，饥饿回包齐全？"><title>plugins/mc/src/meal_evidence.hpp</title><polygon points="452,296 570,338 452,380 334,338" class="shape"/><text x="452" y="335" class="nt" text-anchor="middle">使用、库存、</text><text x="452" y="353" class="nd" text-anchor="middle">饥饿回包齐全？</text></a>
+<a id="meal-partial" class="node end" href="../../plugins/mc/bridge/eat-bread.cjs#L146" aria-label="不足　部分实效或未知，只扣库存：报告面包减少。，原服 2→2、饥饿 13→13：未知。"><title>plugins/mc/bridge/eat-bread.cjs · if (meal.state !== 'verified')</title>
 <rect x="25" y="296" width="249" height="84" rx="9" class="shape"/>
 <text x="149.5" y="323" class="nt" text-anchor="middle">不足　部分实效或未知</text>
 <text x="149.5" y="343" class="nd" text-anchor="middle">只扣库存：报告面包减少。</text>
@@ -415,5 +416,100 @@
 <text x="441" y="454" class="nd" text-anchor="middle">受控服务端：库存 2→1，饥饿 13→18。</text>
 <text x="441" y="474" class="nd" text-anchor="middle">脚本同时核对原工作与玩家实收。</text>
 </a>
+</g>
+<g id="flow-9" transform="translate(23 2574)">
+<rect width="610" height="510" rx="14" class="panel"/>
+<text x="25" y="36" class="section">I　补充原话究竟送进了哪一步</text>
+<text x="26" y="61" class="sub">M 是补充原件号，S 是这一轮准备提交的模型步。</text>
+<path d="M268 124 H324" class="route" marker-end="url(#arrow)"/>
+<path d="M450 161 V192" class="route" marker-end="url(#arrow)"/>
+<path d="M337 235 H268" class="route" marker-end="url(#arrow)"/>
+<text x="282" y="224" class="branch">是</text>
+<path d="M450 275 V306" class="route" marker-end="url(#arrow)"/>
+<text x="462" y="299" class="branch">否</text>
+<path d="M451 369 V387 H154 V410" class="route" marker-end="url(#arrow)"/>
+<path d="M451 387 V410" class="route" marker-end="url(#arrow)"/>
+<a id="step-receive" class="node plain" href="../../modules/agent/src/run_loop.cpp#L776" aria-label="同一回合接纳补充 M，尚未得到实际送模步号。"><title>modules/agent/src/run_loop.cpp · InputReceipt RunLoop::append_input(</title>
+<rect x="25" y="87" width="243" height="74" rx="9" class="shape"/>
+<text x="146.5" y="119" class="nt" text-anchor="middle">同一回合接纳补充 M</text>
+<text x="146.5" y="139" class="nd" text-anchor="middle">尚未得到实际送模步号。</text>
+</a>
+<a id="step-prepare" class="node plain" href="../../modules/agent/src/run_loop.cpp#L556" aria-label="准备候选请求 S，固定状态、观察、工具和检查点。，可选 Trace 记 model.prepared。"><title>modules/agent/src/run_loop.cpp · commit_dialogue_checkpoint = options.prepare_dialogue_checkpoint(</title>
+<rect x="325" y="87" width="250" height="74" rx="9" class="shape"/>
+<text x="450" y="109" class="nt" text-anchor="middle">准备候选请求 S</text>
+<text x="450" y="129" class="nd" text-anchor="middle">固定状态、观察、工具和检查点。</text>
+<text x="450" y="149" class="nd" text-anchor="middle">可选 Trace 记 model.prepared。</text>
+</a>
+<a id="step-check" class="node plain" href="../../modules/agent/src/run_loop.cpp#L227" aria-label="已取消，或到期？"><title>modules/agent/src/run_loop.cpp</title><polygon points="450,195 561,235 450,275 339,235" class="shape"/><text x="450" y="232" class="nt" text-anchor="middle">已取消</text><text x="450" y="250" class="nd" text-anchor="middle">或到期？</text></a>
+<a id="step-stop" class="node resolved" href="../../modules/agent/tests/turn_input.cpp#L140" aria-label="保留 M 和停止原因，modelStep 为 0，本步没有新调用。，前一步已生效的工具回执保留。"><title>modules/agent/tests/turn_input.cpp · void stopped_before_dispatch(</title>
+<rect x="25" y="199" width="243" height="74" rx="9" class="shape"/>
+<text x="146.5" y="221" class="nt" text-anchor="middle">保留 M 和停止原因</text>
+<text x="146.5" y="241" class="nd" text-anchor="middle">modelStep 为 0，本步没有新调用。</text>
+<text x="146.5" y="261" class="nd" text-anchor="middle">前一步已生效的工具回执保留。</text>
+</a>
+<a id="step-call" class="node plain" href="../../modules/agent/src/run_loop.cpp#L563" aria-label="提交并取得模型请求句柄，模型客户端已接纳本步请求。"><title>modules/agent/src/run_loop.cpp · auto request = models.submit_request(</title>
+<rect x="315" y="307" width="270" height="62" rx="9" class="shape"/>
+<text x="450" y="333" class="nt" text-anchor="middle">提交并取得模型请求句柄</text>
+<text x="450" y="353" class="nd" text-anchor="middle">模型客户端已接纳本步请求。</text>
+</a>
+<a id="step-input" class="node resolved" href="../../modules/agent/src/run_loop.cpp#L569" aria-label="结算原输入 M，此时才写 submitted 和步号 S。"><title>modules/agent/src/run_loop.cpp · record-&gt;settle_inputs(InputState::submitted,</title>
+<rect x="25" y="411" width="259" height="73" rx="9" class="shape"/>
+<text x="154.5" y="442.5" class="nt" text-anchor="middle">结算原输入 M</text>
+<text x="154.5" y="462.5" class="nd" text-anchor="middle">此时才写 submitted 和步号 S。</text>
+</a>
+<a id="step-record" class="node resolved" href="../../modules/agent/src/run_loop.cpp#L576" aria-label="推进已送观察与检查点，按原会话、回合、步号串查回执。"><title>modules/agent/src/run_loop.cpp · if (commit_dialogue_checkpoint) commit_dialogue_checkpoint();</title>
+<rect x="315" y="411" width="270" height="73" rx="9" class="shape"/>
+<text x="450" y="442.5" class="nt" text-anchor="middle">推进已送观察与检查点</text>
+<text x="450" y="462.5" class="nd" text-anchor="middle">按原会话、回合、步号串查回执。</text>
+</a>
+</g>
+<g id="flow-10" transform="translate(642 2574)">
+<rect width="610" height="510" rx="14" class="panel"/>
+<text x="25" y="36" class="section">J　三格放置途中切到创造会怎样</text>
+<text x="26" y="61" class="sub">独立游戏复核：起始 6 份泥土，原委托连续放 3 格。</text>
+<path d="M268 121 H330" class="route" marker-end="url(#arrow)"/>
+<path d="M405 149 V167 H145 V190" class="route" marker-end="url(#arrow)"/>
+<text x="177" y="185" class="branch">否</text>
+<path d="M449 157 V191" class="route" marker-end="url(#arrow)"/>
+<text x="461" y="182" class="branch">是</text>
+<path d="M449 254 V276" class="route" marker-end="url(#arrow)"/>
+<path d="M334 315 H269" class="route" marker-end="url(#arrow)"/>
+<text x="287" y="306" class="branch">否</text>
+<path d="M449 352 V389" class="route" marker-end="url(#arrow)"/>
+<text x="461" y="377" class="branch">是</text>
+<path d="M356 425 H270" class="route" marker-end="url(#arrow)"/>
+<text x="302" y="416" class="branch">否</text>
+<path d="M542 425 H598 V121 H568" class="route" marker-end="url(#arrow)"/>
+<text x="552" y="414" class="branch">是</text>
+<a id="place-origin" class="node plain" href="../../plugins/mc/bridge/placement.cjs#L153" aria-label="原话、原工作 + 三个坐标，按当前地图与伙伴身份定位目标。"><title>plugins/mc/bridge/placement.cjs · async function placeTarget(</title>
+<rect x="25" y="86" width="243" height="70" rx="9" class="shape"/>
+<text x="146.5" y="116" class="nt" text-anchor="middle">原话、原工作 + 三个坐标</text>
+<text x="146.5" y="136" class="nd" text-anchor="middle">按当前地图与伙伴身份定位目标。</text>
+</a>
+<a id="place-guard" class="node plain" href="../../plugins/mc/bridge/placement.cjs#L62" aria-label="此格仍处于，可证的生存模式？"><title>plugins/mc/bridge/placement.cjs</title><polygon points="449,85 566,121 449,157 332,121" class="shape"/><text x="449" y="118" class="nt" text-anchor="middle">此格仍处于</text><text x="449" y="136" class="nd" text-anchor="middle">可证的生存模式？</text></a>
+<a id="place-deny" class="node end" href="../../tests/mc-companion/loopback-placement.cjs#L122" aria-label="本格不再发包，旧桥接缺少保护时也停在此处。"><title>tests/mc-companion/loopback-placement.cjs · const expected = oldBridge</title>
+<rect x="25" y="191" width="243" height="62" rx="9" class="shape"/>
+<text x="146.5" y="217" class="nt" text-anchor="middle">本格不再发包</text>
+<text x="146.5" y="237" class="nd" text-anchor="middle">旧桥接缺少保护时也停在此处。</text>
+</a>
+<a id="place-one" class="node plain" href="../../plugins/mc/bridge/placement.cjs#L125" aria-label="向服务端提交一格，记录格子与同物料的执行前数量。"><title>plugins/mc/bridge/placement.cjs · await bot._placeBlockWithOptions(</title>
+<rect x="315" y="192" width="268" height="61" rx="9" class="shape"/>
+<text x="449" y="217.5" class="nt" text-anchor="middle">向服务端提交一格</text>
+<text x="449" y="237.5" class="nd" text-anchor="middle">记录格子与同物料的执行前数量。</text>
+</a>
+<a id="place-facts" class="node plain" href="../../plugins/mc/bridge/placement.cjs#L143" aria-label="方块、扣量、，模式窗口均核实？"><title>plugins/mc/bridge/placement.cjs</title><polygon points="449,278 561,315 449,352 337,315" class="shape"/><text x="449" y="312" class="nt" text-anchor="middle">方块、扣量、</text><text x="449" y="330" class="nd" text-anchor="middle">模式窗口均核实？</text></a>
+<a id="place-partial" class="node resolved" href="../../tests/mc-companion/loopback-placement.cjs#L91" aria-label="受阻　保留已发生的变化，实际两格泥土、一格空气。，库存 6 → 5，第三格零发包。"><title>tests/mc-companion/loopback-placement.cjs · assert.deepEqual(interrupted.serverBlocks,</title>
+<rect x="25" y="276" width="243" height="80" rx="9" class="shape"/>
+<text x="146.5" y="301" class="nt" text-anchor="middle">受阻　保留已发生的变化</text>
+<text x="146.5" y="321" class="nd" text-anchor="middle">实际两格泥土、一格空气。</text>
+<text x="146.5" y="341" class="nd" text-anchor="middle">库存 6 → 5，第三格零发包。</text>
+</a>
+<a id="place-more" class="node plain" href="../../plugins/mc/bridge/placement.cjs#L174" aria-label="还有，目标格？"><title>plugins/mc/bridge/placement.cjs</title><polygon points="449,389 540,425 449,461 358,425" class="shape"/><text x="449" y="422" class="nt" text-anchor="middle">还有</text><text x="449" y="440" class="nd" text-anchor="middle">目标格？</text></a>
+<a id="place-done" class="node resolved" href="../../tests/mc-companion/loopback-placement.cjs#L85" aria-label="三格全部核实才报完成，全程生存时 3 包，库存 6 → 3。"><title>tests/mc-companion/loopback-placement.cjs · assert.equal(r.before-r.after,r.packets.length)</title>
+<rect x="25" y="391" width="243" height="71" rx="9" class="shape"/>
+<text x="146.5" y="421.5" class="nt" text-anchor="middle">三格全部核实才报完成</text>
+<text x="146.5" y="441.5" class="nd" text-anchor="middle">全程生存时 3 包，库存 6 → 3。</text>
+</a>
+<text x="27" y="488" class="branch">方块由服务端和旁观玩家各读一次；工作退出时按原编号核对。</text>
 </g>
 </svg>
