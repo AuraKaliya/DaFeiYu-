@@ -51,11 +51,11 @@
     <text x="298" y="507" class="branch" text-anchor="middle">是</text>
     <text x="375" y="400" class="branch" text-anchor="middle">带回执续行</text>
     <text x="216" y="577" class="branch" text-anchor="middle">否，最终文本</text>
-    <a id="window" class="node mixed" href="../../apps/host/src/management/resident.cpp#L117" aria-label="原话与提交号通过管道入本体，串行管道：后窗等待慢查询"><title>apps/host/src/management/resident.cpp:117</title>
+    <a id="window" class="node mixed" href="../../apps/host/src/management/resident.cpp#L117" aria-label="橙色 · 串行等待。慢历史页占用常驻管道时，下一扇窗口的查询仍须等待。"><title>橙色 · 串行等待。慢历史页占用常驻管道时，下一扇窗口的查询仍须等待。 apps/host/src/management/resident.cpp:117</title>
       <rect x="28" y="85" width="250" height="64" rx="28" class="shape"/>
       <text x="153" y="113" class="nt" text-anchor="middle">原话与提交号通过管道入本体</text><text x="153" y="134" class="nd" text-anchor="middle">串行管道：后窗等待慢查询</text>
     </a>
-    <a id="H5" class="node resolved" href="../../apps/host/CMakeLists.txt#L60" aria-label="H5　窗口只链接管理客户端，管道握手、公开快照与日志留在客户端，本体服务单独构建、随窗口发布。"><title>apps/host/CMakeLists.txt:60</title>
+    <a id="H5" class="node resolved" href="../../apps/host/CMakeLists.txt#L60" aria-label="绿色 · 已合并改进。H5　窗口只链接管理客户端。管道握手、公开快照与日志留在客户端。本体服务单独构建、随窗口发布。"><title>绿色 · 已合并改进。H5　窗口只链接管理客户端。管道握手、公开快照与日志留在客户端。本体服务单独构建、随窗口发布。 apps/host/CMakeLists.txt:60</title>
       <rect x="335" y="79" width="250" height="77" rx="9" class="shape"/>
       <text x="460" y="103.5" class="nt" text-anchor="middle">H5　窗口只链接管理客户端</text><text x="460" y="124.5" class="nd" text-anchor="middle">管道握手、公开快照与日志留在客户端</text><text x="460" y="143.5" class="nd" text-anchor="middle">本体服务单独构建、随窗口发布。</text>
     </a>
@@ -67,7 +67,7 @@
       <rect x="28" y="274" width="250" height="63" rx="9" class="shape"/>
       <text x="153" y="301.5" class="nt" text-anchor="middle">记录来信，接纳主回合</text><text x="153" y="322.5" class="nd" text-anchor="middle">message.id → session、turn</text>
     </a>
-    <a id="H2" class="node resolved" href="../../apps/host/src/application.cpp#L533" aria-label="H2　共用应用推进顺序，两种宿主调用 Application::advance，先推进服务，再取主会话完成回执"><title>apps/host/src/application.cpp:533</title>
+    <a id="H2" class="node resolved" href="../../apps/host/src/application.cpp#L533" aria-label="绿色 · 已合并改进。H2　共用应用推进顺序。两种宿主调用 Application::advance。先推进服务，再取主会话完成回执。"><title>绿色 · 已合并改进。H2　共用应用推进顺序。两种宿主调用 Application::advance。先推进服务，再取主会话完成回执。 apps/host/src/application.cpp:533</title>
       <rect x="28" y="371" width="250" height="79" rx="9" class="shape"/>
       <text x="153" y="396.5" class="nt" text-anchor="middle">H2　共用应用推进顺序</text><text x="153" y="417.5" class="nd" text-anchor="middle">两种宿主调用 Application::advance</text><text x="153" y="436.5" class="nd" text-anchor="middle">先推进服务，再取主会话完成回执</text>
     </a>
@@ -113,7 +113,7 @@
       <rect x="335" y="179" width="250" height="64" rx="28" class="shape"/>
       <text x="460" y="207" class="nt" text-anchor="middle">返回 unavailable</text><text x="460" y="228" class="nd" text-anchor="middle">拒绝本次续查</text>
     </a>
-    <a id="H1-query" class="node resolved" href="../../apps/host/src/main_memory.cpp#L235" aria-label="H1　一次选择读取与来源，原件引用 R + UTF-8 字节偏移"><title>apps/host/src/main_memory.cpp:235</title>
+    <a id="H1-query" class="node resolved" href="../../apps/host/src/main_memory.cpp#L235" aria-label="绿色 · 已合并改进。H1　一次选择读取与来源。原件引用 R + UTF-8 字节偏移。"><title>绿色 · 已合并改进。H1　一次选择读取与来源。原件引用 R + UTF-8 字节偏移。 apps/host/src/main_memory.cpp:235</title>
       <rect x="28" y="274" width="250" height="66" rx="9" class="shape"/>
       <text x="153" y="303" class="nt" text-anchor="middle">H1　一次选择读取与来源</text><text x="153" y="324" class="nd" text-anchor="middle">原件引用 R + UTF-8 字节偏移</text>
     </a>
@@ -121,7 +121,7 @@
       <rect x="28" y="374" width="250" height="63" rx="9" class="shape"/>
       <text x="153" y="401.5" class="nt" text-anchor="middle">读取这页原文</text><text x="153" y="422.5" class="nd" text-anchor="middle">quote、reference、可选 nextOffset</text>
     </a>
-    <a id="H1-source" class="node resolved" href="../../apps/host/src/knowledge_query.cpp#L29" aria-label="同一页签发 knowledge.original，subject 含原件和偏移 → 下一步模型请求"><title>apps/host/src/knowledge_query.cpp:29</title>
+    <a id="H1-source" class="node resolved" href="../../apps/host/src/knowledge_query.cpp#L29" aria-label="绿色 · 已合并改进。同一页签发 knowledge.original。subject 含原件和偏移 → 下一步模型请求。"><title>绿色 · 已合并改进。同一页签发 knowledge.original。subject 含原件和偏移 → 下一步模型请求。 apps/host/src/knowledge_query.cpp:29</title>
       <rect x="28" y="471" width="250" height="70" rx="9" class="shape"/>
       <text x="153" y="502" class="nt" text-anchor="middle">同一页签发 knowledge.original</text><text x="153" y="523" class="nd" text-anchor="middle">subject 含原件和偏移 → 下一步模型请求</text>
     </a>
@@ -177,7 +177,7 @@
       <rect x="28" y="629" width="250" height="60" rx="28" class="shape"/>
       <text x="153" y="655" class="nt" text-anchor="middle">对照游戏回执与玩家实收</text><text x="153" y="676" class="nd" text-anchor="middle">bridgeWork、delivery、whisper</text>
     </a>
-    <a id="H4" class="node mixed" href="../../apps/host/src/companion.cpp#L47" aria-label="H4　由哪一方推进？"><title>apps/host/src/companion.cpp:47</title>
+    <a id="H4" class="node mixed" href="../../apps/host/src/companion.cpp#L47" aria-label="橙色 · 共享职责。固定场景由宿主推进，真实伙伴由插件推进，两者共用绑定、状态和停机流程。"><title>橙色 · 共享职责。固定场景由宿主推进，真实伙伴由插件推进，两者共用绑定、状态和停机流程。 apps/host/src/companion.cpp:47</title>
       <polygon points="305,165 438,216 305,267 172,216" class="shape decision"/>
       <text x="305" y="222" class="nt" text-anchor="middle">H4　由哪一方推进？</text>
     </a>
@@ -208,7 +208,7 @@
       <rect x="28" y="85" width="250" height="64" rx="28" class="shape"/>
       <text x="153" y="113" class="nt" text-anchor="middle">工具任务实际退出</text><text x="153" y="134" class="nd" text-anchor="middle">origin、works[]、verification</text>
     </a>
-    <a id="H3" class="node mixed" href="../../apps/host/src/task_store.cpp#L112" aria-label="H3　多类写入仍共用存储，任务、观察、知识撤下共享事务。，主人知识查询已收窄为只读接口。"><title>apps/host/src/task_store.cpp:112</title>
+    <a id="H3" class="node mixed" href="../../apps/host/src/task_store.cpp#L112" aria-label="橙色 · 共享存储。任务、观察与知识撤下仍共用事务，主人知识查询已收窄为只读接口。"><title>橙色 · 共享存储。任务、观察与知识撤下仍共用事务，主人知识查询已收窄为只读接口。 apps/host/src/task_store.cpp:112</title>
       <rect x="28" y="192" width="250" height="80" rx="9" class="shape"/>
       <text x="153" y="218" class="nt" text-anchor="middle">H3　多类写入仍共用存储</text><text x="153" y="239" class="nd" text-anchor="middle">任务、观察、知识撤下共享事务。</text><text x="153" y="258" class="nd" text-anchor="middle">主人知识查询已收窄为只读接口。</text>
     </a>
@@ -248,7 +248,7 @@
     <text x="281" y="226" class="branch">停止</text>
     <path d="M451 278 V323" class="route" marker-end="url(#arrow)"/>
     <text x="460" y="307" class="branch">提出查词</text>
-    <a href="../../apps/host/src/main_messages.cpp#L56" class="node resolved" aria-label="本轮补充保留原件号"><title>MainMessages::deliver</title>
+    <a href="../../apps/host/src/main_messages.cpp#L56" class="node resolved" aria-label="绿色 · 已合并改进。本轮补充入库。渠道 message.id 与本轮收件号分别记录。排队消息则在启动新轮时取原件号。"><title>绿色 · 已合并改进。本轮补充入库。渠道 message.id 与本轮收件号分别记录。排队消息则在启动新轮时取原件号。 apps/host/src/main_messages.cpp:56</title>
       <rect x="25" y="82" width="244" height="75" rx="9" class="shape"/>
       <text x="147" y="107" class="nt" text-anchor="middle">本轮补充入库</text>
       <text x="147" y="130" class="nd" text-anchor="middle">渠道 message.id 与本轮收件号分别记录</text>
@@ -265,7 +265,7 @@
     <g class="node end"><rect x="25" y="205" width="244" height="68" rx="25" class="shape"/>
       <text x="147" y="232" class="nt" text-anchor="middle">停止查询或继续追问</text>
       <text x="147" y="254" class="nd" text-anchor="middle">本步没有新的比较材料进入上下文</text></g>
-    <a href="../../apps/host/src/main_comparison.cpp#L10" class="node repeat" aria-label="已复现的语义风险"><title>MainMessages::can_clarify_comparison</title>
+    <a href="../../apps/host/src/main_comparison.cpp#L10" class="node repeat" aria-label="红色 · 已复现判断风险。主人用否定语句排除的对象仍可能被模型选中查询。"><title>红色 · 已复现判断风险。主人用否定语句排除的对象仍可能被模型选中查询。 apps/host/src/main_comparison.cpp:10</title>
       <rect x="267" y="326" width="313" height="79" rx="9" class="shape"/>
       <text x="424" y="351" class="nt" text-anchor="middle">风险　原话提及也可能是在排除</text>
       <text x="424" y="374" class="nd" text-anchor="middle">宿主核对查词出处、送模步骤和可读权限。</text>
@@ -364,18 +364,18 @@
 <text x="143.5" y="346.5" class="nt" text-anchor="middle">读取权保持原修订</text>
 <text x="143.5" y="366.5" class="nd" text-anchor="middle">按原入口返回拒绝或等待状态。</text>
 </a>
-<a id="revoke-store" class="node resolved" href="../../apps/host/src/message_store.cpp#L57" aria-label="同一事务　R 的权限修订 1 → 2，把引用、修订及是否改变写入 C 的回执。"><title>apps/host/src/message_store.cpp · void record_revocation(</title>
+<a id="revoke-store" class="node resolved" href="../../apps/host/src/message_store.cpp#L57" aria-label="绿色 · 已合并改进。同一事务　R 的权限修订 1 → 2。把引用、修订及是否改变写入 C 的回执。"><title>绿色 · 已合并改进。同一事务　R 的权限修订 1 → 2。把引用、修订及是否改变写入 C 的回执。 apps/host/src/message_store.cpp:57</title>
 <rect x="285" y="321" width="302" height="61" rx="9" class="shape"/>
 <text x="436" y="346.5" class="nt" text-anchor="middle">同一事务　R 的权限修订 1 → 2</text>
 <text x="436" y="366.5" class="nd" text-anchor="middle">把引用、修订及是否改变写入 C 的回执。</text>
 </a>
-<a id="revoke-work" class="node resolved" href="../../apps/host/src/main_memory.cpp#L308" aria-label="权限实效　已撤回，停用旧证据，必要时取消原私聊。，重复撤回不会再次增加修订。"><title>apps/host/src/main_memory.cpp · void MainMessages::change_memory(</title>
+<a id="revoke-work" class="node resolved" href="../../apps/host/src/main_memory.cpp#L308" aria-label="绿色 · 已合并改进。权限实效　已撤回。停用旧证据，必要时取消原私聊。重复撤回不会再次增加修订。"><title>绿色 · 已合并改进。权限实效　已撤回。停用旧证据，必要时取消原私聊。重复撤回不会再次增加修订。 apps/host/src/main_memory.cpp:308</title>
 <rect x="22" y="411" width="268" height="76" rx="9" class="shape"/>
 <text x="156" y="434" class="nt" text-anchor="middle">权限实效　已撤回</text>
 <text x="156" y="454" class="nd" text-anchor="middle">停用旧证据，必要时取消原私聊。</text>
 <text x="156" y="474" class="nd" text-anchor="middle">重复撤回不会再次增加修订。</text>
 </a>
-<a id="revoke-receipt" class="node resolved" href="../../apps/desktop/web/src/dialogue-recovery.ts#L81" aria-label="管理中心　按命令 C 查回，投递可能已取消，读取权已撤回。，重开窗口时保留后来改过的草稿。"><title>apps/desktop/web/src/dialogue-recovery.ts · export function originalReceipt(</title>
+<a id="revoke-receipt" class="node resolved" href="../../apps/desktop/web/src/dialogue-recovery.ts#L81" aria-label="绿色 · 已合并改进。管理中心　按命令 C 查回。投递可能已取消，读取权已撤回。重开窗口时保留后来改过的草稿。"><title>绿色 · 已合并改进。管理中心　按命令 C 查回。投递可能已取消，读取权已撤回。重开窗口时保留后来改过的草稿。 apps/desktop/web/src/dialogue-recovery.ts:81</title>
 <rect x="319" y="411" width="268" height="76" rx="9" class="shape"/>
 <text x="453" y="434" class="nt" text-anchor="middle">管理中心　按命令 C 查回</text>
 <text x="453" y="454" class="nd" text-anchor="middle">投递可能已取消，读取权已撤回。</text>
@@ -403,7 +403,7 @@
 <text x="142" y="149.5" class="nd" text-anchor="middle">饥饿值低于 20。</text>
 </a>
 <a id="meal-order" class="node plain" href="../../plugins/mc/bridge/chat.cjs#L117" aria-label="原消息，已认领？"><title>plugins/mc/bridge/chat.cjs</title><polygon points="452,84 570,125 452,166 334,125" class="shape"/><text x="452" y="122" class="nt" text-anchor="middle">原消息</text><text x="452" y="140" class="nd" text-anchor="middle">已认领？</text></a>
-<a id="meal-repeat" class="node resolved" href="../../tests/mc-companion/loopback-meal.cjs#L70" aria-label="重投仅查原工作，即使换工作号，也没有第二次使用。"><title>tests/mc-companion/loopback-meal.cjs · original.duplicate =</title>
+<a id="meal-repeat" class="node resolved" href="../../tests/mc-companion/loopback-meal.cjs#L70" aria-label="绿色 · 已合并改进。重投仅查原工作。即使换工作号，也没有第二次使用。"><title>绿色 · 已合并改进。重投仅查原工作。即使换工作号，也没有第二次使用。 tests/mc-companion/loopback-meal.cjs:70</title>
 <rect x="25" y="201" width="240" height="69" rx="9" class="shape"/>
 <text x="145" y="230.5" class="nt" text-anchor="middle">重投仅查原工作</text>
 <text x="145" y="250.5" class="nd" text-anchor="middle">即使换工作号，也没有第二次使用。</text>
@@ -420,7 +420,7 @@
 <text x="149.5" y="343" class="nd" text-anchor="middle">只扣库存：报告面包减少。</text>
 <text x="149.5" y="363" class="nd" text-anchor="middle">原服 2→2、饥饿 13→13：未知。</text>
 </a>
-<a id="meal-done" class="node resolved" href="../../tests/mc-companion/loopback-meal.cjs#L52" aria-label="证据齐全　玩家收到完成答复，受控服务端：库存 2→1，饥饿 13→18。，脚本同时核对原工作与玩家实收。"><title>tests/mc-companion/loopback-meal.cjs · assert.equal(sample.meal.state</title>
+<a id="meal-done" class="node resolved" href="../../tests/mc-companion/loopback-meal.cjs#L52" aria-label="绿色 · 已合并改进。证据齐全　玩家收到完成答复。受控服务端：库存 2→1，饥饿 13→18。脚本同时核对原工作与玩家实收。"><title>绿色 · 已合并改进。证据齐全　玩家收到完成答复。受控服务端：库存 2→1，饥饿 13→18。脚本同时核对原工作与玩家实收。 tests/mc-companion/loopback-meal.cjs:52</title>
 <rect x="300" y="411" width="282" height="76" rx="9" class="shape"/>
 <text x="441" y="434" class="nt" text-anchor="middle">证据齐全　玩家收到完成答复</text>
 <text x="441" y="454" class="nd" text-anchor="middle">受控服务端：库存 2→1，饥饿 13→18。</text>
@@ -451,7 +451,7 @@
 <text x="450" y="149" class="nd" text-anchor="middle">可选 Trace 记 model.prepared。</text>
 </a>
 <a id="step-check" class="node plain" href="../../modules/agent/src/run_loop.cpp#L227" aria-label="已取消，或到期？"><title>modules/agent/src/run_loop.cpp</title><polygon points="450,195 561,235 450,275 339,235" class="shape"/><text x="450" y="232" class="nt" text-anchor="middle">已取消</text><text x="450" y="250" class="nd" text-anchor="middle">或到期？</text></a>
-<a id="step-stop" class="node resolved" href="../../modules/agent/tests/turn_input.cpp#L140" aria-label="保留 M 和停止原因，modelStep 为 0，本步没有新调用。，前一步已生效的工具回执保留。"><title>modules/agent/tests/turn_input.cpp · void stopped_before_dispatch(</title>
+<a id="step-stop" class="node resolved" href="../../modules/agent/tests/turn_input.cpp#L140" aria-label="绿色 · 已合并改进。保留 M 和停止原因。modelStep 为 0，本步没有新调用。前一步已生效的工具回执保留。"><title>绿色 · 已合并改进。保留 M 和停止原因。modelStep 为 0，本步没有新调用。前一步已生效的工具回执保留。 modules/agent/tests/turn_input.cpp:140</title>
 <rect x="25" y="199" width="243" height="74" rx="9" class="shape"/>
 <text x="146.5" y="221" class="nt" text-anchor="middle">保留 M 和停止原因</text>
 <text x="146.5" y="241" class="nd" text-anchor="middle">modelStep 为 0，本步没有新调用。</text>
@@ -462,12 +462,12 @@
 <text x="450" y="333" class="nt" text-anchor="middle">提交并取得模型请求句柄</text>
 <text x="450" y="353" class="nd" text-anchor="middle">模型客户端接纳 → model.submitted。</text>
 </a>
-<a id="step-input" class="node resolved" href="../../modules/agent/src/run_loop.cpp#L569" aria-label="结算原输入 M，此时才写 submitted 和步号 S。"><title>modules/agent/src/run_loop.cpp · record-&gt;settle_inputs(InputState::submitted,</title>
+<a id="step-input" class="node resolved" href="../../modules/agent/src/run_loop.cpp#L569" aria-label="绿色 · 已合并改进。结算原输入 M。此时才写 submitted 和步号 S。"><title>绿色 · 已合并改进。结算原输入 M。此时才写 submitted 和步号 S。 modules/agent/src/run_loop.cpp:569</title>
 <rect x="25" y="411" width="259" height="73" rx="9" class="shape"/>
 <text x="154.5" y="442.5" class="nt" text-anchor="middle">结算原输入 M</text>
 <text x="154.5" y="462.5" class="nd" text-anchor="middle">此时才写 submitted 和步号 S。</text>
 </a>
-<a id="step-record" class="node resolved" href="../../modules/agent/src/run_loop.cpp#L576" aria-label="推进已送观察与检查点，按原会话、回合、步号串查回执。"><title>modules/agent/src/run_loop.cpp · if (commit_dialogue_checkpoint) commit_dialogue_checkpoint();</title>
+<a id="step-record" class="node resolved" href="../../modules/agent/src/run_loop.cpp#L576" aria-label="绿色 · 已合并改进。推进已送观察与检查点。按原会话、回合、步号串查回执。"><title>绿色 · 已合并改进。推进已送观察与检查点。按原会话、回合、步号串查回执。 modules/agent/src/run_loop.cpp:576</title>
 <rect x="315" y="411" width="270" height="73" rx="9" class="shape"/>
 <text x="450" y="442.5" class="nt" text-anchor="middle">推进已送观察与检查点</text>
 <text x="450" y="462.5" class="nd" text-anchor="middle">按原会话、回合、步号串查回执。</text>
@@ -509,14 +509,14 @@
 <text x="449" y="237.5" class="nd" text-anchor="middle">记录格子与同物料的执行前数量。</text>
 </a>
 <a id="place-facts" class="node plain" href="../../plugins/mc/bridge/placement.cjs#L143" aria-label="方块、扣量、，模式窗口均核实？"><title>plugins/mc/bridge/placement.cjs</title><polygon points="449,278 561,315 449,352 337,315" class="shape"/><text x="449" y="312" class="nt" text-anchor="middle">方块、扣量、</text><text x="449" y="330" class="nd" text-anchor="middle">模式窗口均核实？</text></a>
-<a id="place-partial" class="node resolved" href="../../tests/mc-companion/loopback-placement.cjs#L91" aria-label="受阻　保留已发生的变化，实际两格泥土、一格空气。，库存 6 → 5，第三格零发包。"><title>tests/mc-companion/loopback-placement.cjs · assert.deepEqual(interrupted.serverBlocks,</title>
+<a id="place-partial" class="node resolved" href="../../tests/mc-companion/loopback-placement.cjs#L91" aria-label="绿色 · 已合并改进。受阻　保留已发生的变化。实际两格泥土、一格空气。库存 6 → 5，第三格零发包。"><title>绿色 · 已合并改进。受阻　保留已发生的变化。实际两格泥土、一格空气。库存 6 → 5，第三格零发包。 tests/mc-companion/loopback-placement.cjs:91</title>
 <rect x="25" y="276" width="243" height="80" rx="9" class="shape"/>
 <text x="146.5" y="301" class="nt" text-anchor="middle">受阻　保留已发生的变化</text>
 <text x="146.5" y="321" class="nd" text-anchor="middle">实际两格泥土、一格空气。</text>
 <text x="146.5" y="341" class="nd" text-anchor="middle">库存 6 → 5，第三格零发包。</text>
 </a>
 <a id="place-more" class="node plain" href="../../plugins/mc/bridge/placement.cjs#L174" aria-label="还有，目标格？"><title>plugins/mc/bridge/placement.cjs</title><polygon points="449,389 540,425 449,461 358,425" class="shape"/><text x="449" y="422" class="nt" text-anchor="middle">还有</text><text x="449" y="440" class="nd" text-anchor="middle">目标格？</text></a>
-<a id="place-done" class="node resolved" href="../../tests/mc-companion/loopback-placement.cjs#L85" aria-label="三格全部核实才报完成，全程生存时 3 包，库存 6 → 3。"><title>tests/mc-companion/loopback-placement.cjs · assert.equal(r.before-r.after,r.packets.length)</title>
+<a id="place-done" class="node resolved" href="../../tests/mc-companion/loopback-placement.cjs#L85" aria-label="绿色 · 已合并改进。三格全部核实才报完成。全程生存时 3 包，库存 6 → 3。"><title>绿色 · 已合并改进。三格全部核实才报完成。全程生存时 3 包，库存 6 → 3。 tests/mc-companion/loopback-placement.cjs:85</title>
 <rect x="25" y="391" width="243" height="71" rx="9" class="shape"/>
 <text x="146.5" y="421.5" class="nt" text-anchor="middle">三格全部核实才报完成</text>
 <text x="146.5" y="441.5" class="nd" text-anchor="middle">全程生存时 3 包，库存 6 → 3。</text>
