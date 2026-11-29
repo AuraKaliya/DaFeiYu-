@@ -27,15 +27,14 @@ Json wire(const app::StoredMessage& row) {
 // 每个窗口独立持有订阅资格与本地游标，读取不改动原消息和工作。
 // 步骤：登记并采样当前水位 → 核对逻辑会话 → 查询原提交或补读固定边界。
 Json message_request(Host& host, const Json& request, const std::string& client) {
-    auto* db = host.messages();
-    if (!db) throw std::invalid_argument("messages: storage unavailable");
     const auto& type = request.at("type");
     const bool subscribe = type=="messages.subscribe";
     if (subscribe && request.size()!=3) throw std::invalid_argument("messages: invalid subscription");
-    const auto high = host.message_watermark(client,subscribe);
-    if (!high) throw std::invalid_argument("messages: subscribe first");
+    const auto* db = host.subscribed_messages(client,subscribe);
+    if (!db) throw std::invalid_argument("messages: subscribe first");
     Json reply{{"version","1"},{"request",request.at("request")},{"conversation",db->conversation()},
-        {"watermark",std::to_string(*high)},{"instance",host.instance()}};
+        {"instance",host.instance()}};
+    if (type!="messages.read") reply["watermark"] = std::to_string(db->watermark());
     if (subscribe) {
         reply["event"] = "messages.subscribed";
         return reply;
@@ -66,7 +65,7 @@ Json message_request(Host& host, const Json& request, const std::string& client)
         records.push_back(wire(row));
     }
     reply.update(Json{{"event","messages.page"},{"through",std::to_string(through)},{"next",std::to_string(next)},
-        {"more",page.more},{"records",std::move(records)}});
+        {"watermark",std::to_string(page.watermark)},{"more",page.more},{"records",std::move(records)}});
     return reply;
 }
 }
