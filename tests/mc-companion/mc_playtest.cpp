@@ -1130,6 +1130,17 @@ dfy::model::Response gather_handoff_sample(const dfy::model::Request& request) {
     return {{Role::assistant,R"({"internal":"waiting for the original gathering work"})"}};
 }
 
+// 按同一消费工作实退时的证据作答，部分库存变化不能表述为吃成。
+dfy::model::Response meal_answer(const nlohmann::json& result) {
+    using namespace dfy::model;
+    const auto& meal = result.at("meal");
+    if (meal.at("state") == "verified") return {{Role::assistant,"吃了一块面包，主手库存和饥饿值都核对过了。"}};
+    if (result.value("reasonCode","") == "bread_order_required") return {{Role::assistant,"要我吃一块面包的话，请明确告诉我。"}};
+    if (meal.at("state") == "partial" && !meal.at("stockAfter").is_null() && meal.at("foodAfter").is_null())
+        return {{Role::assistant,"主手面包少了一块，饥饿值变化还没收到确认。"}};
+    throw std::runtime_error("meal: missing receipt evidence");
+}
+
 // 用固定响应读取原角色生命包、空气包与客户端运动，回答玩家本轮问题。
 // 步骤：按原话选择只读入口 → 核对本次来源和读数 → 根据覆盖给出答复。
 dfy::model::Response vitals_sample(const dfy::model::Request& request) {
@@ -1138,6 +1149,8 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
     const auto& last = request.messages.back();
     if (last.role == Role::user) {
         const auto input = Json::parse(last.content);
+        if (input.at("trigger") == "motion.finished" && primary_receipt(input).at("skill") == "eat_bread")
+            return meal_answer(primary_receipt(input).at("result"));
         if (input.at("trigger") == "vitals.attention") {
             if (!input.at("events").empty() || input.at("airNotices").back().at("airEpisode").at("phase") != "depleted" ||
                 request.tools.size() != 1 || !request.tools.front().name.ends_with("_observe"))
@@ -1146,6 +1159,12 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
         if (!input.at("events").empty()) {
             const auto question = input.at("events").back().value("text","");
+            if (question == "你饿了，吃一块面包吧。" || question == "请你自己吃一个面包" || question == "我有面包可以吃吗？") {
+                const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_eat_bread"); });
+                if (tool == request.tools.end()) throw std::runtime_error("meal: active tool missing");
+                const auto order = input.at("events").back().at("sequence");
+                return {{Role::assistant,"",{{"bread",tool->name,Json{{"sourceMessage",order}}.dump()}}},FinishReason::tool_calls};
+            }
             if (question == "你为什么走得慢？" || question == "缓慢效果还在吗？") {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
                 if (tool == request.tools.end() || tool->parameters.find("\"effects\"") == std::string::npos)
@@ -1175,6 +1194,10 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
     } else if (last.role == Role::tool) {
         const auto result = Json::parse(last.content.substr(last.content.find('{')));
+        if (last.tool_call_id == "bread") {
+            if (result.at("status") == "accepted") return {{Role::assistant,R"({"internal":"await original meal work"})"}};
+            return meal_answer(result);
+        }
         const auto& sample = result.at("vitals");
         if (last.tool_call_id == "slow") {
             const auto& effects = sample.at("effects");

@@ -41,6 +41,7 @@ inline constexpr std::array partner_actions{
     PartnerAction{"give_item","give_item",SkillCategory::inventory,true,false,"handoff observation, recipient UUID, item, count."},
     PartnerAction{"store_item","store_item",SkillCategory::inventory},
     PartnerAction{"withdraw_item","withdraw_item",SkillCategory::inventory},
+    PartnerAction{"eat_bread","eat_bread",SkillCategory::use_item},
     PartnerAction{"place","place",SkillCategory::place,true,true,"x,y,z,block within the bound target. Exit reports changed cells.",{},
         "x,y,z,block within the bound target."},
     PartnerAction{"fill_target","fill_target",SkillCategory::place,true,false,"block for the bound cells. Exit reports each cell's result."},
@@ -104,7 +105,7 @@ inline std::string partner_tool_id(const PartnerSkill& skill) { return "mc.compa
 inline bool direct_skill(const PartnerSkill& skill, bool target_ready) {
     return skill.kind != SkillKind::confirmed && skill.name != "move" && (skill.name != "fill_target" || target_ready);
 }
-inline constexpr std::array<PartnerSkill,22> partner_skills{{
+inline constexpr std::array<PartnerSkill,23> partner_skills{{
     {"observe", "partner.observe", "{} reads positions and inventory. Pointed mode uses the original message and focus=hit (crosshair), objects (cone and nearby blocks), or openings (wall gaps). "
         "choice describes aim. The player's words set the scope. Read saved terrain via mode=detail, observation=openingObservation.id. "
         "Hit/objects share two attempts per message until new events (hit_observation_limit). "
@@ -140,6 +141,9 @@ inline constexpr std::array<PartnerSkill,22> partner_skills{{
         R"({"type":"object","properties":{"observation":{"type":"string"},"entity":{"type":"string"},"item":{"type":"string"},"count":{"type":"integer"},"resumeWork":{"type":"string"}},"required":["observation","entity","item","count"],"additionalProperties":false})", SkillCategory::inventory, true, SkillKind::motion},
     {"give_item", "partner.give_item", "Toss the authorized total from ordinary storage towards the paired player within 3 blocks. Use the same recipient, item and count as the handoff observation. For a withdraw-and-deliver order, supply withdrawalWork and the verified withdrawn count. Check the original give work for pickup.",
         R"({"type":"object","properties":{"observation":{"type":"string"},"recipient":{"type":"string"},"item":{"type":"string"},"count":{"type":"integer"},"withdrawalWork":{"type":"string"}},"required":["observation","recipient","item","count"],"additionalProperties":false})", SkillCategory::inventory, true, SkillKind::motion},
+    {"eat_bread", "partner.eat_bread", "Eat one ordinary bread already in this companion's main hand. Requires the current paired player's explicit instruction and a sampled food level below 20. "
+        "One use per sourceMessage. Verified requires the self use-finished packet, one fewer in the hand and stock, and the matching food increase. Inspect the original work on partial evidence.",
+        R"({"type":"object","properties":{"sourceMessage":{"type":"integer"}},"required":["sourceMessage"],"additionalProperties":false})", SkillCategory::use_item, true, SkillKind::motion},
     {"store_item", "partner.store_item", "Deposit ordinary stock in the single chest from observe(mode=chest). Supply its observation id, the matching item, count (1-2304) and the current explicit deposit message. A chest selection alone allows observation. Read verified stored and remaining, or use observe(mode=chest_receipt, work) for an interrupted transfer.",
         R"({"type":"object","properties":{"observation":{"type":"string"},"item":{"type":"string"},"count":{"type":"integer"},"sourceMessage":{"type":"integer"}},"required":["observation","item","count","sourceMessage"],"additionalProperties":false})", SkillCategory::inventory, true, SkillKind::motion},
     {"withdraw_item", "partner.withdraw_item", "Withdraw the explicit amount of an ordinary item from the paired player's previously pointed single chest into this companion inventory. Supply the original chest observation id and the current player message naming the item, count and destination. If asked to deliver to the player, use the same chest withdrawal first. Its deliverTo identifies the authorized recipient. Read verified withdrawn and remaining. Recheck interrupted work with observe(mode=chest_receipt, work).",

@@ -220,6 +220,42 @@ void ground_pickup_protocol() {
     rejects(read);
 }
 
+// 回放进食工作从已提交到部分及完整证据的回执，拒绝未同时核实的成功结果。
+void meal_protocol() {
+    const std::string world = "00112233-4455-6677-8899-aabbccddeeff", controller(32,'c');
+    const Json context{{"generation",world},{"order",2}};
+    Json command{{"context",context},{"arguments",{{"sourceMessage",2}}}};
+    auto action = context;
+    action.update(Json{{"controller",controller},{"skill","eat_bread"},{"exited",false},{"result",Json::object()}});
+    Json frame{{"version",1},{"id","meal"},{"action",action}};
+    auto& result = frame["action"]["result"];
+    auto& meal = result["meal"] = {{"sourceMessage",2},{"state","waiting"},{"attempted",true},{"useFinished",false},
+        {"releaseRequested",false},{"submittedAtMs",12},{"handAfter",nullptr},{"stockAfter",nullptr},{"foodAfter",nullptr},
+        {"before",{{"actor",world},{"entityId",7},{"dimension","overworld"},{"slot",36},{"hand",1},{"stock",4},
+            {"food",17},{"foodSampledAtMs",6},{"readAtMs",10}}}};
+    const auto read = [&] { return dfy::mc::partner_reply(frame.dump(),"meal",controller,"eat_bread",command.dump()); };
+    if (read().exited || read().changed) throw std::runtime_error("meal admission became confirmed");
+    frame["action"]["exited"] = true;
+    result["status"] = "blocked";
+    meal.update(Json{{"state","partial"},{"handAfter",0},{"stockAfter",3},{"inventoryAtMs",42}});
+    if (read().changed || !read().inventory_attempted) throw std::runtime_error("partial meal lost its attempt");
+    result["status"] = "done";
+    rejects(read);
+    meal.update(Json{{"state","verified"},{"useFinished",true},{"useFinishedAtMs",41},{"foodAfter",20},{"foodAtMs",44}});
+    if (!read().changed || !read().arrived) throw std::runtime_error("real meal verification missing");
+    meal["conflict"] = {{"source","held_item_changed"},{"sampledAtMs",28}};
+    rejects(read);
+    meal.erase("conflict");
+    meal["useFinishedAtMs"] = 11;
+    rejects(read);
+    meal["useFinishedAtMs"] = 41;
+    meal["stockAfter"] = 2;
+    rejects(read);
+    meal["stockAfter"] = 3;
+    command["arguments"]["sourceMessage"] = 1;
+    rejects(read);
+}
+
 // 验证生命与空气可分别未知，拒绝旧代次、错时和错误量纲。
 // 步骤：绑定原工作和自身身份 → 回读两种样本 → 替换代次、读数或查询范围并验证拒绝。
 void vitals_protocol() {
@@ -737,6 +773,7 @@ int main() {
         chest_transfer_protocol(true);
         handoff_protocol();
         vitals_protocol();
+        meal_protocol();
         const auto source = Json{{"generation","00112233-4455-6677-8899-aabbccddeeff"},{"order",2}};
         const auto config = dfy::mc::configured_bridge(Json{{"channel","test"},{"bridgeKey",std::string(64,'a')}}.dump());
         using dfy::mc::PlayerThinking;
