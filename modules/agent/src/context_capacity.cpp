@@ -20,12 +20,15 @@ std::size_t history_bytes(const model::Request& input) {
 // 检查完整编码的硬限及已配置的保守窗口，输出预留按实际配置扣减一次。
 bool fits(const model::Request& input, ContextWindow window) {
     if (input.messages.size() > 1024) return false;
-    try { model::validate_request(input,window.thinking); }
-    catch (const std::length_error&) { return false; }
-    if (!window.tokens) return true;
-    // 用编码字节保守估算输入 token，另留消息封套和供应商模板余量。
-    const auto bytes = model::encode_request_fields(input,window.thinking).size();
-    return bytes+64+8*input.messages.size() <= window.tokens-window.output;
+    try {
+        if (!window.tokens) {
+            model::validate_request(input,window.thinking);
+            return true;
+        }
+        // 编码入口已校验同一请求；按实际编码大小另留封套和模板余量。
+        const auto bytes = model::encode_request_fields(input,window.thinking).size();
+        return bytes+64+8*input.messages.size() <= window.tokens-window.output;
+    } catch (const std::length_error&) { return false; }
 }
 // 将超长回执改成有字节上限的完整 UTF-8 预览，并保留原号及原消息位置。
 void limit_receipt(model::Message& message, std::uint64_t epoch, std::size_t ordinal) {
