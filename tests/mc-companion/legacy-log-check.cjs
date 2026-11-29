@@ -23,7 +23,7 @@ async function main() {
     orders.push({skill,outcome,args});
   }
   orders.push({skill:'inspect',outcome:'recovered',args:orders[0].args},{skill:'mine',outcome:'invalid',args:orders[3].args},
-    {skill:'stop',outcome:'released',args:{generation}});
+    {skill:'stop',outcome:'released',args:{generation}},{skill:'inspect',outcome:'offline',args:orders[0].args});
   fs.writeFileSync(path.join(root,'orders.json'),JSON.stringify(orders));
   const server=net.createServer(socket=>{
     let line='';
@@ -37,6 +37,7 @@ async function main() {
       if (outcome==='recovered' && first) { socket.destroy(); return; }
       if (outcome==='invalid' && first) { socket.end(JSON.stringify({version:1,id:'other'})+'\n'); return; }
       if (skill==='stop') {
+        if (!first) server.close();
         socket.end(JSON.stringify({version:1,id:req.id,control:{generation,order:1,phase:first ? 'requested' : 'released'}})+'\n');
         return;
       }
@@ -56,11 +57,18 @@ async function main() {
   server.listen(pipeName(channel));
   await once(server,'listening');
   try { await promisify(execFile)(exe,[pkg,root],{windowsHide:true,timeout:30000}); }
-  finally { server.close(); }
-  assert.equal(works.size,orders.length);
+  finally { if (server.listening) server.close(); }
+  assert.equal(works.size,orders.length-1);
   const base=['--log-query',path.join(root,'user','logs'),'--type','plugin.mc.companion'];
   const read=args=>execFileSync(cli,args,{encoding:'utf8'}).trim().split('\n').map(JSON.parse);
   const {instance,pluginInstance}=read(base)[0].record;
+  const scoped=[...base,'--instance',instance,'--pluginInstance',String(pluginInstance)];
+  const offline=read([...scoped,'--field','content.reason=bridge_unavailable_before_dispatch']);
+  assert.equal(offline.pop().matched,1);
+  const absent=read([...scoped,'--work',offline[0].record.work]);
+  assert.equal(absent.pop().matched,2);
+  assert.deepEqual(absent.map(r=>[r.record.event,r.record.level]),[['action.unavailable','warn'],['action.refused','info']]);
+  assert.equal(absent.at(-1).record.content.effect,'none');
   for (const [work,{skill,outcome}] of works) {
     const rows=read([...base,'--instance',instance,'--pluginInstance',String(pluginInstance),'--work',work]);
     assert.equal(rows.pop().matched,rows.length);

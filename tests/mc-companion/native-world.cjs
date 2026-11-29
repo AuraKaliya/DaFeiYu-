@@ -1605,6 +1605,9 @@ async function main() {
             assert.deepEqual(read(query),found);
             assert.deepEqual(read(run),turn);
             assert.equal(found.at(-1).matched,1);
+            const life=read(['--log-query',dir,'--instance',action.instance,'--pluginInstance',String(action.pluginInstance),'--work',action.work]);
+            assert.deepEqual(life.slice(0,-1).map(r=>r.record.event),['action.accepted','action.stop_requested','action.finished']);
+            assert.equal(life.at(-2).record.content.status,'interrupted');
             const linked = turn.find(item => item.source === 'software' && item.record.work === action.work);
             assert.deepEqual([linked.file,linked.line],[found[0].file,found[0].line]);
             assert.ok(turn.some(item => item.source === 'trace' && item.record.kind === 'tool.admitted' && item.record.invocation === action.invocation));

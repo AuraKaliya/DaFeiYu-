@@ -123,10 +123,10 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
     try {
         if (phase_ == Phase::survival_policy) {
             if (!pipe_) pipe_ = std::make_unique<PipeExchange>(config_.channel,survival_policy_request(id_,config_,skill_));
+            checking_reply=true;
             const auto wire = pipe_->poll();
             if (!wire) return {};
             pipe_.reset();
-            checking_reply=true;
             if (!survival_policy_reply(*wire,id_,skill_)) return policy_failure();
             phase_ = Phase::begin;
             transport_failures_ = 0;
@@ -150,11 +150,11 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
             pipe_ = std::make_unique<PipeExchange>(config_.channel, frame);
         }
         if (phase_ == Phase::begin) attempted_ = true;
+        checking_reply=true;
         auto wire = pipe_->poll();
         if (!wire) return {};
         pipe_.reset();
         transport_failures_ = 0;
-        checking_reply=true;
         if (action_ == GameAction::partner) {
             auto value = partner_reply(*wire, id_, config_.controller, skill_, arguments_);
             notify_receipt(&value);
@@ -202,7 +202,10 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
         // 收件正在核验同一绑定时，继续查原工作，避免短时共用传输故障提前触发停止。
         if (++transport_failures_ >= 3 && allow_begin) {
             if (phase_ == Phase::survival_policy) return policy_failure();
-            if (!attempted_) throw;
+            if (!attempted_) {
+                signal(ActionSignal::refused,"bridge_unavailable_before_dispatch",GameEffect::none);
+                throw;
+            }
             stopping_ = true;
         }
     } catch (...) {
@@ -212,6 +215,7 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
         if (phase_ == Phase::survival_policy) return policy_failure();
         if (!attempted_ || phase_ == Phase::stop) {
             if (attempted_) signal(ActionSignal::unknown_exit);
+            else signal(ActionSignal::refused,"work_unavailable_before_dispatch",GameEffect::none);
             throw;
         }
         stopping_ = true;

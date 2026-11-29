@@ -36,6 +36,13 @@ function check(cli, root, scenario) {
     if (actual.status==='interrupted') assert.ok(events.some(r=>r.event==='action.stop_requested'));
     assert.equal(accepted[0].invocation,ends[0].invocation);
   }
+  if (scenario.endsWith('correction-late')) {
+    const original=all.find(r=>r.record.event==='action.exit_unconfirmed').record;
+    const lifecycle=query(['--pluginInstance',String(instance),'--work',original.work]).slice(0,-1).map(r=>r.record);
+    assert.deepEqual(lifecycle.map(r=>[r.event,r.level]),[['action.accepted','info'],['action.stop_requested','info'],
+      ['action.exit_unconfirmed','warn'],['action.fault','error'],['action.recovered','info'],['action.finished','info']]);
+    assert.deepEqual([lifecycle.at(-1).content.status,lifecycle.at(-1).content.terrain.broken],['interrupted',1]);
+  }
   if (scenario.startsWith('partner-refused-collection')) {
     const declined = all.filter(r=>r.record.event==='action.refused' && r.record.content.reason==='denied');
     assert.equal(declined.length,1);
