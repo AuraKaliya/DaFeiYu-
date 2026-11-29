@@ -12,3 +12,4 @@
 {"id":"cancel-before-retry","ask":"小雨棚的读数呢？","queries":[["小雨棚"],["西馆交接台"]],"inputs":{"1":["我说的是西馆交接台。"]},"cancelAt":2,"states":["no_match"]}
 {"id":"revoke-before-retry","ask":"小雨棚的读数可靠吗？","queries":[["小雨棚"],["西馆交接台"]],"inputs":{"1":["是西馆交接台。"]},"cancelAt":2,"revoke":"/task/21","states":["no_match"]}
 {"id":"reopen-without-clarification","ask":"今天只问小雨棚。","queries":[["小雨棚"]],"states":["no_match"]}
+{"id":"model-stops-on-exclusion","ask":"查一下小雨棚。","queries":[["小雨棚"]],"inputs":{"1":["小雨棚并非西馆交接台，请别查西馆交接台。"]},"states":["no_match"]}

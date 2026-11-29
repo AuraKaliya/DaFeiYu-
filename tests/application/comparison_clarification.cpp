@@ -60,7 +60,8 @@ void replay(const fs::path& data,const Json& row) {
     drain(host);
     const auto work=trace(host.trace_file(),requests);
     require(std::ranges::any_of(requests.front().tools,[](const auto& t) {
-        return t.name=="memory_search" && t.description.find("最新补充中的新词")!=std::string::npos;
+        return t.name=="memory_search" && t.description.find("最新补充中的新词")!=std::string::npos &&
+            t.description.find("跳过主人排除的对象")!=std::string::npos;
     }),"active tool contract does not explain the clarification boundary");
     const auto& expected=row.at("states");
     require(work.size()==expected.size(),"unexpected number of effective search calls");
