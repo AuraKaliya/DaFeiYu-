@@ -52,16 +52,18 @@ Json message_request(Host& host, const Json& request, const std::string& client)
         return reply;
     }
     if (type!="messages.read" || request.size()!=8) throw std::invalid_argument("messages: unknown request");
-    const bool history = request.at("direction")=="history";
-    if (!history && request.at("direction")!="changes") throw std::invalid_argument("messages: invalid direction");
+    const auto& direction=request.at("direction");
+    if (direction!="history" && direction!="newer" && direction!="changes") throw std::invalid_argument("messages: invalid direction");
+    const auto order=direction=="changes" ? app::MessagePageOrder::revisions :
+        direction=="newer" ? app::MessagePageOrder::newer : app::MessagePageOrder::older;
     const auto index = cursor(request.at("cursor")), through = cursor(request.at("through"));
     const auto& limit = request.at("limit");
     if (!limit.is_number_integer() || limit<=0 || limit>64) throw std::invalid_argument("messages: invalid page size");
-    const auto page = db->page(history,index,through,limit.get<unsigned>());
+    const auto page = db->read_page(order,index,through,limit.get<unsigned>());
     auto records = Json::array();
     auto next = index;
     for (const auto& row : page.records) {
-        next = history ? row.id : row.revision;
+        next = order==app::MessagePageOrder::revisions ? row.revision : row.id;
         records.push_back(wire(row));
     }
     reply.update(Json{{"event","messages.page"},{"through",std::to_string(through)},{"next",std::to_string(next)},

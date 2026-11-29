@@ -63,6 +63,8 @@ void InteractionProbe::start_history(std::wstring_view mode, const std::filesyst
             expect("stored answer "+std::to_string(i),ready+" && "+last+"?.dataset.turn!==window.beforeTurn && "+
                 last+"?.querySelector('.incoming[data-stored-message] p')?.textContent==="+Json("固定回复："+prompt).dump());
             if (i==1) { marker("first-stored"); await_marker("watch-disconnected"); }
+            if (i==10) { marker("ten-stored"); await_marker("selection-ready"); }
+            if (i==12) { marker("twelve-stored"); await_marker("older-ready"); }
         }
         evaluate("submit the delayed question","sendFixture('两个窗口关闭后再回答')");
         await_marker("reply-held");
@@ -85,13 +87,58 @@ void InteractionProbe::start_history(std::wstring_view mode, const std::filesyst
             return document.querySelector('#dialogue-state').dataset.ready==='false' && document.querySelectorAll('[data-stored-message]').length===2;
         })())JS");
         marker("watch-disconnected");
-        await_marker("reply-held");
+        await_marker("ten-stored");
         evaluate("resume the original observer","window.holdReads=false; true");
+        call("ten pairs reached the observer",L"Runtime.evaluate",{{"returnByValue",true},{"awaitPromise",true},{"expression",R"JS((async()=>{
+            const end=performance.now()+6000;
+            while(document.querySelectorAll('[data-stored-message]').length!==20 && performance.now()<end)
+                await new Promise(done=>setTimeout(done,25));
+            return {count:document.querySelectorAll('[data-stored-message]').length,newer:!!document.querySelector('#history-latest'),
+                status:document.querySelector('#dialogue-state').textContent,requests:catchup.map(q=>[q.type,q.cursor])};
+        })())JS"}},[](const Json& reply){
+            const auto result=reply.at("result").value("value",Json::object());
+            if(result.value("count",0)!=20) throw std::runtime_error("ten delivered pairs: "+result.dump());
+        });
+        evaluate("select the last delivered reply at the bottom",R"JS((async()=>{
+            const list=document.querySelector('.transcript');
+            list.scrollTop=list.scrollHeight; await new Promise(done=>requestAnimationFrame(done));
+            const p=[...list.querySelectorAll('.incoming p')].at(-1), range=document.createRange();
+            range.selectNodeContents(p); const sel=getSelection(); sel.removeAllRanges(); sel.addRange(range);
+            window.chosen={node:p,text:sel.toString(),y:p.getBoundingClientRect().top,scroll:list.scrollTop};
+            return chosen.text==='固定回复：历史窗口 10';
+        })())JS");
+        marker("selection-ready");
+        await_marker("twelve-stored");
+        expect("new replies preserve the selected node, text and reading position",R"JS((()=>{
+            const list=document.querySelector('.transcript');
+            return !!list.querySelector('#history-latest') && chosen.node.isConnected && getSelection().toString()===chosen.text &&
+                getSelection().containsNode(chosen.node,true) && Math.abs(chosen.node.getBoundingClientRect().top-chosen.y)<2 &&
+                Math.abs(list.scrollTop-chosen.scroll)<2;
+        })())JS");
+        evaluate("release selection and explicitly follow the most recent reply",
+            "getSelection().removeAllRanges(); document.querySelector('#history-latest').click(); true");
+        expect("the latest view catches both pairs","document.querySelectorAll('[data-stored-message]').length===24");
+        evaluate("scroll back to an earlier reply with no text selected",R"JS((async()=>{
+            const list=document.querySelector('.transcript'), row=list.querySelectorAll('[data-stored-message]')[5];
+            list.scrollTop+=row.getBoundingClientRect().top-list.getBoundingClientRect().top+7;
+            await new Promise(done=>requestAnimationFrame(done));
+            window.reading={node:row,y:row.getBoundingClientRect().top,scroll:list.scrollTop};
+            return getSelection().isCollapsed && Math.abs(reading.y-list.getBoundingClientRect().top+7)<2;
+        })())JS");
+        marker("older-ready");
+        await_marker("reply-held");
+        expect("incoming replies preserve the earlier message and its pixel offset",R"JS((()=>{
+            const list=document.querySelector('.transcript');
+            return !!list.querySelector('#history-latest') && reading.node.isConnected &&
+                Math.abs(reading.node.getBoundingClientRect().top-reading.y)<2 && Math.abs(list.scrollTop-reading.scroll)<2;
+        })())JS");
+        evaluate("return to live reading","document.querySelector('#history-latest').click(); true");
         expect("second window catches every missed row from its prior cursor",R"JS((()=>{
-            const rows=[...document.querySelectorAll('[data-stored-message]')];
+            const list=document.querySelector('.transcript'), rows=[...list.querySelectorAll('[data-stored-message]')];
             return rows.length===37 && new Set(rows.map(r=>r.dataset.storedMessage)).size===37 &&
                 rows.filter(r=>r.querySelector('p').textContent==='两次独立的同一句').length===2 &&
                 rows.at(-1).querySelector('p').textContent==='两个窗口关闭后再回答' &&
+                Math.abs(list.scrollHeight-list.clientHeight-list.scrollTop)<2 &&
                 catchup[0]?.type==='messages.subscribe' && catchup.some(r=>r.direction==='changes' && BigInt(r.cursor)>0n);
         })())JS");
         marker("watch-caught-up");

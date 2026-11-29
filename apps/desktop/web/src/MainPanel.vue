@@ -2,7 +2,6 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { isStoredId, useMessageHistory } from './message-history';
 import { messageTimeline, sameEntry } from './message-timeline';
-import { transcriptWindow } from './transcript-window';
 import { frameList, frameUpdates } from './frame-updates';
 import { readPosition, savePosition } from './history-viewport';
 import MessageTime from './MessageTime.vue';
@@ -68,14 +67,17 @@ const tasks = shallowRef<readonly TaskCard[]>([]);
 const tasksOpen = ref(false);
 const tasksState = ref<'loading' | 'ready' | 'error'>('loading');
 let taskRequest = '';
-const viewport = transcriptWindow(messages.rows);
+const viewport = messages.viewport;
+const hasNewer = computed(() => messages.newerOnDisk.value || viewport.view.value.newer);
+const readingTurns = shallowRef<readonly Turn[]>();
 const projected = computed(() => {
   const visible = viewport.view.value;
-  return messageTimeline(visible.rows, visible.newer ? [] : turns.value.slice(-24), messages.instance.value, messages.more.value || visible.start > 0);
+  return messageTimeline(visible.rows, readingTurns.value ?? (hasNewer.value ? [] : turns.value.slice(-24)),
+    messages.instance.value, messages.more.value || visible.start > 0);
 });
 const presented = frameList<(typeof projected.value)[number]>(frames, entry => entry.key, sameEntry);
 const timeline = presented.rows;
-watch(projected, rows => presented.replace(rows), {flush:'sync'});
+watch(projected, rows => { if (selectedText()) presented.pause(); presented.replace(rows); }, {flush:'sync'});
 const composer = ref<HTMLTextAreaElement>();
 const clearDialog = ref<HTMLDialogElement>();
 const clearTarget = shallowRef<Target>();
@@ -103,7 +105,7 @@ const canResumeTask = computed(() => !!taskConnection.value && accepting.value &
 const stoppedCurrent = computed(() => !!stopTarget.value && stopTarget.value.session === lastTurn.value?.session && stopTarget.value.turn === lastTurn.value?.turn);
 const canStop = computed(() => ready.value && !pendingStop.value && !stoppedCurrent.value && lastTurn.value?.result === 'pending');
 const canClear = computed(() => accepting.value && !pending.value && !!lastTurn.value &&
-  (viewport.view.value.newer || timeline.value.some(entry => 'turn' in entry && entry.turn === lastTurn.value)));
+  (hasNewer.value || timeline.value.some(entry => 'turn' in entry && entry.turn === lastTurn.value)));
 // 区分页面提交、后端收尾与可接纳下一轮，上一轮的结果留在原条目。
 const panelStatus = computed(() => {
   if (shutdown.value === 'exited') return '本体意外退出';
@@ -612,11 +614,15 @@ function enter(event: KeyboardEvent): void {
 watch([timeline, messages.restoring], async () => {
   const list = transcript.value;
   if (!list || !list.clientHeight) return;
-  const follow = list.scrollHeight - list.clientHeight - list.scrollTop < 24 && !readingEarlier;
+  if (selectedText()) return;
+  if (!restorePosition && list.scrollTop < lastScroll-1 && list.scrollHeight-list.clientHeight-list.scrollTop >= 24) pinReading();
+  const follow = !viewport.pinned && !hasNewer.value && !readingEarlier;
   const top = list.getBoundingClientRect().top;
-  const anchor = Array.from(list.querySelectorAll<HTMLElement>('[data-entry]')).find(el => el.getBoundingClientRect().bottom > top);
+  const anchor = follow ? undefined : Array.from(list.querySelectorAll<HTMLElement>('[data-entry]')).find(el => el.getBoundingClientRect().bottom > top);
   const offset = anchor?.getBoundingClientRect().top;
+  const before = list.scrollTop;
   await nextTick();
+  if (selectedText() || list.scrollTop !== before && !restorePosition) return;
   if (restorePosition && messages.conversation.value) {
     if (restorePosition.conversation !== messages.conversation.value) restorePosition = undefined;
     else {
@@ -624,44 +630,72 @@ watch([timeline, messages.restoring], async () => {
       if (original) {
         const top = list.getBoundingClientRect().top, offset = restorePosition.offset;
         list.scrollTop += original.getBoundingClientRect().top - top - offset;
-        if (!messages.restoring.value && !frames.busy && Math.abs(original.getBoundingClientRect().top - top - offset) < 2)
+        lastScroll = list.scrollTop;
+        if (!messages.restoring.value && !frames.busy && Math.abs(original.getBoundingClientRect().top - top - offset) < 2) {
+          if (hasNewer.value || list.scrollHeight-list.clientHeight-list.scrollTop >= 24) pinReading();
           restorePosition = undefined;
+        }
         return;
       }
+      if (!messages.restoring.value && messages.subscribed.value && !frames.busy &&
+          !messages.rows.value.some(row => row.message === restorePosition?.message)) restorePosition = undefined;
     }
   }
-  if (follow) list.scrollTop = list.scrollHeight;
+  if (follow && !viewport.pinned) list.scrollTop = list.scrollHeight;
   else if (anchor?.isConnected && offset !== undefined) list.scrollTop += anchor.getBoundingClientRect().top - offset;
+  lastScroll = list.scrollTop;
   readingEarlier = false;
 });
 let readingEarlier = false;
+let lastScroll = 0;
 let restorePosition: ReturnType<typeof readPosition>;
 // 离开主文档时固定独立窗口中的草稿、未决命令和阅读位置。
 function leaving(): void {
   remember();
-  savePosition(transcript.value, messages.conversation.value, viewport.view.value.newer);
+  savePosition(transcript.value, messages.conversation.value, hasNewer.value);
+}
+// 只在选区跨入聊天正文时保护实际文本节点，其他面板的选择各自处理。
+function selectedText(): boolean {
+  const list = transcript.value, selection = document.getSelection();
+  return !!list && !!selection && !selection.isCollapsed && !!selection.rangeCount && selection.getRangeAt(0).intersectsNode(list);
+}
+// 固定眼前已经显示的活动回合，后续回合和原件在后台照常接收。
+function pinReading(): void {
+  if (!viewport.pinned) readingTurns.value = hasNewer.value ? [] : turns.value.slice(-24);
+  viewport.pin();
+}
+// 用户选中文字时停止该列表的帧编辑；结束选择后沿原阅读位置继续。
+function selectionChanged(): void {
+  if (selectedText()) { presented.pause(); pinReading(); }
+  else presented.resume();
 }
 // 用户申请旧页时保持当前阅读位置。
-function earlier(): void { readingEarlier = true; viewport.earlier(messages.earlier); }
+function earlier(): void {
+  readingEarlier = true; readingTurns.value = undefined; viewport.pin(); viewport.earlier(messages.earlier);
+}
+// 将相邻的较新记录移入显示窗口，必要时沿当前上界读库。
+function newer(): void { readingTurns.value = undefined; messages.newer(); }
 // 用户明确回到最新时解除固定上界，现有和随后发布的最新行继续跟随底部。
 function showLatest(): void {
-  readingEarlier = false; viewport.latest();
+  if (selectedText()) document.getSelection()?.removeAllRanges();
+  presented.resume(); readingEarlier = false; readingTurns.value = undefined; restorePosition = undefined; messages.latestPage();
   const list = transcript.value;
-  if (list) list.scrollTop = list.scrollHeight;
+  if (list) { list.scrollTop = list.scrollHeight; lastScroll = list.scrollTop; }
 }
 // 用户离开末尾时固定眼前的阅读范围，后台送达的新消息不挤掉当前锚点。
 function scrolled(): void {
   const list = transcript.value;
-  if (!restorePosition && list) {
-    if (list.scrollHeight - list.clientHeight - list.scrollTop > 24) viewport.pin();
-    else if (!viewport.view.value.newer) viewport.latest();
+  if (!restorePosition && list && Math.abs(list.scrollTop-lastScroll) >= 1) {
+    lastScroll = list.scrollTop;
+    if (list.scrollHeight - list.clientHeight - list.scrollTop > 24 || selectedText()) pinReading();
+    else if (!hasNewer.value && !readingEarlier) { viewport.latest(); readingTurns.value = undefined; }
   }
 }
 // 已重读的持久原件进入阅读窗口后，由正式 DOM 的下一次排版恢复像素位置。
 watch(messages.rows, () => {
   if (restorePosition && restorePosition.conversation === messages.conversation.value) viewport.reveal(restorePosition.message);
 }, {flush:'sync'});
-watch(messages.conversation, (current, previous) => { if (previous && current !== previous) viewport.latest(); });
+watch(messages.conversation, (current, previous) => { if (previous && current !== previous) { viewport.latest(); readingTurns.value = undefined; } });
 watch(() => lastTurn.value?.turn, () => { destination.value = 'current'; });
 watch([tasksOpen, taskConnection], readTasks);
 watch(draft, value => {
@@ -670,6 +704,7 @@ watch(draft, value => {
 onMounted(() => {
   recover();
   restorePosition = readPosition();
+  document.addEventListener('selectionchange', selectionChanged);
   window.addEventListener('pagehide', leaving);
   bridge.addEventListener('message', receive);
   read();
@@ -677,6 +712,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   messages.disconnect(); presented.close(); displayedQueue.close();
+  document.removeEventListener('selectionchange', selectionChanged);
   window.removeEventListener('pagehide', leaving);
   window.clearInterval(refresh);
   bridge.removeEventListener('message', receive);
@@ -736,7 +772,7 @@ onUnmounted(() => {
           <small v-if="entry.turn.result !== 'pending' && entry.turn.exit === 'pending'" class="turn-status">本轮仍在收尾</small>
         </li>
         </template>
-        <li v-if="viewport.view.value.newer" class="history-control"><button id="history-newer" type="button" @click="viewport.newer">查看较新消息</button> <button id="history-latest" type="button" @click="showLatest">回到最新</button></li>
+        <li v-if="hasNewer" class="history-control"><button id="history-newer" type="button" @click="newer">查看较新消息</button> <button id="history-latest" type="button" @click="showLatest">回到最新</button></li>
       </ol>
     </section>
     <details id="old-tasks" class="task-panel" :open="tasksOpen" @toggle="tasksOpen = ($event.currentTarget as HTMLDetailsElement).open">

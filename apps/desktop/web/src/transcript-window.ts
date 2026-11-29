@@ -26,7 +26,9 @@ export function transcriptWindow(rows: ShallowRef<StoredMessage[]>) {
   return {
     view,
     // 用户阅读旧消息时固定末端的原件号，新到消息留到返回最新位置时显示。
-    pin() { if (rows.value.length >= visibleCount) through.value ??= view.value.rows.at(-1)?.message; },
+    pin() { through.value ??= view.value.rows.at(-1)?.message; },
+    // 即使已读数不足一屏，也须尊重用户主动固定的阅读位置。
+    get pinned() { return through.value !== undefined; },
     // 优先使用已读缓存；在最旧边界预留一页窗口并请求下一份持久分页。
     earlier(fetch: () => void) {
       const {start, end} = view.value;

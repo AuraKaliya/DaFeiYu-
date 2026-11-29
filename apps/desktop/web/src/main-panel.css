@@ -30,6 +30,7 @@ button:disabled { cursor: default }
 #dialogue-state[data-accepting="true"]::before { background: #458064 }
 .conversation-space { flex: 1; min-height: 0; position: relative; display: flex }
 .transcript {
+  overflow-anchor: none;
   position: relative;
   flex: 1;
   overflow: auto;

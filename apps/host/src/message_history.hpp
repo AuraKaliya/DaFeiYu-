@@ -14,6 +14,7 @@ struct StoredMessage {
 };
 struct MessageAdmission { StoredMessage message; bool created; };
 struct MessagePage { std::vector<StoredMessage> records; bool more = false; std::int64_t watermark = 0; };
+enum class MessagePageOrder { older, newer, revisions };
 
 // 已订阅的窗口借用这组只读查询，档案寿命由管理宿主持有。
 class MessageHistoryReader {
@@ -25,7 +26,11 @@ class MessageHistoryReader {
     // 返回最后一份已提交回执的序号。
     virtual std::int64_t watermark() const = 0;
     // 在固定修订边界内读取消息历史或变化。
-    virtual MessagePage page(bool history, std::int64_t cursor, std::int64_t through, unsigned limit) const = 0;
+    virtual MessagePage read_page(MessagePageOrder order, std::int64_t cursor, std::int64_t through, unsigned limit) const = 0;
+    // 既有调用按历史倒序或回执修订选择原有分页方向。
+    MessagePage page(bool history, std::int64_t cursor, std::int64_t through, unsigned limit) const {
+        return read_page(history ? MessagePageOrder::older : MessagePageOrder::revisions,cursor,through,limit);
+    }
     // 返回聊天窗口可见的近期任务卡。
     virtual nlohmann::json recent_tasks() const = 0;
   protected:

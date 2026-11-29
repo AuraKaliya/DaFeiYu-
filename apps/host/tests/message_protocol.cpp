@@ -49,6 +49,16 @@ void verify(const std::filesystem::path& root) {
         if (oldest.at("records").size()!=3 || oldest.at("records").back().at("receipt").at("state")!="pending" ||
             oldest.at("more")!=false || oldest.at("watermark")!="21" || oldest.at("through")!="19")
             throw std::runtime_error("old snapshot changed while paging");
+        Json forward = page;
+        forward.update(Json{{"cursor","1"},{"direction","newer"},{"limit",3}});
+        const auto adjacent = call(window,forward);
+        if (adjacent.at("records").size()!=3 || adjacent.at("records").front().at("message")!="2" ||
+            adjacent.at("next")!="4" || adjacent.at("more")!=true || adjacent.at("through")!="19")
+            throw std::runtime_error("newer archive range lost its fixed boundary");
+        forward["cursor"]="18";
+        const auto edge=call(window,forward);
+        if(edge.at("next")!="19" || edge.at("more")!=false || edge.at("records").size()!=1)
+            throw std::runtime_error("newer archive range included a later submission");
         Json delta = page;
         delta.update(Json{{"cursor","19"},{"through","21"},{"direction","changes"}});
         const auto updates = call(window,delta);

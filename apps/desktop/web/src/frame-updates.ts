@@ -54,7 +54,7 @@ export function frameUpdates() {
 export function frameList<T>(frames: ReturnType<typeof frameUpdates>, key: (row: T) => string, same: (a: T, b: T) => boolean = Object.is) {
   const rows = shallowRef<T[]>([]);
   let target: readonly T[] | undefined, latest: readonly T[] | undefined, index = 0;
-  let targetKeys = new Set<string>(), changed = false, pruning = false;
+  let targetKeys = new Set<string>(), changed = false, pruning = false, paused = false;
   // 换目标时仅为当前有界显示窗口建立身份表。
   function begin(next?: readonly T[]): void {
     target = next; targetKeys = new Set(next?.map(key)); index = 0; pruning = Boolean(next);
@@ -95,7 +95,15 @@ export function frameList<T>(frames: ReturnType<typeof frameUpdates>, key: (row:
   return {
     rows,
     // 接纳新快照，在当前批次结束时采用最近一次完整版本。
-    replace(next: readonly T[]) { if (target) latest = next; else begin(next); frames.add(work); },
+    replace(next: readonly T[]) {
+      if (paused) { latest = undefined; begin(next); return; }
+      if (target) latest = next; else begin(next);
+      frames.add(work);
+    },
+    // 选区占用当前文本节点时保留 DOM，后台仍可交付最新快照。
+    pause() { paused = true; frames.cancel(work); },
+    // 解除选区后继续按原有帧预算编辑。
+    resume() { if (paused && target) frames.add(work); paused = false; },
     // 页面卸载后释放待绘制的宿主快照。
     close() { frames.cancel(work); begin(); latest = undefined; },
   };

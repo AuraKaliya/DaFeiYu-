@@ -5,6 +5,7 @@ import { messageTimeline } from '../src/message-timeline.ts';
 import { frameUpdates, frameList } from '../src/frame-updates.ts';
 import { nextMessageBlock } from '../src/message-block.ts';
 import { transcriptWindow } from '../src/transcript-window.ts';
+import { historyCache } from '../src/history-cache.ts';
 import { shallowRef } from 'vue';
 import { originalReceipt, recoverDialogue, rememberDialogue } from '../src/dialogue-recovery.ts';
 
@@ -192,6 +193,91 @@ test('timeline input never walks the full retained archive when navigating or re
   window.newer(); window.latest();
   assert.equal(window.view.value.newer,false);
   assert.equal(window.view.value.rows.length,72);
+});
+
+// 用有空洞的持久号往返浏览 2,400 条原件，核对淘汰、相邻回读和刷新时实际请求的页数。
+test('bounded archive pages in both directions and reopens directly at the saved row', () => {
+  const {sent,storage,tick,frames}=fixture();
+  let history=useMessageHistory(), handled=0, peak=0;
+  const total=2400, last=total*2;
+  const data=Array.from({length:total},(_,i)=>({...sample(2*i+2),text:String(i).padEnd(4096,'x')}));
+  // 按正式协议发送固定上界内的一页，并让共享的浏览器帧调度器排空。
+  function settle() {
+    while (handled<sent.length || frames.size) {
+      if (frames.size) { tick(); continue; }
+      const request=sent[handled++], envelope={version:'1',request:request.request,conversation:'chat',instance:'A',watermark:String(last)};
+      if (request.type==='messages.subscribe') { history.receive({...envelope,event:'messages.subscribed'}); continue; }
+      const id=Number(request.cursor), forward=request.direction==='newer';
+      const eligible=forward ? data.filter(row=>Number(row.message)>id) : data.filter(row=>!id || Number(row.message)<id).reverse();
+      const records=eligible.slice(0,request.limit);
+      history.receive({...envelope,event:'messages.page',through:request.through,records,next:records.at(-1)?.message ?? request.cursor,more:eligible.length>records.length});
+    }
+    peak=Math.max(peak,history.rows.value.length);
+    assert.ok(history.rows.value.length<=144 && history.viewport.view.value.rows.length<=72);
+  }
+  history.pulse(); settle();
+  const visited=new Set();
+  while (true) {
+    for (const row of history.viewport.view.value.rows) visited.add(row.message);
+    if (!history.more.value && !history.viewport.view.value.start) break;
+    history.viewport.pin(); history.viewport.earlier(history.earlier); settle();
+  }
+  assert.equal(visited.size,total);
+  assert.equal(peak,144);
+  const returning=new Set();
+  while (true) {
+    for (const row of history.viewport.view.value.rows) returning.add(row.message);
+    if (!history.newerOnDisk.value && !history.viewport.view.value.newer) break;
+    history.newer(); settle();
+  }
+  assert.equal(returning.size,total);
+  storage.set('dafeiyu.panel.history-position',JSON.stringify({conversation:'chat',message:'448',offset:-3}));
+  const start=sent.length;
+  history=useMessageHistory(); history.pulse(); settle();
+  const reads=sent.slice(start).filter(q=>q.type==='messages.read');
+  assert.deepEqual(reads.map(q=>[q.direction,q.cursor]),[['history','449'],['newer','448'],['newer','496']]);
+  assert.ok(history.viewport.view.value.rows.some(row=>row.message==='448'));
+  history.latestPage(); settle();
+  assert.equal(history.rows.value.at(-1).message,String(last));
+  assert.equal(sent.at(-1).cursor,'0');
+  storage.set('dafeiyu.panel.history-position',JSON.stringify({conversation:'chat',message:'447',offset:-3}));
+  history=useMessageHistory(); history.pulse(); settle();
+  assert.equal(history.rows.value.at(-1).message,String(last));
+  assert.equal(history.restoring.value,false);
+});
+
+// 多字节正文先触发字节限额；未显示的回执优先回收，单条超额和重复修订都有确定边界。
+test('text bytes, detached receipts and the displayed anchor have independent bounds', () => {
+  const cache=historyCache(), large='文'.repeat(256*1024);
+  for(let i=1;i<=12;++i) { cache.show(cache.retain({...sample(i),text:large})); cache.trim(false); }
+  assert.deepEqual(cache.rows.value.map(r=>r.message),['8','9','10','11','12']);
+  cache.retain({...sample(3,14),text:large});
+  assert.equal(cache.trim(false).watermark,14n);
+  assert.equal(cache.get('3'),undefined);
+  cache.show(cache.retain({...sample(13),text:large})); cache.trim(false,'8');
+  assert.equal(cache.rows.value[0].message,'8'); assert.equal(cache.get('13'),undefined);
+  cache.show(cache.retain({...sample(20),text:'大'.repeat(1500000)})); cache.trim(false);
+  assert.deepEqual(cache.rows.value.map(r=>r.message),['20']);
+  cache.show(cache.retain(sample(21))); cache.trim(false);
+  assert.deepEqual(cache.rows.value.map(r=>r.message),['21']);
+});
+
+// 复查在旧页进入帧队列后才返回且立即被淘汰时，原请求必须升到已见修订再显示。
+test('an evicted receipt still guards a queued older page against stale state', () => {
+  const {sent,tick,frames}=fixture(), history=useMessageHistory();
+  const envelope={version:'1',conversation:'chat',instance:'A',watermark:'5'};
+  history.pulse(); history.receive({...envelope,event:'messages.subscribed',request:sent.at(-1).request});
+  history.receive({...envelope,event:'messages.page',request:sent.at(-1).request,through:'5',next:'4',more:true,records:[sample(5),sample(4)]});
+  while(frames.size) tick();
+  history.earlier();
+  history.receive({...envelope,event:'messages.page',request:sent.at(-1).request,through:'5',next:'3',more:false,records:[sample(3)]});
+  let returned;
+  history.receipt('desktop','test-3',row=>{returned=row;});
+  history.receive({...envelope,watermark:'7',event:'messages.receipt',request:sent.at(-1).request,record:{...sample(3,7),text:'z'.repeat(4194305)}});
+  assert.equal(returned.revision,'7');
+  while(frames.size) tick();
+  assert.equal(history.rows.value.some(row=>row.message==='3'),false);
+  assert.deepEqual([sent.at(-1).direction,sent.at(-1).cursor,sent.at(-1).through],['history','4','7']);
 });
 
 // 同一原生回合的新实例和独立消息不会因正文相同而相互覆盖。

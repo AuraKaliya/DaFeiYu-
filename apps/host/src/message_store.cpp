@@ -691,19 +691,23 @@ std::int64_t MessageStore::watermark() const {
 
 // 分页时同时约束记录数与正文大小，历史行使用指定水位以内的最后一份回执。
 // 步骤：固定查询边界 → 按方向选择索引和修订 → 在预算内拷贝并探测下一页。
-MessagePage MessageStore::page(bool history, std::int64_t cursor, std::int64_t through, unsigned limit) const {
-    if (limit==0 || limit>64 || cursor<0 || through<0 || (!history && cursor>through))
+MessagePage MessageStore::read_page(MessagePageOrder order, std::int64_t cursor, std::int64_t through, unsigned limit) const {
+    if (limit==0 || limit>64 || cursor<0 || through<0 || (order==MessagePageOrder::revisions && cursor>through))
         throw std::invalid_argument("messages: invalid page bounds");
     std::lock_guard lock(state_->mutex);
     MessagePage result;
     result.watermark = latest_revision(state_->db);
     if (through>result.watermark) throw std::invalid_argument("messages: invalid page bounds");
-    Statement query(state_->db,history ?
+    const bool older=order==MessagePageOrder::older;
+    Statement query(state_->db,older ?
         "SELECT m.id,r.rev,m.utc,m.source,m.submission,m.envelope,r.body FROM messages m JOIN receipts r "
         "ON r.rev=(SELECT max(rev) FROM receipts WHERE message=m.id AND rev<=?2) WHERE m.id<=?1 ORDER BY m.id DESC LIMIT ?3" :
+        order==MessagePageOrder::newer ?
+        "SELECT m.id,r.rev,m.utc,m.source,m.submission,m.envelope,r.body FROM messages m JOIN receipts r "
+        "ON r.rev=(SELECT max(rev) FROM receipts WHERE message=m.id AND rev<=?2) WHERE m.id>?1 AND m.id<=?2 ORDER BY m.id LIMIT ?3" :
         "SELECT m.id,r.rev,m.utc,m.source,m.submission,m.envelope,r.body FROM receipts r JOIN messages m ON m.id=r.message "
         "WHERE r.rev>?1 AND r.rev<=?2 ORDER BY r.rev LIMIT ?3");
-    query.bind(1,history ? (cursor ? std::min(through,cursor-1) : through) : cursor);
+    query.bind(1,older ? (cursor ? std::min(through,cursor-1) : through) : cursor);
     query.bind(2,through);
     query.bind(3,limit+1);
     std::size_t bytes = 0;
