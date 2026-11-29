@@ -12,6 +12,15 @@ inline std::string_view item_name(std::string_view name) noexcept {
         name : std::string_view{};
 }
 
+// 核对维度、物品与方块回执使用的 Minecraft 资源名称。
+inline bool game_resource_name(const nlohmann::json& value) {
+    if (!value.is_string()) return false;
+    const auto& name = value.get_ref<const std::string&>();
+    return !name.empty() && name.size() <= 128 && std::all_of(name.begin(), name.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || std::string_view(":/._-").find(c) != std::string_view::npos;
+    });
+}
+
 // 验证由宿主和游戏来源使用的规范 UUID。
 inline bool game_uuid(const nlohmann::json& value) {
     if (!value.is_string()) return false;
