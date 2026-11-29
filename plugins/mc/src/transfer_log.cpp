@@ -24,6 +24,8 @@ void TransferLog::configure(const dfy_v2_log_api* api) {
     define("action.accepted",2,"info","取箱或交付的逻辑工作首次接纳",{});
     define("withdrawal.verified",1,"info","箱与伙伴库存双边核实的实取及未取数",{{"withdrawn","integer"},{"remaining","integer"},{"reason","text"}});
     define("withdrawal.pending",1,"warn","原取箱工作尚待双边核对",{{"limit","integer"},{"reason","text"}});
+    define("deposit.verified",1,"info","箱与伙伴库存双边核实的实存及未存数",{{"stored","integer"},{"remaining","integer"},{"reason","text"}});
+    define("deposit.pending",1,"warn","原存箱工作尚待双边核对",{{"limit","integer"},{"reason","text"}});
     const Json counts{{"submitted","integer"},{"thrown","integer"},{"recipientPicked","integer"},{"otherPicked","integer"},
         {"throwUnknown","integer"},{"pickupUnknown","integer"},{"pending","integer"},{"notSubmitted","integer"},{"reason","text"}};
     define("handoff.verified",1,"info","已提交交物的去向核清",counts);
@@ -48,7 +50,7 @@ void TransferLog::emit(const Entry& entry, const std::string& event, Json fields
 // 绑定已校验的工作；显式复查使用原证据所属世界和工作，不借用查询回合的身份。
 // 步骤：择取行动或回执读口 → 固定原身份 → 在首次接纳及证据改变时输出。
 void TransferLog::watch(GameWork& work, const ActionOrigin& origin) noexcept {
-    if (!api_ || (work.skill()!="withdraw_item" && work.skill()!="give_item" && work.skill()!="observe")) return;
+    if (!api_ || (work.skill()!="withdraw_item" && work.skill()!="store_item" && work.skill()!="give_item" && work.skill()!="observe")) return;
     try {
         const auto envelope = Json::parse(work.arguments());
         const auto& args = envelope.at("arguments");
@@ -69,12 +71,11 @@ void TransferLog::watch(GameWork& work, const ActionOrigin& origin) noexcept {
             return;
         }
         const bool take = work.skill()=="withdraw_item";
-        if (!take && !args.contains("withdrawalWork")) return;
         auto entry = std::make_shared<Entry>();
         entry->id = work.id();
         entry->generation = world;
         entry->origin = origin;
-        entry->identity = {{"action",work.skill()},{"withdrawalWork",take ? work.id() : args.at("withdrawalWork").get<std::string>()},
+        entry->identity = {{"action",work.skill()},{"withdrawalWork",take ? work.id() : args.value("withdrawalWork","")},
             {"requested",args.at("count")},{"item",std::string(item_name(args.at("item").get_ref<const std::string&>()))},
             {"order",envelope.at("context").at("order")},{"observation",args.at("observation")},{"recipient",args.value("recipient","")}};
         work.on_receipt([this,entry](const PartnerReply* reply,std::uint32_t admission) {
@@ -102,7 +103,7 @@ void TransferLog::receive(const std::shared_ptr<Entry>& e, const PartnerReply* r
         return;
     }
     const auto body = reply->exited ? Json::parse(reply->payload) : Json::object();
-    if (!e->accepted && (!reply->exited || body.contains("withdrawal") || body.contains("transfer"))) {
+    if (!e->accepted && (!reply->exited || body.contains("withdrawal") || body.contains("deposit") || body.contains("transfer"))) {
         emit(*e,"action.accepted",Json::object());
         e->accepted = true;
     }
@@ -115,13 +116,15 @@ void TransferLog::receive(const std::shared_ptr<Entry>& e, const PartnerReply* r
 // 步骤：锁定原依据 → 分别结算箱内外与实际拾取 → 排除重复或倒退的证据。
 void TransferLog::snapshot(const std::shared_ptr<Entry>& e, const Json& body, bool recheck) {
     const bool take = e->identity.at("action")=="withdraw_item";
+    const bool store = e->identity.at("action")=="store_item";
+    const char* chest = take ? "withdrawal" : "deposit";
     const auto reason = recheck ? std::string("receipt_rechecked") : body.value("reasonCode",body.value("status",""));
     Json counts = Json::object();
     std::string event;
     bool pending = false;
-    if (take && (recheck || body.contains("withdrawal"))) {
-        const auto& proof = recheck ? body : body.at("withdrawal");
-        if (proof.value("direction","")!="withdraw" || proof.at("work")!=e->id || proof.at("generation")!=e->generation ||
+    if ((take || store) && (recheck || body.contains(chest))) {
+        const auto& proof = recheck ? body : body.at(chest);
+        if (proof.value("direction","")!=(take ? "withdraw" : "") || proof.at("work")!=e->id || proof.at("generation")!=e->generation ||
             proof.at("sourceMessage")!=e->identity.at("order") || proof.at("item")!=e->identity.at("item") ||
             proof.at("requested")!=e->identity.at("requested") || proof.at("observation")!=e->identity.at("observation")) return;
         auto basis = chest_transfer_basis(proof);
@@ -129,9 +132,13 @@ void TransferLog::snapshot(const std::shared_ptr<Entry>& e, const Json& body, bo
         e->basis = std::move(basis);
         e->identity["recipient"] = proof.value("deliverTo","");
         pending = proof.at("state")=="pending";
-        if (pending) { event="withdrawal.pending"; counts["limit"]=proof.at("limit"); }
-        else { event="withdrawal.verified"; counts={{"withdrawn",proof.at("withdrawn")},{"remaining",proof.at("remaining")}}; }
-    } else if (!take && (recheck || body.contains("transfer"))) {
+        event=std::string(chest)+(pending ? ".pending" : ".verified");
+        if (pending) counts["limit"]=proof.at("limit");
+        else {
+            const char* moved=take ? "withdrawn" : "stored";
+            counts={{moved,proof.at(moved)},{"remaining",proof.at("remaining")}};
+        }
+    } else if (!take && !store && (recheck || body.contains("transfer"))) {
         const auto& transfer = recheck ? body : body.at("transfer");
         const auto submitted = transfer.at("submitted").get<int>();
         const auto proof = body.value("receipt",Json::object());
@@ -158,7 +165,7 @@ void TransferLog::snapshot(const std::shared_ptr<Entry>& e, const Json& body, bo
         if (e->last.is_object() && (received<e->last.value("recipientPicked",0) ||
             other<e->last.value("otherPicked",0) || thrown<e->last.value("thrown",0))) return;
     } else {
-        if (recheck || body.contains("originalWork")) return;
+        if (recheck) return;
         event="transfer.refused";
     }
     if (counts==e->last) return;
