@@ -1,192 +1,268 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1244" viewBox="0 0 1560 1244" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
-  <title id="title">大肥鱼项目运行架构</title>
-  <desc id="desc">桌面与普通终端通过本地管道接入常驻本体。MC 专用运行目录另建宿主实例。主会话与插件子会话各自使用同一种运行循环，模型、原生工具、持久档案与游戏桥接各有明确边界。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="2314" viewBox="0 0 1680 2314" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+  <title id="title">大肥鱼架构中的数据流与维护热点</title>
+  <desc id="desc">四幅时序图分别追踪桌面投递、知识原件续读、MC 玩家回信和任务归档。每步标出发送方、接收方、业务动作和传输字段。H1 至 H5 对应需要跨处维护的判断或依赖。</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="#476577" stroke-width="1.65" stroke-linejoin="round"/></marker>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#22766e" stroke-width="1.7"/></marker>
+    <marker id="amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#a75513" stroke-width="1.7"/></marker>
     <style>
-      text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif; fill: #192f3d; }
-      .title { font-size: 39px; font-weight: 700; } .subtitle { font-size: 19px; fill: #425b69; }
-      .meta { font-size: 16px; fill: #526b79; } .section { font-size: 21px; font-weight: 700; }
-      .node { font-size: 22px; font-weight: 700; } .detail { font-size: 17px; fill: #354e5c; }
-      .service { font-size: 19px; font-weight: 700; }
-      .card { stroke-width: 1.5; } .client .card { fill: #fff; stroke: #91a6b1; } .client .accent { fill: #617987; }
-      .core .card { fill: #fff; stroke: #7ba99f; } .core .accent { fill: #147563; }
-      .data .card { fill: #fcf9ff; stroke: #b4a0c3; } .data .accent { fill: #78568e; }
-      .plugin .card { fill: #fffaf0; stroke: #c9ab78; } .plugin .accent { fill: #98661e; }
-      .focus .card { fill: #10574f; stroke: #10574f; } .focus .accent { fill: #85ccac; }
-      .focus .node, .focus .detail { fill: #fff; }
-      .edge { fill: none; stroke: #476577; stroke-width: 2.2; marker-end: url(#arrow); stroke-linejoin: round; }
-      .both { marker-start: url(#arrow); } .label { font-size: 16px; fill: #334f60; text-anchor: middle; }
+      text { font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif; fill:#172e35; }
+      .title { font-size:38px; font-weight:700; } .sub { font-size:17px; fill:#405963; }
+      .group,.q {font-size:25px;font-weight:700;} .group,.resultHead {fill:#10645b;}
+      .kicker,.actor,.step,.hot {font-size:16px;font-weight:700;} .kicker,.step {fill:#4c626b;}
+      .hot,.noteTitle {fill:#804406;} .action,.noteTitle {font-size:18px;font-weight:700;}
+      .field,.note,.result,.resultHead {font-size:17px;} .source {font-size:15px;fill:#65523d;}
+      .resultHead {font-weight:700;} .edge {stroke:#22766e;stroke-width:2;fill:none;} .edge.marked {stroke:#a75513;}
     </style>
   </defs>
-  <rect width="1560" height="1244" fill="#fbfcfa"/>
-  <rect x="40" y="30" width="7" height="66" rx="3" fill="#147563"/>
-  <text class="title" x="64" y="63">大肥鱼项目运行架构</text>
-  <text class="subtitle" x="64" y="95">从用户入口追到模型、工具、持久档案和游戏现场</text>
-  <text class="meta" x="1512" y="55" text-anchor="end">源码基线　master · 7932c91</text>
-  <text class="meta" x="1512" y="85" text-anchor="end">箭头标注调用或数据方向，双箭头表示双向交互</text>
-  <path d="M40 115 H1520" stroke="#c9d5d9"/>
-  <text class="section" x="50" y="150">进程与入口</text>
-  <g id="clients" class="client" transform="translate(50 168)">
-    <rect class="card" width="398" height="98" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
-    <text class="node" x="19" y="31">桌面管理中心 / 普通聊天终端</text>
-    <text class="detail" x="19" y="58">dafeiyu · Vue / WebView2</text>
-    <text class="detail" x="19" y="81">dafeiyu-cli · 默认聊天或 --chat</text>
+  <rect width="1680" height="2314" fill="#eff4f3"/>
+  <text x="41" y="57" class="title">大肥鱼架构中的数据流与维护热点</text>
+  <text x="1625" y="48" class="sub" text-anchor="end">源码 7932c91　·　静态调用与离线用例</text>
+  <text x="43" y="93" class="sub">每节从上到下读。箭头从发送方指向接收方，右侧列出当步字段。橙色 H 编号连接具体步骤与维护问题。</text>
+  <rect x="22" y="113" width="1635" height="42" rx="7" fill="#deece8"/>
+  <text x="43" y="140" class="sub">部署关系　 桌面 / 普通 CLI ⇄ 命名管道 ⇄ 常驻本体　　｜　　专用游戏宿主在独立目录装配 Application　　｜　　插件 DLL ⇄ 管道 ⇄ Node / Mineflayer ⇄ 游戏服务器</text>
+  <g id="chat" transform="translate(0 174)">
+    <rect x="20" y="0" width="1638" height="543" rx="11" fill="white" stroke="#c1cece"/>
+    <text x="42" y="36" class="group">A  桌面私聊</text><text x="257" y="36" class="q">一条私聊怎样从窗口进入回合，再回到聊天记录？</text>
+    <text x="42" y="66" class="sub">示例取已绑定档案、可接纳新回合的桌面入口。普通聊天 CLI 连接同一常驻本体，使用 terminal 提交来源。</text>
+    <text x="113" y="96" class="actor" text-anchor="middle">桌面窗口</text><text x="216.25" y="96" class="actor" text-anchor="middle">管理宿主</text><text x="319.5" y="96" class="actor" text-anchor="middle">主聊天／回合</text><text x="422.75" y="96" class="actor" text-anchor="middle">SQLite</text><text x="526" y="96" class="actor" text-anchor="middle">模型服务</text>
+    <text x="608" y="96" class="kicker">动作与传递的数据</text><text x="1200" y="96" class="kicker">维护热点及影响</text>
+    <path d="M113 101 V495" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M216.25 101 V495" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M319.5 101 V495" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M422.75 101 V495" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M526 101 V495" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/>
+    <a href="../../apps/host/src/management/protocol.cpp#L114" aria-label="A1 用户发出原话，apps/host/src/management/protocol.cpp:114"><title>A1 · apps/host/src/management/protocol.cpp:114</title>
+      <rect x="28" y="105" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="132" class="step">A1</text>
+      <path d="M116 127 H213.25" class="edge marked" marker-end="url(#amber)"/><circle cx="113" cy="127" r="3.5" fill="#a75513"/>
+      <text x="557" y="132" class="hot">H5</text><text x="608" y="126" class="action">用户发出原话</text><text x="608" y="148" class="field">dialogue.submit · submission、text</text>
+    </a>
+    <a href="../../apps/host/src/management/host.cpp#L317" aria-label="A2 先按提交号查重，再记录来信，apps/host/src/management/host.cpp:317"><title>A2 · apps/host/src/management/host.cpp:317</title>
+      <rect x="28" y="162" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="189" class="step">A2</text>
+      <path d="M219.25 184 H419.75" class="edge" marker-end="url(#arrow)"/><circle cx="216.25" cy="184" r="3.5" fill="#22766e"/>
+      <text x="608" y="183" class="action">先按提交号查重，再记录来信</text><text x="608" y="205" class="field">source=desktop、submission → message.id、pending</text>
+    </a>
+    <a href="../../apps/host/src/main_messages.cpp#L85" aria-label="A3 交给业务线程，绑定原信与回合，apps/host/src/main_messages.cpp:85"><title>A3 · apps/host/src/main_messages.cpp:85</title>
+      <rect x="28" y="219" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="246" class="step">A3</text>
+      <path d="M219.25 241 H316.5" class="edge marked" marker-end="url(#amber)"/><circle cx="216.25" cy="241" r="3.5" fill="#a75513"/>
+      <text x="557" y="246" class="hot">H2</text><text x="608" y="240" class="action">交给业务线程，绑定原信与回合</text><text x="608" y="262" class="field">message.id、text → session、turn、accepted</text>
+    </a>
+    <a href="../../modules/agent/src/run_loop.cpp#L552" aria-label="A4 按本轮受众和授权组装请求，modules/agent/src/run_loop.cpp:552"><title>A4 · modules/agent/src/run_loop.cpp:552</title>
+      <rect x="28" y="276" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="303" class="step">A4</text>
+      <path d="M322.5 298 H523" class="edge" marker-end="url(#arrow)"/><circle cx="319.5" cy="298" r="3.5" fill="#22766e"/>
+      <text x="608" y="297" class="action">按本轮受众和授权组装请求</text><text x="608" y="319" class="field">model.prepared → messages[]、tools[]</text>
+    </a>
+    <a href="../../apps/host/src/conversation.cpp#L174" aria-label="A5 返回最终文本，或请求工具，apps/host/src/conversation.cpp:174"><title>A5 · apps/host/src/conversation.cpp:174</title>
+      <rect x="28" y="333" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="360" class="step">A5</text>
+      <path d="M523 355 H322.5" class="edge" marker-end="url(#arrow)"/><circle cx="526" cy="355" r="3.5" fill="#22766e"/>
+      <text x="608" y="354" class="action">返回最终文本，或请求工具</text><text x="608" y="376" class="field">assistant.content 或 tool_calls[]</text>
+    </a>
+    <a href="../../apps/host/src/main_output.cpp#L156" aria-label="A6 以投递号写入可见答复，apps/host/src/main_output.cpp:156"><title>A6 · apps/host/src/main_output.cpp:156</title>
+      <rect x="28" y="390" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="417" class="step">A6</text>
+      <path d="M322.5 412 H419.75" class="edge" marker-end="url(#arrow)"/><circle cx="319.5" cy="412" r="3.5" fill="#22766e"/>
+      <text x="608" y="411" class="action">以投递号写入可见答复</text><text x="608" y="433" class="field">delivery、replyTo、text → message.id、delivered</text>
+    </a>
+    <a href="../../apps/host/src/management/message_protocol.cpp#L55" aria-label="A7 窗口按游标取回聊天页，apps/host/src/management/message_protocol.cpp:55"><title>A7 · apps/host/src/management/message_protocol.cpp:55</title>
+      <rect x="28" y="447" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="474" class="step">A7</text>
+      <path d="M213.25 469 H116" class="edge" marker-end="url(#arrow)"/><circle cx="216.25" cy="469" r="3.5" fill="#22766e"/>
+      <text x="608" y="468" class="action">窗口按游标取回聊天页</text><text x="608" y="490" class="field">messages.read → records[]、next、more</text>
+    </a>
+<g transform="translate(1199 110)"><rect width="423" height="134" rx="8" fill="#fff4df" stroke="#edd5ad"/>
+<text x="14" y="28" class="hot">H5</text><text x="51" y="28" class="noteTitle">运行时走管道，构建时依赖服务端</text>
+<text x="14" y="56" class="note">窗口链接 dfy_management。它把管道客户端和</text>
+<text x="14" y="79" class="note">服务端编进同一目标，并公开依赖 dfy_application。</text>
+<text x="14" y="102" class="note">可拆出客户端与线协议，保留宿主发布依赖。</text>
+<text x="14" y="128" class="source">desktop/CMakeLists.txt:12 → host/CMakeLists.txt:67</text></g>
+<g transform="translate(1199 255)"><rect width="423" height="134" rx="8" fill="#fff4df" stroke="#edd5ad"/>
+<text x="14" y="28" class="hot">H2</text><text x="51" y="28" class="noteTitle">同一推进顺序写在两个入口</text>
+<text x="14" y="56" class="note">两个入口各自先调用 advance_plugins()，</text>
+<text x="14" y="79" class="note">再调用 conversation.advance()。前者还会补写、</text>
+<text x="14" y="102" class="note">取信和复盘。改优先级时需同步核对两端。</text>
+<text x="14" y="128" class="source">management/host.cpp:426 · companion_host.cpp:32</text></g>
+    <g transform="translate(1199 398)"><path d="M0 0 H422" stroke="#c6d9d5"/><text x="0" y="26" class="resultHead">重试窗口提交时</text>
+      <text x="0" y="54" class="note">submission 相同、信封相同 → 返回原回执。</text>
+      <text x="0" y="78" class="note">submission 相同、信封不同 → conflict。</text></g>
+    <path d="M42 505 H1622" stroke="#d6e3df"/>
+    <text x="42" y="529" class="resultHead">结果</text><text x="99" y="529" class="result">同一条来信有提交号、消息号和回合号。重连可以找回原答复，重发同一提交不会新开一轮。</text>
   </g>
-  <g id="resident" class="core" transform="translate(580 168)">
-    <rect class="card" width="400" height="98" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
-    <text class="node" x="19" y="31">常驻本体 · dafeiyu-host</text>
-    <text class="detail" x="19" y="58">管理管道、业务线程、原生托盘</text>
-    <text class="detail" x="19" y="81">独占用户数据目录，窗口关闭后继续运行</text>
+  <g id="memory" transform="translate(0 737)">
+    <rect x="20" y="0" width="1638" height="543" rx="11" fill="white" stroke="#c1cece"/>
+    <text x="42" y="36" class="group">B  知识续读</text><text x="257" y="36" class="q">模型怎样从一条已发布知识，翻到原件的下一页？</text>
+    <text x="42" y="66" class="sub">取仓库的「总部手册全文」离线案例。R 代表刚签发的原件引用，N 代表上一页返回的 UTF-8 字节位置。</text>
+    <text x="113" y="96" class="actor" text-anchor="middle">模型</text><text x="250.66666666666666" y="96" class="actor" text-anchor="middle">RunLoop</text><text x="388.3333333333333" y="96" class="actor" text-anchor="middle">主聊天检索</text><text x="526" y="96" class="actor" text-anchor="middle">档案读口</text>
+    <text x="608" y="96" class="kicker">动作与传递的数据</text><text x="1200" y="96" class="kicker">维护热点及影响</text>
+    <path d="M113 101 V495" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M250.66666666666666 101 V495" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M388.3333333333333 101 V495" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M526 101 V495" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/>
+    <a href="../../apps/host/src/main_memory.cpp#L69" aria-label="B1 交付已发布条目及来源，apps/host/src/main_memory.cpp:69"><title>B1 · apps/host/src/main_memory.cpp:69</title>
+      <rect x="28" y="105" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="132" class="step">B1</text>
+      <path d="M247.66666666666666 127 H116" class="edge" marker-end="url(#arrow)"/><circle cx="250.66666666666666" cy="127" r="3.5" fill="#22766e"/>
+      <text x="608" y="126" class="action">交付已发布条目及来源</text><text x="608" y="148" class="field">knowledge.published → sources[].reference = R</text>
+    </a>
+    <a href="../../tests/application/knowledge_probe.cpp#L43" aria-label="B2 请求打开这份原件，tests/application/knowledge_probe.cpp:43"><title>B2 · tests/application/knowledge_probe.cpp:43</title>
+      <rect x="28" y="162" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="189" class="step">B2</text>
+      <path d="M116 184 H247.66666666666666" class="edge" marker-end="url(#arrow)"/><circle cx="113" cy="184" r="3.5" fill="#22766e"/>
+      <text x="608" y="183" class="action">请求打开这份原件</text><text x="608" y="205" class="field">memory_search · view=knowledge_source、topics=[R]、offset=0</text>
+    </a>
+    <a href="../../apps/host/src/main_memory.cpp#L203" aria-label="B3 校验是否承接上一份材料，apps/host/src/main_memory.cpp:203"><title>B3 · apps/host/src/main_memory.cpp:203</title>
+      <rect x="28" y="219" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="246" class="step">B3</text>
+      <path d="M253.66666666666666 241 H385.3333333333333" class="edge" marker-end="url(#arrow)"/><circle cx="250.66666666666666" cy="241" r="3.5" fill="#22766e"/>
+      <text x="608" y="240" class="action">校验是否承接上一份材料</text><text x="608" y="262" class="field">原回合、步号、R、offset → 允许 / unavailable</text>
+    </a>
+    <a href="../../apps/host/src/main_memory.cpp#L235" aria-label="B4 第一次按 view 选择数据库读口，apps/host/src/main_memory.cpp:235"><title>B4 · apps/host/src/main_memory.cpp:235</title>
+      <rect x="28" y="276" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="303" class="step">B4</text>
+      <path d="M391.3333333333333 298 H523" class="edge marked" marker-end="url(#amber)"/><circle cx="388.3333333333333" cy="298" r="3.5" fill="#a75513"/>
+      <text x="557" y="303" class="hot">H1</text><text x="608" y="297" class="action">第一次按 view 选择数据库读口</text><text x="608" y="319" class="field">knowledge_source → knowledge_document_page(R, offset)</text>
+    </a>
+    <a href="../../apps/host/src/knowledge_store.cpp#L255" aria-label="B5 取回有界原文片段，apps/host/src/knowledge_store.cpp:255"><title>B5 · apps/host/src/knowledge_store.cpp:255</title>
+      <rect x="28" y="333" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="360" class="step">B5</text>
+      <path d="M523 355 H391.3333333333333" class="edge" marker-end="url(#arrow)"/><circle cx="526" cy="355" r="3.5" fill="#22766e"/>
+      <text x="608" y="354" class="action">取回有界原文片段</text><text x="608" y="376" class="field">items[] → reference、quote、nextOffset（仍有下页时）</text>
+    </a>
+    <a href="../../apps/host/src/main_memory.cpp#L251" aria-label="B6 第二次按 view 选择送模来源，apps/host/src/main_memory.cpp:251"><title>B6 · apps/host/src/main_memory.cpp:251</title>
+      <rect x="28" y="390" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="417" class="step">B6</text>
+      <path d="M385.3333333333333 412 H253.66666666666666" class="edge marked" marker-end="url(#amber)"/><circle cx="388.3333333333333" cy="412" r="3.5" fill="#a75513"/>
+      <text x="557" y="417" class="hot">H1</text><text x="608" y="411" class="action">第二次按 view 选择送模来源</text><text x="608" y="433" class="field">knowledge_document_source → knowledge.original，工具回执 ready</text>
+    </a>
+    <a href="../../tests/application/knowledge_probe.cpp#L115" aria-label="B7 送出下一步请求，决定继续或结束，tests/application/knowledge_probe.cpp:115"><title>B7 · tests/application/knowledge_probe.cpp:115</title>
+      <rect x="28" y="447" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="474" class="step">B7</text>
+      <path d="M247.66666666666666 469 H116" class="edge" marker-end="url(#arrow)"/><circle cx="250.66666666666666" cy="469" r="3.5" fill="#22766e"/>
+      <text x="608" y="468" class="action">送出下一步请求，决定继续或结束</text><text x="608" y="490" class="field">quote、reference、nextOffset → 下一页回到第 2 步</text>
+    </a>
+<g transform="translate(1199 110)"><rect width="423" height="157" rx="8" fill="#fff4df" stroke="#edd5ad"/>
+<text x="14" y="28" class="hot">H1</text><text x="51" y="28" class="noteTitle">同一个 view 要维护两份映射</text>
+<text x="14" y="56" class="note">第 4 步选择查库函数，第 6 步选择来源格式。</text>
+<text x="14" y="79" class="note">只改其中一处，查到的页可能被贴上错误来源，</text>
+<text x="14" y="102" class="note">下一次合法续页也可能被拒。先把单一视图的</text>
+<text x="14" y="125" class="note">读口和来源构造放到一起，保留共同授权检查。</text>
+<text x="14" y="151" class="source">main_memory.cpp:235、251</text></g>
+    <path d="M106 469 H83 V184 H106" fill="none" stroke="#22766e" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+    <g transform="translate(1199 289)"><path d="M0 0 H422" stroke="#c6d9d5"/><text x="0" y="26" class="resultHead">下一页从哪里开始？</text>
+      <text x="0" y="54" class="note">有 nextOffset → 用同一 R 和该偏移回到 B2。</text>
+      <text x="0" y="78" class="note">换引用或跳过已签发的位置 → unavailable。</text>
+      <text x="0" y="102" class="note">没有 nextOffset → 原件已经读完。</text></g>
+    <path d="M42 505 H1622" stroke="#d6e3df"/>
+    <text x="42" y="529" class="resultHead">结果</text><text x="99" y="529" class="result">上页签发的 R 和 N 决定下一页读什么。短工具回执说明检索状态，来源样本提供模型可引用的原文。</text>
   </g>
-  <g id="game-host" class="plugin" transform="translate(1102 168)">
-    <rect class="card" width="408" height="98" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
-    <text class="node" x="19" y="31">专用游戏宿主 · 可选 CLI</text>
-    <text class="detail" x="19" y="58">dafeiyu-cli --mc-partner</text>
-    <text class="detail" x="19" y="81">独立运行目录与实例，显式加载 MC 包</text>
+  <g id="mc" transform="translate(0 1300)">
+    <rect x="20" y="0" width="1638" height="486" rx="11" fill="white" stroke="#c1cece"/>
+    <text x="42" y="36" class="group">C  MC 回信</text><text x="257" y="36" class="q">玩家连发两条「听得到吗？」，为何应收到两次回复？</text>
+    <text x="42" y="66" class="sub">取 MC 批次回信离线用例的首批原话。第 4–6 步按两条来源分别执行，图中合并展示。</text>
+    <text x="113" y="96" class="actor" text-anchor="middle">玩家</text><text x="250.66666666666666" y="96" class="actor" text-anchor="middle">游戏桥接</text><text x="388.3333333333333" y="96" class="actor" text-anchor="middle">MC 插件</text><text x="526" y="96" class="actor" text-anchor="middle">宿主子回合</text>
+    <text x="608" y="96" class="kicker">动作与传递的数据</text><text x="1200" y="96" class="kicker">维护热点及影响</text>
+    <path d="M113 101 V438" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M250.66666666666666 101 V438" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M388.3333333333333 101 V438" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M526 101 V438" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/>
+    <a href="../../plugins/mc/bridge/chat.cjs#L60" aria-label="C1 玩家在同一世界里连发两条同文，plugins/mc/bridge/chat.cjs:60"><title>C1 · plugins/mc/bridge/chat.cjs:60</title>
+      <rect x="28" y="105" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="132" class="step">C1</text>
+      <path d="M116 127 H247.66666666666666" class="edge" marker-end="url(#arrow)"/><circle cx="113" cy="127" r="3.5" fill="#22766e"/>
+      <text x="608" y="126" class="action">玩家在同一世界里连发两条同文</text><text x="608" y="148" class="field">owner UUID、generation、sequence=2 / 3、text</text>
+    </a>
+    <a href="../../plugins/mc/bridge/chat.cjs#L87" aria-label="C2 插件按游标读取一批原话，plugins/mc/bridge/chat.cjs:87"><title>C2 · plugins/mc/bridge/chat.cjs:87</title>
+      <rect x="28" y="162" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="189" class="step">C2</text>
+      <path d="M253.66666666666666 184 H385.3333333333333" class="edge marked" marker-end="url(#amber)"/><circle cx="250.66666666666666" cy="184" r="3.5" fill="#a75513"/>
+      <text x="557" y="189" class="hot">H4</text><text x="608" y="183" class="action">插件按游标读取一批原话</text><text x="608" y="205" class="field">generation、latest、messages[] → 两条来源</text>
+    </a>
+    <a href="../../apps/host/src/subagents.cpp#L407" aria-label="C3 提交伙伴子回合，apps/host/src/subagents.cpp:407"><title>C3 · apps/host/src/subagents.cpp:407</title>
+      <rect x="28" y="219" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="246" class="step">C3</text>
+      <path d="M391.3333333333333 241 H523" class="edge" marker-end="url(#arrow)"/><circle cx="388.3333333333333" cy="241" r="3.5" fill="#22766e"/>
+      <text x="608" y="240" class="action">提交伙伴子回合</text><text x="608" y="262" class="field">原话序号、现场事实、当轮工具 → session、request</text>
+    </a>
+    <a href="../../tests/mc-companion/batch-replies.cjs#L51" aria-label="C4 显式发言和最终文本逐条关联原话，tests/mc-companion/batch-replies.cjs:51"><title>C4 · tests/mc-companion/batch-replies.cjs:51</title>
+      <rect x="28" y="276" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="303" class="step">C4</text>
+      <path d="M523 298 H391.3333333333333" class="edge" marker-end="url(#arrow)"/><circle cx="526" cy="298" r="3.5" fill="#22766e"/>
+      <text x="608" y="297" class="action">显式发言和最终文本逐条关联原话</text><text x="608" y="319" class="field">首批 sourceMessage=2 走 reply，3 走 final_text</text>
+    </a>
+    <a href="../../plugins/mc/src/partner_loop.cpp#L852" aria-label="C5 向桥接提交对应回复，plugins/mc/src/partner_loop.cpp:852"><title>C5 · plugins/mc/src/partner_loop.cpp:852</title>
+      <rect x="28" y="333" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="360" class="step">C5</text>
+      <path d="M385.3333333333333 355 H253.66666666666666" class="edge" marker-end="url(#arrow)"/><circle cx="388.3333333333333" cy="355" r="3.5" fill="#22766e"/>
+      <text x="608" y="354" class="action">向桥接提交对应回复</text><text x="608" y="376" class="field">sourceMessage、bridgeWork、text=「我在这儿。」</text>
+    </a>
+    <a href="../../tests/mc-companion/batch-replies.cjs#L45" aria-label="C6 玩家收到两条独立私聊，tests/mc-companion/batch-replies.cjs:45"><title>C6 · tests/mc-companion/batch-replies.cjs:45</title>
+      <rect x="28" y="390" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="417" class="step">C6</text>
+      <path d="M247.66666666666666 412 H116" class="edge" marker-end="url(#arrow)"/><circle cx="250.66666666666666" cy="412" r="3.5" fill="#22766e"/>
+      <text x="608" y="411" class="action">玩家收到两条独立私聊</text><text x="608" y="433" class="field">玩家事件 whisper ↔ 每份回执的 bridgeWork、delivery=sent</text>
+    </a>
+<g transform="translate(1199 110)"><rect width="423" height="157" rx="8" fill="#fff4df" stroke="#edd5ad"/>
+<text x="14" y="28" class="hot">H4</text><text x="51" y="28" class="noteTitle">两种玩法挤在同一个推进函数</text>
+<text x="14" y="56" class="note">partner 分支投影 DLL 状态并转信。scenario 分支</text>
+<text x="14" y="79" class="note">在宿主处理问答、采掘、交付和返程，随后两者</text>
+<text x="14" y="102" class="note">又共用刷新与收尾。调整停机时要推演两条路。</text>
+<text x="14" y="125" class="note">可先独立封装固定场景推进，沿用原生命周期。</text>
+<text x="14" y="151" class="source">companion.cpp:47 · companion_mining.cpp:53</text></g>
+    <g transform="translate(1199 289)"><path d="M0 0 H422" stroke="#c6d9d5"/><text x="0" y="26" class="resultHead">相同文字，按哪个身份去重？</text>
+      <text x="0" y="54" class="note">同一个 sourceMessage 重试 → 复用 bridgeWork。</text>
+      <text x="0" y="78" class="note">另一条 sourceMessage → 独立投递同文。</text>
+      <text x="0" y="102" class="note">桥接 sent 与玩家 whisper 分别取证。</text></g>
+    <path d="M42 448 H1622" stroke="#d6e3df"/>
+    <text x="42" y="472" class="resultHead">结果</text><text x="99" y="472" class="result">正文相同仍可能是两次应答。原话号解决「答谁」，桥接工作号解决「这次发送是否已做过」。</text>
   </g>
-  <path class="edge both" d="M452 216 H576"/>
-  <text class="label" x="514" y="202">本地命名管道</text>
-  <path class="edge" d="M780 268 V307"/>
-  <path class="edge" d="M1306 268 V307"/>
-  <text class="label" x="854" y="293">创建本体实例</text>
-  <text class="label" x="1380" y="293">创建游戏实例</text>
-  <rect x="30" y="310" width="1500" height="568" rx="17" fill="#edf5f2" stroke="#94b2a9" stroke-width="1.7"/>
-  <text class="section" x="56" y="345">Application　宿主进程内的服务</text>
-  <text class="meta" x="56" y="373">两种宿主复用应用代码。常驻本体绑定主聊天档案，插件按实际加载情况参与。</text>
-  <g id="intake" class="core" transform="translate(58 396)">
-    <rect class="card" width="400" height="98" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
-    <text class="node" x="19" y="31">房间感知、信箱与 ASK</text>
-    <text class="detail" x="19" y="58">BuiltinRoom 提供角色可感知的事实</text>
-    <text class="detail" x="19" y="81">按信箱取件，依渠道路由提问与回信</text>
-  </g>
-  <g id="main" class="core" transform="translate(580 396)">
-    <rect class="card" width="400" height="98" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
-    <text class="node" x="19" y="31">Conversation · 主会话</text>
-    <text class="detail" x="19" y="58">接纳主人原话、房间点名或获准来信</text>
-    <text class="detail" x="19" y="81">按受众装配人格、事实与工具，衔接待发队列</text>
-  </g>
-  <g id="children" class="plugin" transform="translate(1102 396)">
-    <rect class="card" width="400" height="98" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="62" rx="2"/>
-    <text class="node" x="19" y="31">Subagents · 插件子会话</text>
-    <text class="detail" x="19" y="58">宿主按插件实例与委托绑定会话</text>
-    <text class="detail" x="19" y="81">每个会话独立持有上下文和当轮工具范围</text>
-  </g>
-  <path class="edge" d="M460 446 H576"/>
-  <text class="label" x="518" y="430">感知 / 来信</text>
-  <path class="edge" d="M710 495 V568"/>
-  <text class="label" x="755" y="545">主回合</text>
-  <path class="edge" d="M1190 495 V532 H912 V568"/>
-  <text class="label" x="1035" y="521">子回合</text>
-  <path class="edge" d="M1390 570 V498"/>
-  <text class="label" x="1445" y="541">dfy.agent</text>
-  <g id="messages" class="data" transform="translate(58 572)">
-    <rect class="card" width="400" height="100" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="64" rx="2"/>
-    <text class="node" x="19" y="31">MainMessages · 主聊天</text>
-    <text class="detail" x="19" y="58">可见回复、投递去重、按受众选取记忆</text>
-    <text class="detail" x="19" y="81">按需装配原件、近期摘要与检索工具</text>
-  </g>
-  <g id="loop" class="focus" transform="translate(580 572)">
-    <rect class="card" width="400" height="100" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="64" rx="2"/>
-    <text class="node" x="19" y="31">Session / RunLoop · 回合执行</text>
-    <text class="detail" x="19" y="58">提交模型请求，处理计划、工具批次与取消</text>
-    <text class="detail" x="19" y="81">执行前核对授权，分别记录实效与实际退出</text>
-  </g>
-  <g id="plugin-host" class="plugin" transform="translate(1102 572)">
-    <rect class="card" width="400" height="100" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="64" rx="2"/>
-    <text class="node" x="19" y="31">PluginTools / PluginManager</text>
-    <text class="detail" x="19" y="58">工具与 Hook 接入回合，管理依赖、实例和代次</text>
-    <text class="detail" x="19" y="81">原工作退出后释放代码，忙碌时保留实例</text>
-  </g>
-  <path class="edge both" d="M462 622 H576"/>
-  <text class="label" x="519" y="604">材料 / 回执</text>
-  <path class="edge both" d="M984 622 H1098"/>
-  <text class="label" x="1041" y="604">工具 / Hook</text>
-  <path class="edge both" d="M258 675 V736"/>
-  <text class="label" x="325" y="711">存取消息 / 记忆</text>
-  <path class="edge both" d="M780 675 V736"/>
-  <text class="label" x="850" y="711">模型请求 / 响应</text>
-  <path class="edge both" d="M1302 675 V736"/>
-  <text class="label" x="1373" y="711">SDK · C ABI v2</text>
-  <g id="store" class="data" transform="translate(58 740)">
-    <rect class="card" width="400" height="104" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="68" rx="2"/>
-    <text class="node" x="19" y="31">MessageStore · 档案读写</text>
-    <text class="detail" x="19" y="58">同一连接与事务保存原件、版本及来源</text>
-    <text class="detail" x="19" y="81">子库、分身和知识读回按身份与授权筛选</text>
-  </g>
-  <g id="model" class="core" transform="translate(580 740)">
-    <rect class="card" width="400" height="104" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="68" rx="2"/>
-    <text class="node" x="19" y="31">Model · 内置 Provider</text>
-    <text class="detail" x="19" y="58">AsyncClient 调用后端，协议层编解码</text>
-    <text class="detail" x="19" y="81">默认提供 DeepSeek / Qwen 的配置与适配</text>
-  </g>
-  <g id="mc" class="plugin" transform="translate(1102 740)">
-    <rect class="card" width="400" height="104" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="68" rx="2"/>
-    <text class="node" x="19" y="31">mc.companion · 同进程可信 DLL</text>
-    <text class="detail" x="19" y="58">保存玩家原话、领域任务、待答与动作回执</text>
-    <text class="detail" x="19" y="81">伙伴模式由插件驱动，通过宿主使用子会话</text>
-  </g>
-  <path class="edge both" d="M258 846 V954"/>
-  <path class="edge both" d="M780 846 V954"/>
-  <path class="edge both" d="M1302 846 V954"/>
-  <text class="section" x="50" y="918">档案与外部连接</text>
-  <text class="label" x="354" y="926">本地 SQLite</text>
-  <text class="label" x="853" y="926">WinHTTP</text>
-  <text class="label" x="1380" y="926">本地命名管道</text>
-  <g id="database" class="data" transform="translate(58 958)">
-    <rect class="card" width="400" height="96" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="60" rx="2"/>
-    <text class="node" x="19" y="31">main-conversation.sqlite3</text>
-    <text class="detail" x="19" y="58">主聊天正文与投递、个人经历、子库信件、</text>
-    <text class="detail" x="19" y="81">已发布知识和授权版本均可按档案读回</text>
-  </g>
-  <g id="provider" class="client" transform="translate(580 958)">
-    <rect class="card" width="400" height="96" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="60" rx="2"/>
-    <text class="node" x="19" y="31">模型服务</text>
-    <text class="detail" x="19" y="58">可用配置下，空插件目录可完成普通问答</text>
-    <text class="detail" x="19" y="81">CLI 的 --complete 直接调用模型客户端</text>
-  </g>
-  <g id="bridge" class="plugin" transform="translate(1102 958)">
-    <rect class="card" width="400" height="96" rx="11"/>
-    <rect class="accent" x="0" y="18" width="4" height="60" rx="2"/>
-    <text class="node" x="19" y="31">Node / Mineflayer ↔ MC 服务器</text>
-    <text class="detail" x="19" y="58">桥接以独立玩家身份连接游戏</text>
-    <text class="detail" x="19" y="81">采样世界、执行动作，并返回现场证据</text>
-  </g>
-  <rect x="30" y="1082" width="1500" height="148" rx="15" fill="#eaf0f4"/>
-  <text class="section" x="55" y="1119">跨模块基础服务</text>
-  <path d="M398 1140 V1210 M754 1140 V1210 M1110 1140 V1210" stroke="#c6d1d8"/>
-  <g transform="translate(58 0)">
-    <text class="service" y="1155">Runtime · 运行控制</text>
-    <text class="detail" y="1183">操作身份、预算、串行调度</text>
-    <text class="detail" y="1207">跟踪接纳、取消和工作退出</text>
-  </g>
-  <g transform="translate(421 0)">
-    <text class="service" y="1155">Events · 通信</text>
-    <text class="detail" y="1183">广播流支持订阅</text>
-    <text class="detail" y="1207">定向信箱按地址独立排队</text>
-  </g>
-  <g transform="translate(778 0)">
-    <text class="service" y="1155">Platform · Windows</text>
-    <text class="detail" y="1183">WinHTTP、DLL 装载、摘要</text>
-    <text class="detail" y="1207">控制台输入等原生能力</text>
-  </g>
-  <g transform="translate(1134 0)">
-    <text class="service" y="1155">Trace · 追溯</text>
-    <text class="detail" y="1183">可选 events.jsonl 与离线回放</text>
-    <text class="detail" y="1207">按会话、回合、步骤和工作号关联</text>
+  <g id="archive" transform="translate(0 1806)">
+    <rect x="20" y="0" width="1638" height="486" rx="11" fill="white" stroke="#c1cece"/>
+    <text x="42" y="36" class="group">D  任务归档</text><text x="257" y="36" class="q">一次新的现场读回，怎样让一条旧知识停止流通？</text>
+    <text x="42" y="66" class="sub">取有独立读回、与已发布规则属于同一核验族、且观察值构成反例的分支。</text>
+    <text x="113" y="96" class="actor" text-anchor="middle">任务回合</text><text x="216.25" y="96" class="actor" text-anchor="middle">主聊天</text><text x="319.5" y="96" class="actor" text-anchor="middle">MessageStore</text><text x="422.75" y="96" class="actor" text-anchor="middle">SQLite</text><text x="526" y="96" class="actor" text-anchor="middle">插件子会话</text>
+    <text x="608" y="96" class="kicker">动作与传递的数据</text><text x="1200" y="96" class="kicker">维护热点及影响</text>
+    <path d="M113 101 V438" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M216.25 101 V438" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M319.5 101 V438" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M422.75 101 V438" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/><path d="M526 101 V438" stroke="#779397" stroke-dasharray="3 4" stroke-width="1.5"/>
+    <a href="../../apps/host/src/main_task_memory.cpp#L35" aria-label="D1 实际退出后汇总原任务证据，apps/host/src/main_task_memory.cpp:35"><title>D1 · apps/host/src/main_task_memory.cpp:35</title>
+      <rect x="28" y="105" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="132" class="step">D1</text>
+      <path d="M116 127 H213.25" class="edge" marker-end="url(#arrow)"/><circle cx="113" cy="127" r="3.5" fill="#22766e"/>
+      <text x="608" y="126" class="action">实际退出后汇总原任务证据</text><text x="608" y="148" class="field">origin、goal、works[]、verification</text>
+    </a>
+    <a href="../../apps/host/src/task_store.cpp#L112" aria-label="D2 用原任务号发起写入，apps/host/src/task_store.cpp:112"><title>D2 · apps/host/src/task_store.cpp:112</title>
+      <rect x="28" y="162" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="189" class="step">D2</text>
+      <path d="M219.25 184 H316.5" class="edge marked" marker-end="url(#amber)"/><circle cx="216.25" cy="184" r="3.5" fill="#a75513"/>
+      <text x="557" y="189" class="hot">H3</text><text x="608" y="183" class="action">用原任务号发起写入</text><text x="608" y="205" class="field">save_task(task) → 查 origin 和原正文</text>
+    </a>
+    <a href="../../apps/host/src/task_store.cpp#L130" aria-label="D3 在同一事务写任务和观察，apps/host/src/task_store.cpp:130"><title>D3 · apps/host/src/task_store.cpp:130</title>
+      <rect x="28" y="219" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="246" class="step">D3</text>
+      <path d="M322.5 241 H419.75" class="edge marked" marker-end="url(#amber)"/><circle cx="319.5" cy="241" r="3.5" fill="#a75513"/>
+      <text x="557" y="246" class="hot">H3</text><text x="608" y="240" class="action">在同一事务写任务和观察</text><text x="608" y="262" class="field">task_memory → task id → task_observation</text>
+    </a>
+    <a href="../../apps/host/src/knowledge_store.cpp#L154" aria-label="D4 在该事务核对反例并撤下旧版，apps/host/src/knowledge_store.cpp:154"><title>D4 · apps/host/src/knowledge_store.cpp:154</title>
+      <rect x="28" y="276" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="303" class="step">D4</text>
+      <path d="M322.5 298 H419.75" class="edge marked" marker-end="url(#amber)"/><circle cx="319.5" cy="298" r="3.5" fill="#a75513"/>
+      <text x="557" y="303" class="hot">H3</text><text x="608" y="297" class="action">在该事务核对反例并撤下旧版</text><text x="608" y="319" class="field">before / expected / actual → head=0、revision+1</text>
+    </a>
+    <a href="../../apps/host/src/task_store.cpp#L144" aria-label="D5 提交后交回撤下的条目键，apps/host/src/task_store.cpp:144"><title>D5 · apps/host/src/task_store.cpp:144</title>
+      <rect x="28" y="333" width="1146" height="53" fill="#ffffff" opacity=".74"/>
+      <text x="42" y="360" class="step">D5</text>
+      <path d="M316.5 355 H219.25" class="edge" marker-end="url(#arrow)"/><circle cx="319.5" cy="355" r="3.5" fill="#22766e"/>
+      <text x="608" y="354" class="action">提交后交回撤下的条目键</text><text x="608" y="376" class="field">COMMIT → withdrawn[]</text>
+    </a>
+    <a href="../../apps/host/src/subagents.cpp#L119" aria-label="D6 让引用旧知识的子会话失效，apps/host/src/subagents.cpp:119"><title>D6 · apps/host/src/subagents.cpp:119</title>
+      <rect x="28" y="390" width="1146" height="53" fill="#f6f8f8" opacity=".74"/>
+      <text x="42" y="417" class="step">D6</text>
+      <path d="M219.25 412 H523" class="edge" marker-end="url(#arrow)"/><circle cx="216.25" cy="412" r="3.5" fill="#22766e"/>
+      <text x="608" y="411" class="action">让引用旧知识的子会话失效</text><text x="608" y="433" class="field">按 article 调用 invalidate_knowledge</text>
+    </a>
+<g transform="translate(1199 110)"><rect width="423" height="157" rx="8" fill="#fff4df" stroke="#edd5ad"/>
+<text x="14" y="28" class="hot">H3</text><text x="51" y="28" class="noteTitle">一个存储类跨了多种业务职责</text>
+<text x="14" y="56" class="note">13 个 .cpp 实现 MessageStore 的成员函数。</text>
+<text x="14" y="79" class="note">这次保存任务要跨任务、观察和知识三类记录，</text>
+<text x="14" y="102" class="note">它们还与聊天、信件、语气共用一个类。</text>
+<text x="14" y="125" class="note">可先收窄读接口，写侧保留这笔跨表事务。</text>
+<text x="14" y="151" class="source">task_store.cpp:130 · knowledge_store.cpp:154</text></g>
+    <g transform="translate(1199 289)"><path d="M0 0 H422" stroke="#c6d9d5"/><text x="0" y="26" class="resultHead">现场读数是否推翻已有规则？</text>
+      <text x="0" y="54" class="note">命中反例 → 在同一事务清空当前版 head。</text>
+      <text x="0" y="78" class="note">未命中 → withdrawn 为空，跳过撤下通知。</text>
+      <text x="0" y="102" class="note">写入失败 → 回滚本次写入。</text></g>
+    <path d="M42 448 H1622" stroke="#d6e3df"/>
+    <text x="42" y="472" class="resultHead">结果</text><text x="99" y="472" class="result">数据库先提交一致结果，宿主再处理在途使用者。知识读接口可以独立，观察入库和撤下旧版需要同一事务。</text>
   </g>
 </svg>
