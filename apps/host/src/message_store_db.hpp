@@ -1,5 +1,6 @@
 #pragma once
 #include "message_store.hpp"
+#include "message_storage_error.hpp"
 #include <winsqlite/winsqlite3.h>
 #include <mutex>
 #include <set>
@@ -53,7 +54,7 @@ void index_recent_reply(sqlite3* db,std::int64_t reply,std::string_view parent);
 nlohmann::json original_page(nlohmann::json item,std::string_view text,std::size_t offset);
 // 将系统返回码映射为可公开核对的失败，避免泄漏 SQL 参数或消息正文。
 inline void check(int code) {
-    if (code!=SQLITE_OK) throw std::runtime_error("messages: SQLite error "+std::to_string(code));
+    if (code!=SQLITE_OK) throw SqliteError(code);
 }
 // 执行宿主内置的固定 SQL。
 inline void sql(sqlite3* db, const char* text) { check(sqlite3_exec(db,text,nullptr,nullptr,nullptr)); }

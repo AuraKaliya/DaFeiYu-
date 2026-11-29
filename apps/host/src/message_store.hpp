@@ -16,6 +16,7 @@ namespace dfy::plugins { struct MemoryIdentity; }
 namespace dfy::model { struct Message; }
 
 namespace dfy::app {
+class SoftwareLog;
 struct ChatOrigin;
 struct ToneRecallOptions;
 // 识别主聊天显式收录格式，返回原句中由主人指定的主题。
@@ -32,8 +33,11 @@ constexpr IdleQueue following_queue(IdleQueue queue) {return static_cast<IdleQue
 // 每个数据目录拥有一个跨启动的主会话，原文与有序投递回执在同一库内提交。
 class MessageStore : public DialogueJournal, private OwnerKnowledgeReader {
   public:
+    static constexpr std::int64_t schema_version=25;
     // 打开系统 SQLite，事务内初始化首次使用的数据结构与逻辑会话号。
     explicit MessageStore(const std::filesystem::path& profile);
+    // 将初始化结果记录到本次宿主的软件日志。
+    MessageStore(const std::filesystem::path& profile,SoftwareLog* log);
     // 在最后一个使用者释放后关闭数据库连接。
     ~MessageStore();
     // 返回已写入此目录且跨启动稳定的逻辑会话标识。
@@ -197,6 +201,8 @@ class MessageStore : public DialogueJournal, private OwnerKnowledgeReader {
     nlohmann::json search_memory(const std::vector<std::string>& topics, unsigned count, std::string_view view) const;
     // 按主题或当前来信寻找长期经历的浅层索引，正文留给按号查证。
     nlohmann::json search_memory_themes(const std::vector<std::string>& topics,unsigned count,std::string_view prompt="") const;
+    // 在同一事务内完成版本升级与身份核验，保留故障发生的阶段。
+    void initialize(const std::filesystem::path& profile,std::string_view& stage,std::int64_t& previous);
     struct State;
     std::unique_ptr<State> state_;
 };

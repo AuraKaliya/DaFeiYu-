@@ -71,7 +71,7 @@ DialogueReceipt apply_dialogue(app::Application& application, const DialogueComm
     using State = DialogueCommandState;
     if (command.stored)
         return stored_receipt({command.id,State::queued,command.target,0,command.stored},command.action,
-            application.main_messages()->deliver(command.stored,envelope(command),command.stored_utc_ms));
+            application.main_messages()->deliver({"desktop",command.submission,command.stored},envelope(command),command.stored_utc_ms));
     if (command.action == DialogueAction::send) {
         const auto result = application.submit_dialogue(command.text);
         return {command.id,State::accepted,{result.session,result.turn}};
@@ -343,6 +343,7 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
         if (command.submission.empty()) command.submission = (command.client.empty() ? instance_ : command.client)+"/"+std::to_string(command.id);
         if (command.instance.empty()) command.instance = instance_;
         const auto original = envelope(command);
+        std::string_view operation="lookup";
         try {
             if (const auto prior = messages_->find("desktop",command.submission)) {
                 if (prior->envelope!=original) return refuse(State::conflict,{},prior->id);
@@ -355,6 +356,7 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
                     receipt.state = *refused;
                     available = false;
                 } else {
+                    operation="insert";
                     const auto accepted = messages_->put("desktop",command.submission,original,{{"state","pending"}});
                     command.stored = receipt.stored = accepted.message.id;
                     command.stored_utc_ms = accepted.message.utc_ms;
@@ -363,7 +365,8 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
             }
         } catch (const std::invalid_argument&) {
             return refuse(State::rejected,command.target);
-        } catch (const std::runtime_error&) {
+        } catch (const std::runtime_error& error) {
+            chat_log_.write_result(app::ChatEvent::write_failed,{"desktop",command.submission},operation,"unavailable",&error);
             if (software_) software_->record(app::SoftwareEvent::message_storage,app::SoftwareResult::failed);
             record_input(app::ChatEvent::uncertain,State::unavailable);
             return {command.id,State::unavailable,command.target};

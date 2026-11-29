@@ -95,7 +95,7 @@ int serve_resident(const std::filesystem::path& profile, const std::string& iden
     // 即使管道异常离开，逆序析构也先等待业务线程，再释放托盘与目录所有权。
     std::unique_ptr<ResidentTray> tray;
     std::shared_ptr<app::MessageStore> messages;
-    try { messages = std::make_shared<app::MessageStore>(profile); }
+    try { messages = std::make_shared<app::MessageStore>(profile,log); }
     catch (...) {
         if (log) log->record(SoftwareEvent::message_storage,SoftwareResult::failed);
         throw;

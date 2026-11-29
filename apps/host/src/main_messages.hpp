@@ -74,6 +74,8 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     std::string pending_reply(agent::RunId run) const;
     // 将已经入库且尚未投递的原文交付给其指定入口，保留独立的实际回执。
     nlohmann::json deliver(std::int64_t id, const nlohmann::json& envelope, std::int64_t stored_utc_ms);
+    // 渠道已经持有原提交键时，直接沿用该原件交付。
+    nlohmann::json deliver(const ChatOrigin& origin,const nlohmann::json& envelope,std::int64_t stored_utc_ms);
     // 在终端命令空间按原号入库，可绑定本轮明确选择的旧任务。
     void terminal(const std::string& submission, const std::string& text, std::string_view task_reference = {},bool check_live=false);
     // 重试已知结果的写盘，不重发已执行的动作。
@@ -94,9 +96,13 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     void observe(agent::RunId run, const std::vector<agent::TurnInput>& inputs, const CompletedTurn* completed);
   private:
     // 保存最新已核实的投递状态，暂时写盘失败时保留原消息号。
-    void publish(std::int64_t id, const nlohmann::json& receipt);
+    void publish(const ChatOrigin& origin, const nlohmann::json& receipt);
+    // 交付标记写盘成功后才进入业务，重试沿原提交合并连续故障。
+    nlohmann::json dispatch(const ChatOrigin& origin,const nlohmann::json& envelope,std::int64_t stored_utc_ms,bool retrying);
+    // 归还已经成功写入或被更新状态覆盖的待补回执。
+    void receipt_saved(std::int64_t id,const nlohmann::json& receipt);
     // 将既有裁定写入消息库，失败时按原件重试。
-    void save_receipt(std::int64_t id,const nlohmann::json& receipt);
+    void save_receipt(const ChatOrigin& origin,const nlohmann::json& receipt);
     // 同文复用已有投递时沿用原写入状态及可核实的渠道消息号。
     void reused_reply(agent::RunId run,const nlohmann::json& receipt) const;
     // 校验一次显式发言，将实际写入状态交还原工具调用。
@@ -157,7 +163,7 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     // 按本轮的实际发言裁定是否需要另行交付最终文本。
     void final_reply(agent::RunId run, const std::string& text);
     // 提交原投递并以数据库消息号记录渠道实效。
-    std::int64_t commit_reply(const nlohmann::json& envelope);
+    std::int64_t commit_reply(const nlohmann::json& envelope,const ChatOrigin& origin);
     Application& app_;
     std::shared_ptr<MessageStore> store_;
     std::string instance_;
@@ -210,15 +216,17 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     std::uint64_t output_input_ = 0;
     std::optional<StoredMessage> delivered_;
     std::uint64_t context_floor_ = 0;
-    std::map<std::int64_t,nlohmann::json> retry_;
-    std::map<std::uint64_t,std::int64_t> queued_;
-    std::map<std::pair<std::uint64_t,std::uint64_t>,std::int64_t> appended_;
+    // 写盘积压连同原提交键保存，独占锁期间仍能定位旧回执或回复。
+    struct PendingWrite { ChatOrigin origin; nlohmann::json value; };
+    std::map<std::int64_t,PendingWrite> retry_;
+    std::map<std::uint64_t,ChatOrigin> queued_;
+    std::map<std::pair<std::uint64_t,std::uint64_t>,ChatOrigin> appended_;
     // 在原件仍可读取时固定回复来源，后续写锁不会抹去提交身份。
-    void bind_parent(agent::RunId run,std::int64_t message);
+    void bind_parent(agent::RunId run,const ChatOrigin& origin);
     std::pair<agent::RunId,std::int64_t> parent_{};
     ChatOrigin parent_origin_;
-    std::map<std::string,nlohmann::json> replies_;
-    struct PendingInput { nlohmann::json envelope; std::int64_t stored_utc_ms; };
+    std::map<std::string,PendingWrite> replies_;
+    struct PendingInput { nlohmann::json envelope; std::int64_t stored_utc_ms; ChatOrigin origin; bool write_failed; };
     std::map<std::int64_t,PendingInput> pending_;
     std::chrono::steady_clock::time_point retry_at_{};
 };

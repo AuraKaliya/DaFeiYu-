@@ -67,8 +67,8 @@ agent::DecisionStatusSource MainMessages::delivery_status() const {
         samples.push_back({{"key","host.delivery"},{"version",1},{"subject","main"},{"fact",saved.id},
             {"sampledUtcMs",saved.utc_ms},{"value",std::move(value)}});
     }
-    for (const auto& [key,envelope] : replies_) {
-        const auto turn = std::stoull(envelope.at("turn").get<std::string>());
+    for (const auto& [key,pending] : replies_) {
+        const auto turn = std::stoull(pending.value.at("turn").get<std::string>());
         if (turn > context_floor_) {
             samples.push_back({{"key","host.pending_delivery"},{"version",1},{"subject",key},{"fact",turn},
                 {"value",{{"pendingDelivery",key}}}});
@@ -102,16 +102,16 @@ bool MainMessages::prepare_output(agent::RunOptions& options, DialogueAudience a
 
 // 将一次写入与真实渠道消息号关联，Trace 只记录可复查的投递身份。
 // 步骤：按原投递号写入 → 发布首次提交到原窗口与终端 → 关联诊断并返回原消息号。
-std::int64_t MainMessages::commit_reply(const Json& envelope) {
+std::int64_t MainMessages::commit_reply(const Json& envelope,const ChatOrigin& origin) {
     const auto& key = envelope.at("delivery").get_ref<const std::string&>();
     auto saved = store_->put("main",key,envelope,{{"state","delivered"}});
     const auto message_id = saved.message.id;
     const agent::RunId run{std::stoull(envelope.at("session").get<std::string>()),std::stoull(envelope.at("turn").get<std::string>())};
     const auto record = [&](ChatEvent event) {
         if (!log_) return;
-        const auto id=envelope.contains("replyTo") ? std::stoll(envelope.at("replyTo").get_ref<const std::string&>()) : 0;
-        if (parent_.first==run && parent_.second==id) chat_log_.delivery(event,parent_origin_,run,key,"delivered",message_id);
-        else chat_log_.delivery(event,chat_log_.origin(*store_,id),run,key,"delivered",message_id);
+        chat_log_.delivery(event,origin,run,key,"delivered",message_id);
+        if (event!=ChatEvent::notification_failed && replies_.contains(key))
+            chat_log_.write_result(ChatEvent::write_repaired,origin,"reply","delivered",nullptr,key,message_id);
     };
     record(saved.created ? ChatEvent::committed : ChatEvent::reuse_reply);
     if (run.sequence > context_floor_ && (!delivered_ || message_id > delivered_->id)) delivered_ = std::move(saved.message);
@@ -144,18 +144,20 @@ Json MainMessages::reply(agent::RunId run, const std::string& suffix, const std:
     if (!experience.is_null()) envelope["experience"] = experience;
 
     std::int64_t message;
-    try { message = commit_reply(envelope); }
-    catch (const std::runtime_error&) {
+    const auto origin=parent_.first==run ? parent_origin_ : ChatOrigin{};
+    try { message = commit_reply(envelope,origin); replies_.erase(key); }
+    catch (const std::runtime_error& error) {
         // 选择需在同一事务核实原来信，存储不可用时沿同号重试，不能排队盲发。
-        const auto& origin=parent_.first==run ? parent_origin_ : ChatOrigin{};
         if (!experience.is_null()) {
             storage_failed();
+            chat_log_.write_result(ChatEvent::write_failed,origin,"reply","unverified",&error,key);
             chat_log_.delivery(ChatEvent::unverified,origin,run,key,"unverified");
             return {{"state","unverified"},{"delivery",key}};
         }
-        if (replies_.try_emplace(key,std::move(envelope)).second) {
+        if (replies_.try_emplace(key,origin,std::move(envelope)).second) {
             storage_failed();
             chat_log_.delivery(ChatEvent::pending,origin,run,key,"pending");
+            chat_log_.write_result(ChatEvent::write_pending,origin,"reply","pending",&error,key);
         }
         retry_at_ = std::chrono::steady_clock::now()+std::chrono::milliseconds(250);
         return {{"state","pending"},{"delivery",key}};

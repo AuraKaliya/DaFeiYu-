@@ -1,4 +1,5 @@
 #include "message_store_db.hpp"
+#include "chat_log.hpp"
 
 namespace dfy::app {
 using namespace message_db;
@@ -12,24 +13,51 @@ bool has_column(sqlite3* db,std::string_view table,std::string_view name) {
 }
 }
 
+// 独立档案调用者可沿用无诊断写口的入口。
+MessageStore::MessageStore(const std::filesystem::path& profile) : MessageStore(profile,nullptr) {}
+
+// 只在升级事务提交后报告迁移，失败时保留公开类别并向调用方传播原异常。
+// 步骤：跟踪初始化阶段 → 核对提交结果 → 发布升级或故障证据。
+MessageStore::MessageStore(const std::filesystem::path& profile,SoftwareLog* log) : state_(std::make_unique<State>()) {
+    std::string_view stage="directory";
+    std::int64_t previous=-1;
+    try { initialize(profile,stage,previous); }
+    catch (const SqliteError& e) {
+        ChatLog::database(log,stage,error_category(e.code),previous,e.code);
+        throw;
+    } catch (const std::filesystem::filesystem_error&) {
+        ChatLog::database(log,stage,"filesystem",previous);
+        throw;
+    } catch (const std::exception&) {
+        ChatLog::database(log,stage,stage=="version" ? "unsupported_version" : "invalid_record",previous);
+        throw;
+    }
+    if (previous>0 && previous<schema_version) ChatLog::database(log,"migration","",previous,0,state_->conversation);
+}
+
 // 默认回滚日志和完整同步使原文接纳先于业务交付，逻辑会话号只在新库签发。
 // 步骤：打开目录内的数据库 → 识别版本 → 原子建表与签发身份 → 读取固定身份。
-MessageStore::MessageStore(const std::filesystem::path& profile) : state_(std::make_unique<State>()) {
+void MessageStore::initialize(const std::filesystem::path& profile,std::string_view& stage,std::int64_t& previous) {
     std::filesystem::create_directories(profile);
+    stage="open";
     const auto path = (profile/"main-conversation.sqlite3").u8string();
     check(sqlite3_open_v2(reinterpret_cast<const char*>(path.c_str()),&state_->db,SQLITE_OPEN_READWRITE|SQLITE_OPEN_CREATE,nullptr));
     auto* db = state_->db;
+    stage="setup";
     register_case_matching(db);
     check(sqlite3_busy_timeout(db,150));
     sql(db,"PRAGMA synchronous=FULL");
+    stage="begin";
     Transaction transaction(db);
     {
-        std::int64_t previous=0;
+        stage="version";
         {
             Statement version(db,"PRAGMA user_version");
-            if (!version.next() || version.number(0)>25) throw std::runtime_error("messages: unsupported database version");
-            previous=version.number(0);
+            const bool found=version.next();
+            if (found) previous=version.number(0);
+            if (!found || previous>schema_version) throw std::runtime_error("messages: unsupported database version");
         }
+        stage=previous==0 ? "create" : "migration";
         if (previous==0) {
             sql(db,"CREATE TABLE conversation(id TEXT NOT NULL); INSERT INTO conversation VALUES(lower(hex(randomblob(16))));"
                 "CREATE TABLE messages(id INTEGER PRIMARY KEY,source TEXT NOT NULL,submission TEXT NOT NULL,envelope TEXT NOT NULL,"
@@ -168,12 +196,14 @@ MessageStore::MessageStore(const std::filesystem::path& profile) : state_(std::m
                 "WHERE verification<>''; PRAGMA user_version=25");
         }
     }
+    stage="identity";
     Statement identity(db,"SELECT id FROM conversation");
     if (!identity.next()) throw std::runtime_error("messages: missing conversation identity");
     const auto profile_id=identity.text(0);
     if (profile_id.size()!=32 || profile_id.find_first_not_of("0123456789abcdef")!=profile_id.npos || identity.next())
         throw std::runtime_error("messages: invalid or ambiguous conversation identity");
     state_->conversation = profile_id;
+    stage="commit";
     transaction.commit();
 }
 }
