@@ -2,7 +2,7 @@
 
 本体的主会话、插件托管的子会话和受控终端委托共用 `Session`、`RunLoop` 及工具执行器。每个入口独立绑定历史、受众、授权工具和证据范围。一次回合可以发起多次模型决策，每次决策可以有多次传输尝试。核对基线为主线 `8fce20e`。[Session](../../modules/agent/src/session.cpp) · [RunLoop](../../modules/agent/src/run_loop.cpp) · [子会话宿主](../../apps/host/src/subagents.cpp)
 
-**目录**　[决策、工具与结束条件](#决策工具与结束条件) · [系统规则与工具契约](#系统规则与工具契约) · [冻结决策与状态查询](#冻结决策与状态查询) · [关注与唤醒](#关注与唤醒) · [容量与长会话](#容量与长会话) · [插件事实与工作](#插件事实与工作) · [任务接续](#任务接续) · [输出、回放与验收](#输出回放与验收)
+**目录**　[决策、工具与结束条件](#决策工具与结束条件) · [跨会话工具委托](#agent-delegation) · [系统规则与工具契约](#系统规则与工具契约) · [冻结决策与状态查询](#冻结决策与状态查询) · [关注与唤醒](#关注与唤醒) · [容量与长会话](#容量与长会话) · [插件事实与工作](#插件事实与工作) · [任务接续](#任务接续) · [输出、回放与验收](#输出回放与验收)
 
 ## 决策、工具与结束条件
 
@@ -58,6 +58,36 @@ flowchart TB
 | 参数、范围或任务修订 | 参数不合契约给出字段路径、实际值和允许类型或枚举。工具未在当步授权、已禁用或已撤销时返回当前适用范围。收到新的用户补充时关联原话和目标修订。 |
 | 审批或观察 | 区分等待、拒绝、过期及撤销，带原审批号。观察失效时带对象、原采样号、时效或覆盖缺口，以及受影响的步骤。 |
 | 执行、实效或退出 | 分别说明是否接纳、已知部分实效和是否退出。结果不明时沿原工作查回执。连续失败的进展比较采用工具、语义参数、原因、相关前置条件和实效，排除新时间戳、尝试号和跟踪号造成的差异。[当前指纹](../../modules/agent/src/tool_batch.cpp) · [无进展判断](../../modules/agent/src/run_loop.cpp) |
+
+<a id="agent-delegation"></a>
+
+## 跨会话工具委托：让 MC 伙伴向玩家打招呼
+
+在伙伴已监听、已绑定当前玩家和世界时，用户可以输入 `/companion consult "请让游戏伙伴向当前玩家打个招呼"`。这是一个明确授予主 Agent 伙伴通信工具的入口。下面沿一份委托读到陪伴计划板。中文是用户侧示意，图中英文问候、工具调用号和报告是固定用例中的原值。[命令入口](../../apps/host/src/commands/application_commands.cpp#L155) · [固定模型及断言](../../tests/mc-companion/mc_partner_exchange.cpp#L30)
+
+[![主 Agent 建立委托，插件子会话经模型客户端及工具执行器向玩家问候，行动回执和报告回到原任务](Agent底座委托时序.svg)](Agent底座委托时序.svg)
+
+| 责任方 | 在这条请求中持有什么、做什么 |
+| --- | --- |
+| 主 Agent（主会话） | 持有用户原话和本轮通信工具。模型可以提出委托、问进度或读已到回执。本例提出 `delegate_game_task`，收到队列回执后回复 `request queued`。 [主侧工具与回合](../../apps/host/src/companion_exchange.cpp#L7) |
+| MC 插件与宿主托管的子会话 | 插件按当前玩家、世界和委托号决定接单，提供局内事实、委托规则和 `observe / reply / collect` 三项工具。宿主在该实例的目录上冻结本轮权限、绑定上下文。子会话用自己的历史和模型步骤选择发言；插件将最终文本交回发起方。采集的额外批准仍归游戏侧。 [收件](../../plugins/mc/src/partner_mailbox.cpp#L32) · [委托工具集合](../../plugins/mc/src/partner_loop.cpp#L21) · [宿主绑定](../../apps/host/src/subagents.cpp#L353) |
+| 模型客户端（每个运行各有实例） | 接收本步消息与工具定义，校验请求，异步调用绑定的后端，交还文本、结构化工具候选或错误。`RunLoop` 分别记录装配、客户端接纳、实际退出。测试在后端边界注入固定响应。 [客户端](../../modules/model/src/async_model.cpp#L78) · [本步接纳](../../modules/agent/src/run_loop.cpp#L560) · [退出采样](../../modules/agent/src/run_loop.cpp#L616) |
+| 工具批次与执行器（每个有工具的运行各有实例） | `ToolBatch` 按回合策略审查模型候选；`ToolExecutor` 核对身份、范围、重复调用和预算，创建、推进工具工作。批次等原工作退出，按模型的调用号把输出写回该回合。游戏桥接负责具体发言。 [执行器归属](../../modules/agent/src/run_loop.cpp#L135) · [接纳](../../modules/agent/src/tool_executor.cpp#L32) · [将整批回执写回上下文](../../modules/agent/src/tool_batch.cpp#L227) |
+
+**怎样追同一件事。** 模型的 `tool_call_id` 配对同一回合的工具请求与结果。本例主侧为 `mail`，子侧为 `delegate-reply`。子侧的注册工具 `mc.companion/reply` 在模型协议中名为 `p_72f6a226975435ca_reply`，参数为 `{"text":"delegated hello"}`。跨会话用宿主签发的委托号 T。首次委托信封含 `id=T, task=T, generation, player, text`。一次游戏动作另有 `invocation` 和 `bridgeWork`。沿动作记录的 `task=T` 和计划板的 `reply_to=T`，可把这些编号接回同一条委托。信箱的消息序号只标识一次入箱。 [工具名映射](../../modules/plugin_tools/src/registration.cpp#L17) · [委托信封](../../apps/host/src/companion_partner.cpp#L157) · [动作证据](../../plugins/mc/src/partner_loop.cpp#L1249) · [计划板归属](../../apps/host/src/companion_partner.cpp#L229)
+
+| 到了哪一步 | 哪份回执能证明 | 谁能看到或查回 |
+| --- | --- | --- |
+| 主侧委托已排队 | 工具返回 `{queued:true,id:T}`。随后宿主推进投递，信箱满则保留待发；投递成功后才有该信的入箱序号。 | 主 Agent 下一步看到工具结果。此时可以结束主回合。 [发送工具](../../apps/host/src/companion_exchange.cpp#L26) · [实际投递](../../apps/host/src/companion_partner.cpp#L170) |
+| 桥接报告发言已执行 | 受控桥接核对 `partner.begin`、角色、正文 `delegated hello`，返回 `sent=true, exited=true`。插件发布带任务号的 `mc.partner.action`，宿主投影为计划板的 `status`。 | 子会话得到原工具结果，用户可沿 T 查动作回执。这个用例的观察位置止于受控桥接。 [桥接断言](../../tests/mc-companion/native-world.cjs#L1193) · [动作断言](../../tests/mc-companion/mc_partner_exchange.cpp#L96) |
+| 委托文字报告已返回 | 子会话的最终文本为 `report from partner`。插件发布 `mc.partner.report`；宿主核对世界和待结算的任务号，记录 `report`。插件若因配对失效或忙碌拒绝接单，会沿原编号回报失败。 | 用户可用 `/companion board 会话号 T` 查到动作和报告。获准的后续主回合也可用 `read_game_receipts` 读取已有回执。 [插件报告](../../plugins/mc/src/partner_loop.cpp#L293) · [宿主关联到计划板](../../apps/host/src/companion_partner.cpp#L203) · [命令用法](../使用说明/MC伙伴使用说明.md#本体委托与确认) |
+
+**两处职责重叠**（图中橙色）。
+
+- **工具解析跨了三个阶段。** `ToolBatch::review`、`ToolExecutor::submit`、`ToolSnapshot::prepare` 都调用 `resolve` 定位工具并校验参数。尤其在执行器接纳后立即准备驱动时，同一执行快照会紧接着解析同一名称和参数。可评审在这两个相邻调用间传递已解析的注册身份。批次策略、调用预算、首次真正派发前的撤权检查各有自己的时机。 [批次审查](../../modules/agent/src/tool_batch.cpp#L125) · [执行器接纳](../../modules/agent/src/tool_executor.cpp#L46) · [准备驱动与启动守卫](../../modules/agent/src/tool_catalog.cpp#L221)
+- **首次发送连续检查同一配对。** 主侧发送闭包先调用 `accepts_partner_messages(address)`，首次发送再进入 `send_partner`，立即检查一次相同条件。检视这一处时要覆盖精确重试直接返回旧编号的路径。相隔一次排队后，插件收信时需要用当时的世界和玩家重新核验，原配对已经可能失效。 [发送闭包与重试缓存](../../apps/host/src/companion_exchange.cpp#L22) · [实际发送入口](../../apps/host/src/companion_partner.cpp#L51) · [收件时重新核验](../../plugins/mc/src/partner_mailbox.cpp#L42)
+
+回归入口为 `app.mc_partner_exchange`。该用例还在子回合运行期间从另一主回合询问进度，核对回复仍指向原任务，并验证重复委托复用旧编号。 [跨会话回归](../../tests/mc-companion/mc_partner_exchange.cpp#L73)
 
 ## 系统规则与工具契约
 

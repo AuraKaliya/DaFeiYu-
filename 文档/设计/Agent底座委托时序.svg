@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1320" height="1314" viewBox="0 0 1320 1314" role="document" aria-labelledby="title description">
+<title id="title">Agent 底座 · 主 Agent 委托 MC 伙伴打招呼</title>
+<desc id="description">按时间依次阅读主会话建立委托、插件子会话使用发言工具、动作回执与报告进入陪伴计划板。模型客户端与执行器为每个运行分别创建。橙色标记重复解析和同一配对的相邻校验。</desc>
+<defs><marker id="solid" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#355164"/></marker><marker id="open" viewBox="0 0 10 12" refX="9" refY="6" markerWidth="9" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1L9 6L1 11" fill="none" stroke="#355164" stroke-width="1.4"/></marker></defs>
+<style>text{font:16px "Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#1e354a}.title{font-size:31px;font-weight:700}.lane,.section,.issue{font-size:17px;font-weight:700}.small{font-size:14px;fill:#425b6c}.nav{font-size:15px;font-weight:600;fill:#225671}.head,.band{fill:#eff4f7}.head{stroke:#90a6b4}.rule{stroke:#c1cfd7;fill:none}.life{stroke:#aabcc6;stroke-dasharray:4 5;fill:none}.call,.event,.return{fill:none;stroke:#355164;stroke-width:1.6}.call{marker-end:url(#solid)}.event,.return{marker-end:url(#open)}.return{stroke-dasharray:5 4}.label{font-size:15px;paint-order:stroke;stroke:#fff;stroke-width:4;stroke-linejoin:round}.review,.issue{fill:#814906}.reviewbox{fill:#fffbf4;stroke:#e6d5b2}.bar{fill:#b87416}.paper{fill:#fff}a:hover text{text-decoration:underline}</style>
+<rect class="paper" x="0" y="0" width="1320" height="1314" rx="0"/>
+<text class="title" x="32" y="48" text-anchor="start">Agent 底座 · 主 Agent 委托 MC 伙伴打招呼</text>
+<text class="body" x="34" y="80" text-anchor="start">用户在终端输入 /companion consult &quot;请让游戏伙伴向当前玩家打个招呼&quot;　·　前提为已打开伙伴并绑定当前玩家与世界。</text>
+<a href="项目架构流程图.svg" xlink:href="项目架构流程图.svg"><text class="nav" x="1278" y="44" text-anchor="end">← 项目运行拓扑</text></a>
+<a href="Agent循环与上下文设计.md#agent-delegation" xlink:href="Agent循环与上下文设计.md#agent-delegation"><text class="nav" x="1278" y="74" text-anchor="end">字段与源码 ↗</text></a>
+<path class="rule" d="M30 96H1290"/>
+<text class="small" x="34" y="122" text-anchor="start">按因果顺序向下读。主回合收到排队回执后即可结束，子回合独立推进。</text>
+<text class="small" x="1288" y="122" text-anchor="end">实线实心 → 调用　　虚线空心 ⇢ 回执　　实线空心 → 异步交接</text>
+<path class="life" d="M132 207V1019"/>
+<path class="life" d="M394 207V1019"/>
+<path class="life" d="M659 207V1019"/>
+<path class="life" d="M924 207V1019"/>
+<path class="life" d="M1187 207V1019"/>
+<a href="../../apps/host/src/companion_exchange.cpp#L7" xlink:href="../../apps/host/src/companion_exchange.cpp#L7"><rect class="head" x="19" y="142" width="226" height="65" rx="5"/><text class="lane" x="132" y="169" text-anchor="middle">主 Agent</text><text class="small" x="132" y="193" text-anchor="middle">主会话 · 用户目标与委托范围</text></a>
+<a href="../../apps/host/src/subagents.cpp#L353" xlink:href="../../apps/host/src/subagents.cpp#L353"><rect class="head" x="281" y="142" width="226" height="65" rx="5"/><text class="lane" x="394" y="169" text-anchor="middle">插件子会话</text><text class="small" x="394" y="193" text-anchor="middle">宿主托管 · 独立上下文与工具</text></a>
+<a href="../../modules/model/src/async_model.cpp#L78" xlink:href="../../modules/model/src/async_model.cpp#L78"><rect class="head" x="546" y="142" width="226" height="65" rx="5"/><text class="lane" x="659" y="169" text-anchor="middle">模型客户端</text><text class="small" x="659" y="193" text-anchor="middle">AsyncClient · 请求与响应</text></a>
+<a href="../../modules/agent/src/tool_executor.cpp#L32" xlink:href="../../modules/agent/src/tool_executor.cpp#L32"><rect class="head" x="811" y="142" width="226" height="65" rx="5"/><text class="lane" x="924" y="169" text-anchor="middle">工具批次与执行器</text><text class="small" x="924" y="193" text-anchor="middle">ToolBatch / ToolExecutor</text></a>
+<a href="../../apps/host/src/companion_partner.cpp#L157" xlink:href="../../apps/host/src/companion_partner.cpp#L157"><rect class="head" x="1074" y="142" width="226" height="65" rx="5"/><text class="lane" x="1187" y="169" text-anchor="middle">陪伴服务 / MC 插件</text><text class="small" x="1187" y="193" text-anchor="middle">信箱、领域工作与游戏桥接</text></a>
+<rect class="band" x="29" y="218" width="1262" height="33" rx="2"/><text class="section" x="44" y="240" text-anchor="start">主回合 · 建立委托</text><text class="small" x="1273" y="240" text-anchor="end">两个回合各用自己的模型客户端、工具执行器和预算；图中按共同职责合列。</text>
+<path class="call" d="M132 278H659"/><text class="label" x="395.5" y="271" text-anchor="middle">原话 + 主侧三项工具定义（委托、问进度、读回执）</text>
+<path class="return" d="M659 313H132"/><text class="label" x="395.5" y="306" text-anchor="middle">候选 delegate_game_task · call_id=mail，text=&quot;give a local greeting&quot;</text>
+<a href="../../modules/agent/src/tool_batch.cpp#L125" xlink:href="../../modules/agent/src/tool_batch.cpp#L125"><path class="call" d="M132 348H924"/><text class="label review" x="528" y="341" text-anchor="middle">① 按本轮工具快照审查候选 → 接纳并分派</text></a>
+<a href="../../apps/host/src/companion_exchange.cpp#L22" xlink:href="../../apps/host/src/companion_exchange.cpp#L22"><path class="call" d="M924 383H1187"/><text class="label review" x="1055.5" y="376" text-anchor="middle">② 核对原配对，登记委托正文</text></a>
+<path class="return" d="M1187 418H924"/><text class="label" x="1055.5" y="411" text-anchor="middle">{queued:true, id:T} · 宿主委托队列</text>
+<path class="return" d="M924 453H132"/><text class="label" x="528" y="446" text-anchor="middle">role=tool，tool_call_id=mail · 原工具的排队结果</text>
+<path class="call" d="M132 488H659"/><text class="label" x="395.5" y="481" text-anchor="middle">同一主回合，携排队结果请求下一步</text>
+<path class="return" d="M659 523H132"/><text class="label" x="395.5" y="516" text-anchor="middle">本例返回 request queued · 主回合可结算</text>
+<rect class="band" x="29" y="544" width="1262" height="33" rx="2"/><text class="section" x="44" y="566" text-anchor="start">异步交接 · MC 插件收信后启动子回合</text><text class="small" x="1273" y="566" text-anchor="end">宿主将委托投到插件信箱；插件核对世界、玩家、任务号与是否忙碌。</text>
+<a href="../../plugins/mc/src/partner_mailbox.cpp#L32" xlink:href="../../plugins/mc/src/partner_mailbox.cpp#L32"><path class="event" d="M1187 608H394"/><text class="label" x="790.5" y="601" text-anchor="middle">mc.partner.delegate → main.delegation · T、委托正文、现场、限定工具</text></a>
+<path class="call" d="M394 644H659"/><text class="label" x="526.5" y="637" text-anchor="middle">委托上下文与 observe / reply / collect</text>
+<path class="return" d="M659 680H394"/><text class="label" x="526.5" y="673" text-anchor="middle">选择 reply · call_id=delegate-reply</text>
+<a href="../../modules/agent/src/tool_catalog.cpp#L221" xlink:href="../../modules/agent/src/tool_catalog.cpp#L221"><path class="call" d="M394 716H924"/><text class="label" x="659" y="709" text-anchor="middle">按子回合权限校验 text，绑定 generation / order；分配 invocation</text></a>
+<a href="../../tests/mc-companion/native-world.cjs" xlink:href="../../tests/mc-companion/native-world.cjs"><path class="call" d="M924 752H1187"/><text class="label" x="1055.5" y="745" text-anchor="middle">partner.begin · 发出 delegated hello</text></a>
+<path class="return" d="M1187 788H924"/><text class="label" x="1055.5" y="781" text-anchor="middle">同工作 · sent=true，exited=true</text>
+<path class="return" d="M924 824H394"/><text class="label" x="659" y="817" text-anchor="middle">role=tool，tool_call_id=delegate-reply · 发言结果进入子回合</text>
+<path class="call" d="M394 860H659"/><text class="label" x="526.5" y="853" text-anchor="middle">携工具结果请求子回合的最终文本</text>
+<path class="return" d="M659 896H394"/><text class="label" x="526.5" y="889" text-anchor="middle">report from partner · 子回合结算文本</text>
+<rect class="band" x="29" y="918" width="1262" height="33" rx="2"/><text class="section" x="44" y="940" text-anchor="start">结果归属 · 玩家问候与委托报告分别处理</text><text class="small" x="1273" y="940" text-anchor="end">行动回执可先于子回合结算出现。两条路径都以 T 关联原委托。</text>
+<a href="../../plugins/mc/src/partner_loop.cpp#L1249" xlink:href="../../plugins/mc/src/partner_loop.cpp#L1249"><path class="event" d="M1187 958H1222V978H1187"/><text class="label" x="1171" y="971" text-anchor="end">MC 插件 → 宿主计划板 · mc.partner.action {task:T, bridgeWork, result.sent} → status</text></a>
+<a href="../../plugins/mc/src/partner_loop.cpp#L293" xlink:href="../../plugins/mc/src/partner_loop.cpp#L293"><path class="event" d="M394 1008H1187"/><text class="label" x="790.5" y="1001" text-anchor="middle">插件读取子会话终态与答复 → mc.partner.report {id:T, ok, text}</text></a>
+<text class="small" x="40" y="1039" text-anchor="start">宿主按 T 在陪伴计划板关联两条记录：status 保存游戏行动和 sent；report 保存子回合报告。用户可用 /companion board 会话号 T 查回。</text>
+<path class="rule" d="M30 1062H1290"/>
+<text class="lane" x="32" y="1096" text-anchor="start">职责重叠 · 两处具体的维护成本</text>
+<a href="../../modules/agent/src/tool_catalog.cpp#L221" xlink:href="../../modules/agent/src/tool_catalog.cpp#L221"><rect class="reviewbox" x="32" y="1112" width="617" height="85" rx="4"/><rect class="bar" x="32" y="1112" width="4" height="85" rx="0"/><text class="issue" x="47" y="1136" text-anchor="start">① 同一工具候选被多次解析</text><text class="body" x="47" y="1161" text-anchor="start">批次审查、执行器接纳、准备驱动都调用 resolve，重复定位并校验参数。</text><text class="body" x="47" y="1184" text-anchor="start">真正启动前再查撤权有独立作用，保障等待期间的权限变化。</text></a>
+<a href="../../apps/host/src/companion_partner.cpp#L51" xlink:href="../../apps/host/src/companion_partner.cpp#L51"><rect class="reviewbox" x="669" y="1112" width="618" height="85" rx="4"/><rect class="bar" x="669" y="1112" width="4" height="85" rx="0"/><text class="issue" x="684" y="1136" text-anchor="start">② 首次投递时，相同配对被连续检查</text><text class="body" x="684" y="1161" text-anchor="start">发送闭包与紧接着的 send_partner 都检查原配对。精确重试会走缓存。</text><text class="body" x="684" y="1184" text-anchor="start">插件稍后取信时重查玩家与世界，可拦住排队期间已经失效的委托。</text></a>
+<text class="section" x="33" y="1233" text-anchor="start">证据范围</text>
+<text class="body" x="148" y="1233" text-anchor="start">固定模型、正式应用与 MC 插件 DLL、受控桥接。sent 证明桥接报告已发送；玩家客户端实收需要另查接收端。</text>
+<path class="rule" d="M30 1254H1290"/>
+<a href="../../tests/mc-companion/mc_partner_exchange.cpp#L30" xlink:href="../../tests/mc-companion/mc_partner_exchange.cpp#L30"><text class="nav" x="34" y="1286" text-anchor="start">固定响应用例 ↗</text></a>
+<a href="../../tests/mc-companion/native-world.cjs#L1193" xlink:href="../../tests/mc-companion/native-world.cjs#L1193"><text class="nav" x="217" y="1286" text-anchor="start">桥接断言 ↗</text></a>
+<a href="Agent循环与上下文设计.md#agent-delegation" xlink:href="Agent循环与上下文设计.md#agent-delegation"><text class="nav" x="369" y="1286" text-anchor="start">职责与追查字段 ↗</text></a>
+<text class="small" x="1287" y="1286" text-anchor="end">源码基线 d654e17　·　T 表示宿主签发的委托编号</text>
+</svg>
