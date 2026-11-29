@@ -10,10 +10,11 @@ const { ownerInbox } = require('../../plugins/mc/bridge/chat.cjs');
 const { openBridge } = require('../../plugins/mc/bridge/pipe.cjs');
 const { partnerService } = require('../../plugins/mc/bridge/partner.cjs');
 const { Position } = require('../../plugins/mc/tests/test-position.cjs');
+const { mealTransport } = require('./meal-transport.cjs');
 
 // 让固定玩家向实际伙伴询问接地和下落，游戏替身只产生聊天、物理刻和最终私聊。
 // 步骤：连接正式桥接、DLL 和固定模型 → 依次改变现场并注入原话 → 核对每轮技能和玩家实收。
-async function run(exe, pkg, temp) {
+async function run(exe, pkg, temp, variant) {
   fs.mkdirSync(temp,{ recursive:true });
   const root = fs.mkdtempSync(path.join(temp,'motion-'));
   const settings = path.join(root,'user','plugins','mc.companion');
@@ -32,7 +33,8 @@ async function run(exe, pkg, temp) {
   const world = observeWorld(bot), inbox = ownerInbox(bot,world,owner,false,32,undefined,true);
   const partner = partnerService(bot,world,inbox,{},owner);
   const bridge = await openBridge(channel,world,inbox,key,{ partner, close:() => partner.close() });
-  const scenes = [
+  const meal = variant === 'meal' && mealTransport(bot);
+  const scenes = meal ? meal.scenes : [
     { question:'你踩到地面了吗？', ground:true, y:-0.08, answer:'刚才的物理刻显示我已接地。' },
     { question:'你还在往下落吗？', ground:false, y:-0.5, answer:'刚才我还在空中，速度朝下。' },
     { question:'你还在往下落吗？', ground:false, answer:'这次读数还不能确认是否在下落。' },
@@ -49,12 +51,17 @@ async function run(exe, pkg, temp) {
     { question:'缓慢效果还在吗？', effect:['entityEffectEnd',{id:1}], answer:'我收到了缓慢效果的移除记录。' },
   ];
   bot.on('partnerSkillExit',event => exits.push([event.order,event.skill,event.result.status]));
-  let count = 0, ticking = false;
-  const physics = setInterval(() => { bot.emit('time'); if (ticking) bot.emit('physicsTick'); },50);
+  let count = 0, settled = 0, ticking = false;
+  const physics = setInterval(() => {
+    bot.emit('time');
+    if (ticking) bot.emit('physicsTick');
+    if (count && settled === count+1 && delivered.length === count) { settled = 0; next(); }
+  },50);
   // 上一条玩家原话结算后才切换现场，避免下一轮物理刻覆盖正在读取的样本。
   function next() {
     if (count === scenes.length) { fs.writeFileSync(path.join(root,'stop'),''); return; }
     const scene = scenes[count++];
+    if (meal) meal.prepare(scene);
     ticking = !scene.teleported;
     terrain = scene.terrain ?? (() => air);
     if (scene.feet) bot.entity.position.set(...scene.feet);
@@ -67,13 +74,15 @@ async function run(exe, pkg, temp) {
     const child = spawn(exe,[pkg,root,'--vitals-probe'],{ stdio:['ignore','pipe','inherit'], windowsHide:true });
     const lines = createInterface({input:child.stdout});
     lines.on('line',line => {
-      if ((!count && line === 'DFY_LISTENING') || (count && line === 'DFY_EVENT_SETTLED ' + (count+1))) next();
+      if (!count && line === 'DFY_LISTENING') next();
+      if (line.startsWith('DFY_EVENT_SETTLED ')) settled = Number(line.split(' ')[1]);
     });
     const timer = setTimeout(() => child.kill(),15000);
     try {
       assert.equal((await once(child,'close'))[0],0,'host failed: ' + root);
       assert.deepEqual(delivered,scenes.map(scene => ['Alex',scene.answer]));
-      assert.deepEqual(exits,scenes.flatMap((_,i) => [[i+2,'observe','done'],[i+2,'reply','done']]));
+      assert.deepEqual(exits,scenes.flatMap((scene,i) => [[i+2,meal ? 'eat_bread' : 'observe',scene.status ?? 'done'],[i+2,'reply','done']]));
+      if (meal) meal.check(root);
     } finally { clearTimeout(timer); lines.close(); }
   } finally { clearInterval(physics); await bridge.close(); }
 }

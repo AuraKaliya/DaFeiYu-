@@ -4,6 +4,7 @@
 #include "handoff_receipt.hpp"
 #include "support_evidence.hpp"
 #include "effect_evidence.hpp"
+#include "meal_evidence.hpp"
 #include "pipe_exchange.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -721,6 +722,8 @@ std::string partner_request(std::string_view method, std::string_view id, const 
     if (skill == "pickup_drop" && !valid_pickup_request(envelope.at("arguments")))
         throw std::invalid_argument("MC: invalid ground pickup arguments");
     const auto& args = envelope.at("arguments");
+    if (skill == "eat_bread" && (args.size() != 1 || !args.at("sourceMessage").is_number_unsigned() || args.at("sourceMessage") != context.at("order")))
+        throw std::invalid_argument("MC: meal requires the current player message");
     if (skill == "observe" && args.value("mode","") == "chest" && (args.size() != 3 ||
         !args.at("message").is_number_unsigned() || args.at("message") == 0 || args.at("message") > context.at("order") ||
         item_name(args.at("item").get_ref<const std::string&>()).empty()))
@@ -927,11 +930,25 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
         verify_route(result,args,exited);
         if (result.contains("progress")) progress = result.at("progress").dump();
     }
+    const bool meal = skill == "eat_bread";
+    if (!meal && result.contains("meal")) throw std::invalid_argument("MC: meal on unrelated work");
+    if (meal && (exited || result.contains("meal"))) {
+        const auto& proof = result.at("meal");
+        if (args.size() != 1 || args.at("sourceMessage") != context.at("order") ||
+            (!proof.at("before").is_null() && !dimension(proof.at("before").at("dimension"))))
+            throw std::invalid_argument("MC: mismatched meal scope");
+        if (proof.contains("original") && ((exited && result.value("reasonCode","") != "bread_already_attempted") ||
+            !controller_id(proof.at("original").at("controller").get_ref<const std::string&>()) ||
+            proof.at("original").at("work").get_ref<const std::string&>().empty() || proof.at("original").at("work").get_ref<const std::string&>().size() > 128))
+            throw std::invalid_argument("MC: invalid original meal reference");
+        verify_meal(proof,context.at("order"),exited,result);
+    }
     const bool craft_attempted = exited && skill == "craft" && result.at("craftAttempted").get<bool>();
     const bool transferred = chest_transfer && result.contains(field) && result.at(field).value(withdraw ? "withdrawn" : "stored",0) > 0;
-    const bool changed = exited && (chest_transfer ? transferred : skill == "give_item" ? thrown : skill == "pickup_drop" ? picked : skill == "craft" ? verified_craft(result,args,craft_attempted) :
+    const bool changed = exited && (meal ? result.at("meal").at("state") == "verified" : chest_transfer ? transferred : skill == "give_item" ? thrown : skill == "pickup_drop" ? picked : skill == "craft" ? verified_craft(result,args,craft_attempted) :
         result.contains("changes") && verified_changes(result.at("changes")));
-    const bool inventory_attempted = (chest_transfer && result.contains(field) && result.at(field).at("state") == "pending" && result.at(field).at("attempted") == true) ||
+    const bool inventory_attempted = (meal && result.contains("meal") && result.at("meal").at("attempted") == true) ||
+        (chest_transfer && result.contains(field) && result.at(field).at("state") == "pending" && result.at(field).at("attempted") == true) ||
         (skill == "give_item" && result.contains("transfer") && result.at("transfer").at("attemptedClicks") != 0) ||
         (skill == "pickup_drop" && result.contains("pickup") && result.at("pickup").at("approachAttempted") == true);
     return {exited, exited && result.at("status") == "done", attempted, verified, changed, delivery, exited ? result.dump() : std::string{},

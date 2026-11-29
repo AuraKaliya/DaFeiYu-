@@ -517,6 +517,9 @@ void PartnerLoop::submit(std::string_view wake) {
     if (previous_.is_object() && !previous_.empty()) input["previousActivity"] = previous_;
     if (feed_.gap()) input["eventGap"] = true;
     const bool player_message = !facts.empty() && facts.back().at("type") == "player.message";
+    // 提及吃面包的玩家原话携带这项工具，是否授权消费仍由桥接核对整条指令。
+    const auto utterance = player_message ? facts.back().value("text",std::string{}) : std::string{};
+    const bool mentions_meal = utterance.find("吃") != utterance.npos && utterance.find("面包") != utterance.npos;
     const auto binding = Json{{"generation",session_world_},{"order",order}}.dump();
     std::array<std::string,partner_skills.size()> ids;
     std::array<dfy_v2_string_view,partner_skills.size()> visible{};
@@ -536,7 +539,8 @@ void PartnerLoop::submit(std::string_view wake) {
         if (skill.kind == SkillKind::approval_withdraw &&
             (!confirmation_ || !confirmation_->work || !confirmation_->decision.is_null())) continue;
         const auto category = skill.category;
-        const bool direct = skill.name == "follow" || skill.name == "dig_block" || skill.name == "gather_ground";
+        const bool direct = skill.name == "follow" || skill.name == "dig_block" || skill.name == "gather_ground" ||
+            (skill.name == "eat_bread" && mentions_meal);
         if (skill.kind != SkillKind::catalog && !direct && !base_category(category) &&
             !enabled.test(static_cast<std::size_t>(category))) continue;
         ids[count] = partner_tool_id(skill);

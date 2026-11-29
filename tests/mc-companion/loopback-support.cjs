@@ -10,6 +10,7 @@ const { Vec3 } = require('vec3');
 const { launch } = require('../../plugins/mc/bridge/start.cjs');
 const { connect, until } = require('./players.cjs');
 const { checkEffects } = require('./loopback-effects.cjs');
+const { checkMeal } = require('./loopback-meal.cjs');
 
 // 回环服默认只广播系统聊天。本夹具用收到的真实玩家包和连接 UUID 转送原话，并向发言目标转交实际私聊。
 function pairChat(guest, companion) {
@@ -57,11 +58,12 @@ async function run(exe, pkg, temp) {
     const bridgeFile = path.join(root,'bridge.json');
     fs.writeFileSync(bridgeFile,JSON.stringify(config));
     session = await launch(bridgeFile);
-    const bot = session.bot, replies = [], receipts = [], effectReceipts = [];
+    const bot = session.bot, replies = [], receipts = [], effectReceipts = [], mealReceipts = [];
     guest.on('messagestr',text => replies.push(text));
     bot.on('partnerSkillExit',e => {
       if (e.arguments?.mode === 'support') receipts.push(e.result.vitals?.support);
       if (e.arguments?.mode === 'effects') effectReceipts.push(e.result.vitals?.effects);
+      if (e.skill === 'eat_bread') mealReceipts.push(e);
     });
     const companion = await until(() => bot.entity && bot.players.DfyGuestCheck &&
       server.players.find(p => p.username === 'DfyCompanion'),'双角色进入同一地图',30000);
@@ -103,6 +105,15 @@ async function run(exe, pkg, temp) {
       return effectReceipts.at(-1);
     });
     fs.writeFileSync(path.join(root,'effects.json'),JSON.stringify({version:bot.version,questions,effects,replies},null,2));
+    const meal = await checkMeal(server,companion,bot,config,async (question,answer) => {
+      const order = settled+1, firstReply = replies.length;
+      guest.chat(question);
+      await until(() => settled === order && replies.slice(firstReply).includes(answer),'玩家实收进食回执：'+answer);
+      const receipt = mealReceipts.find(e => e.order === order);
+      assert.ok(receipt);
+      return {order,question,answer,work:receipt.work,generation:receipt.generation,controller:receipt.controller,status:receipt.result.status,meal:receipt.result.meal};
+    });
+    fs.writeFileSync(path.join(root,'meal.json'),JSON.stringify({version:bot.version,meal},null,2));
     fs.writeFileSync(path.join(root,'stop'),'');
     await until(() => host.exitCode !== null,'固定模型宿主关闭');
     assert.equal(host.exitCode,0);
