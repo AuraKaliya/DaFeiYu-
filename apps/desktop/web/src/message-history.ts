@@ -1,4 +1,5 @@
-import { ref, shallowRef } from 'vue';
+import { ref, shallowRef, triggerRef } from 'vue';
+import { frameUpdates } from './frame-updates.ts';
 
 type Wire = Record<string, unknown>;
 export interface StoredMessage {
@@ -54,15 +55,18 @@ function stored(value: unknown): value is StoredMessage {
 
 // 一个窗口独立分页和追赶修订，刷新只记加载到的边界，正文始终从数据库重读。
 // 步骤：订阅原实例并固定首屏水位 → 分页或补读 → 验证整页后提交游标及视图。
-export function useMessageHistory() {
-  const rows = shallowRef<readonly StoredMessage[]>([]);
+export function useMessageHistory(frames = frameUpdates()) {
+  const rows = shallowRef<StoredMessage[]>([]);
   const instance = ref(''), conversation = ref(''), more = ref(false), loadingOlder = ref(false), error = ref('');
-  const subscribed = ref(false);
+  const subscribed = ref(false), restoring = ref(false);
   const records = new Map<string, StoredMessage>();
   const lookups = new Map<string, { source: string; submission: string; sent: number; consumers: ReceiptConsumer[] }>();
   const prefix = 'history-' + crypto.randomUUID() + '-';
   let serial = 0, pending: Read | undefined, retryAt = 0;
   let loaded = false, wantOlder = false;
+  let page: { read: Read; updates: StoredMessage[]; at: number; next: string; more: boolean } | undefined;
+  const receiptUpdates = new Set<string>();
+
   let fixed = '0', oldest = '0', applied = '0', latest = '0', changingThrough = '0', restoreOldest = '0';
 
   // 读取上次成功展示的最早位置，同目录的其他逻辑会话不复用它。
@@ -84,7 +88,8 @@ export function useMessageHistory() {
   }
   // 手动翻页优先于后台补读，同一批变化续页时保持其上界。
   function drive(): void {
-    if (pending || performance.now() < retryAt) return;
+    if (pending || page || receiptUpdates.size || performance.now() < retryAt) return;
+    if (frames.busy) { frames.onIdle(drive); return; }
     if (!subscribed.value) request('subscribe');
     else if (!loaded) request('recent', '0', fixed);
     else if (more.value && (wantOlder || (restoreOldest !== '0' && BigInt(oldest) > BigInt(restoreOldest)))) request('older', oldest, fixed);
@@ -95,6 +100,8 @@ export function useMessageHistory() {
   }
   // 原连接失联时保留已读消息，下次先核验实例与提交水位。
   function disconnect(): void {
+    frames.cancelIdle(drive); frames.cancel(work);
+    page = undefined; receiptUpdates.clear();
     pending = undefined; subscribed.value = false; loadingOlder.value = false;
     for (const query of lookups.values()) for (const consume of query.consumers) consume(undefined);
     lookups.clear();
@@ -124,11 +131,61 @@ export function useMessageHistory() {
     lookups.set(id, { source, submission, sent: performance.now(), consumers: [consume] });
     window.chrome.webview.postMessage({ type: 'messages.receipt', version: '1', request: id, conversation: conversation.value, source, submission });
   }
-  // 按持久号排序，只展示已经加载到的历史范围。
-  function publishRows(): void {
-    rows.value = Array.from(records.values()).filter(row => oldest === '0' || BigInt(row.message) >= BigInt(oldest))
-      .sort((a, b) => BigInt(a.message) < BigInt(b.message) ? -1 : 1);
+  // 决策回执始终保留最新版本，迟到的旧页不能覆盖已复查的原件。
+  function retain(row: StoredMessage): void {
+    const previous = records.get(row.message);
+    if (!previous || BigInt(previous.revision) < BigInt(row.revision)) records.set(row.message, row);
   }
+  // 二分定位唯一的持久消息，只更新受影响的一行；翻页以外的查询尊重已展示的历史范围。
+  function show(id: string, historyPage: boolean): void {
+    const row = records.get(id)!;
+    const list = rows.value, position = BigInt(id);
+    let low = 0, high = list.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (BigInt(list[middle].message) < position) low = middle + 1;
+      else high = middle;
+    }
+    if (list[low]?.message === id) list[low] = row;
+    else if (historyPage || (loaded && (oldest === '0' || position >= BigInt(oldest)))) list.splice(low, 0, row);
+  }
+  // 在本页最后一条应用后才提交读取水位，重连可以从上一份完整页继续。
+  function finishPage(read: Read, next: string, hasMore: boolean): void {
+    if (read.kind === 'changes') {
+      applied = hasMore ? next : read.through;
+      if (!hasMore) changingThrough = '0';
+    } else {
+      oldest = next; more.value = hasMore; wantOlder = false;
+      if (read.kind === 'recent') { loaded = true; applied = read.through; }
+      if (!hasMore || BigInt(oldest) <= BigInt(restoreOldest) || restoreOldest === '0') {
+        restoreOldest = '0'; restoring.value = false;
+        try { sessionStorage.setItem(storageKey, JSON.stringify({ conversation: conversation.value, oldest })); } catch { /* 原水位可供下次重读。 */ }
+      }
+    }
+    loadingOlder.value = false;
+  }
+  const work = {
+    // 逐条采用已经验证的分页或原件更新，档案与活动回合共用同一帧预算。
+    edit(): boolean {
+      if (page && page.at < page.updates.length) {
+        const row = page.updates[page.at++];
+        retain(row); show(row.message, page.read.kind !== 'changes');
+      } else {
+        const first = receiptUpdates.values().next();
+        if (!first.done) { receiptUpdates.delete(first.value); show(first.value, false); }
+      }
+      return Boolean(page && page.at < page.updates.length) || receiptUpdates.size > 0;
+    },
+    // 一次发布本帧所有历史更新，整页可见后才提交其水位。
+    publish() {
+      triggerRef(rows);
+      if (page && page.at === page.updates.length) {
+        finishPage(page.read, page.next, page.more);
+        page = undefined;
+      }
+      drive();
+    },
+  };
   // 验证订阅与整页的固定上界、方向和顺序，再按消息号合并最新修订。
   // 步骤：核对原请求 → 绑定或复核逻辑会话 → 合并有效页并推进对应游标。
   function receive(value: unknown): boolean {
@@ -143,7 +200,9 @@ export function useMessageHistory() {
         if (row === null) result = null;
         else if (stored(row) && row.source === lookup.source && row.submission === lookup.submission) {
           const previous = records.get(row.message);
-          if (!previous || BigInt(previous.revision) < BigInt(row.revision)) { records.set(row.message, row); publishRows(); }
+          if (!previous || BigInt(previous.revision) < BigInt(row.revision)) {
+            retain(row); receiptUpdates.add(row.message); frames.add(work);
+          }
           result = records.get(row.message);
         }
       }
@@ -153,7 +212,6 @@ export function useMessageHistory() {
     const read = pending;
     if (!read || read.id !== value.request) return true;
     pending = undefined;
-    loadingOlder.value = false;
     if (value.version !== '1' || typeof value.conversation !== 'string' || !value.conversation ||
         typeof value.instance !== 'string' || !value.instance || !cursor(value.watermark)) { failed(); return true; }
     if (read.kind === 'subscribe' && value.event === 'messages.subscribed') {
@@ -161,6 +219,7 @@ export function useMessageHistory() {
         records.clear(); rows.value = []; loaded = more.value = wantOlder = false;
         oldest = applied = '0';
         restoreOldest = restoredBoundary(value.conversation);
+        restoring.value = restoreOldest !== '0';
       }
       instance.value = value.instance; conversation.value = value.conversation; subscribed.value = true;
       latest = value.watermark; changingThrough = '0';
@@ -179,22 +238,8 @@ export function useMessageHistory() {
         next = position;
       }
       if (value.next !== next) { failed(); return true; }
-      for (const row of value.records) {
-        const previous = records.get(row.message);
-        if (!previous || BigInt(previous.revision) < BigInt(row.revision)) records.set(row.message, row);
-      }
-      if (changes) {
-        applied = value.more ? next : read.through;
-        if (!value.more) changingThrough = '0';
-      } else {
-        oldest = next; more.value = value.more; wantOlder = false;
-        if (read.kind === 'recent') { loaded = true; applied = read.through; }
-        if (!more.value || BigInt(oldest) <= BigInt(restoreOldest) || restoreOldest === '0') {
-          restoreOldest = '0';
-          try { sessionStorage.setItem(storageKey, JSON.stringify({ conversation: conversation.value, oldest })); } catch { /* 正文仍可从原水位读取。 */ }
-        }
-      }
-      publishRows();
+      page = { read, updates: value.records, at: 0, next, more: value.more };
+      frames.add(work);
     }
     error.value = '';
     drive();
@@ -204,5 +249,5 @@ export function useMessageHistory() {
   function earlier(): void { wantOlder = true; drive(); }
   // 用户重试可以直接恢复订阅读取。
   function retry(): void { retryAt = 0; drive(); }
-  return { rows, instance, conversation, subscribed, more, loadingOlder, error, earlier, retry, disconnect, receive, pulse, receipt };
+  return { rows, instance, conversation, subscribed, more, loadingOlder, restoring, error, earlier, retry, disconnect, receive, pulse, receipt };
 }

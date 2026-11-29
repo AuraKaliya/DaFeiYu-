@@ -8,6 +8,15 @@ interface Live<T> {
 }
 type Entry<T> = Live<T> | { key: string; row: StoredMessage; order: bigint };
 
+// 只把原消息、回合或所属回执发生变化的条目交给 DOM，同文的独立原件仍有各自身份。
+export function sameEntry<T>(a: Entry<T>, b: Entry<T>): boolean {
+  if (a.key !== b.key) return false;
+  if ('row' in a || 'row' in b) return 'row' in a && 'row' in b && a.row === b.row;
+  return a.turn === b.turn && a.prompt === b.prompt && a.answers.length === b.answers.length &&
+    a.answers.every((row, at) => row === b.answers[at]) && a.inputs.size === b.inputs.size &&
+    Array.from(a.inputs).every(([id, row]) => b.inputs.get(id) === row);
+}
+
 // 以原实例和业务身份合并已提交正文与最近回合的控制状态，同文的独立提交各保留一行。
 // 步骤：索引当前回合 → 按发送、补充、出队与正式回答关联 → 依持久号插入独立历史消息。
 export function messageTimeline<T extends SnapshotTurn>(rows: readonly StoredMessage[], turns: readonly T[], instance: string, hasOlder = false): Entry<T>[] {

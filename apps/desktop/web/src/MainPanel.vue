@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { isStoredId, useMessageHistory } from './message-history';
-import { messageTimeline } from './message-timeline';
+import { messageTimeline, sameEntry } from './message-timeline';
+import { transcriptWindow } from './transcript-window';
+import { frameList, frameUpdates } from './frame-updates';
 import { readPosition, savePosition } from './history-viewport';
 import MessageTime from './MessageTime.vue';
 import MessageReceipt from './MessageReceipt.vue';
@@ -22,6 +24,7 @@ interface Turn {
   readonly result: Operation; readonly exit: Operation; readonly queuedMessage: string; readonly acceptsInput: boolean; readonly inputs: readonly TurnInput[];
 }
 interface QueuedMessage { readonly session: string; readonly message: string; readonly text: string }
+type Poll = { type: 'dialogue.read'; revision: string; command: string } | { type: 'room.read' };
 interface Receipt { readonly command: string; readonly state: CommandState; readonly storedMessage?: string }
 interface TaskCard { readonly reference: string; readonly goal: string; readonly utcMs: number }
 type Target = Pick<Turn, 'session' | 'turn'>;
@@ -57,12 +60,21 @@ const pending = shallowRef<Pending>();
 const pendingStop = ref('');
 const stopTarget = shallowRef<Target>();
 const transcript = ref<HTMLOListElement>();
-const messages = useMessageHistory();
+const frames = frameUpdates();
+const displayedQueue = frameList<QueuedMessage>(frames, row => row.session + '/' + row.message);
+const messages = useMessageHistory(frames);
 const tasks = shallowRef<readonly TaskCard[]>([]);
 const tasksOpen = ref(false);
 const tasksState = ref<'loading' | 'ready' | 'error'>('loading');
 let taskRequest = '';
-const timeline = computed(() => messageTimeline(messages.rows.value, turns.value, messages.instance.value, messages.more.value));
+const viewport = transcriptWindow(messages.rows);
+const projected = computed(() => {
+  const visible = viewport.view.value;
+  return messageTimeline(visible.rows, visible.newer ? [] : turns.value.slice(-24), messages.instance.value, messages.more.value || visible.start > 0);
+});
+const presented = frameList<(typeof projected.value)[number]>(frames, entry => entry.key, sameEntry);
+const timeline = presented.rows;
+watch(projected, rows => presented.replace(rows), {flush:'sync'});
 const composer = ref<HTMLTextAreaElement>();
 const clearDialog = ref<HTMLDialogElement>();
 const clearTarget = shallowRef<Target>();
@@ -89,7 +101,8 @@ const taskConnection = computed(() => ready.value && messages.subscribed.value &
 const canResumeTask = computed(() => !!taskConnection.value && accepting.value && !queueMode.value && !pending.value);
 const stoppedCurrent = computed(() => !!stopTarget.value && stopTarget.value.session === lastTurn.value?.session && stopTarget.value.turn === lastTurn.value?.turn);
 const canStop = computed(() => ready.value && !pendingStop.value && !stoppedCurrent.value && lastTurn.value?.result === 'pending');
-const canClear = computed(() => accepting.value && !pending.value && !!lastTurn.value);
+const canClear = computed(() => accepting.value && !pending.value && !!lastTurn.value &&
+  (viewport.view.value.newer || timeline.value.some(entry => 'turn' in entry && entry.turn === lastTurn.value)));
 // 区分页面提交、后端收尾与可接纳下一轮，上一轮的结果留在原条目。
 const panelStatus = computed(() => {
   if (shutdown.value === 'exited') return '本体意外退出';
@@ -110,6 +123,7 @@ let request = 0, latestSnapshot = 0;
 let revision = '';
 let refresh = 0;
 const outstanding = new Map<string, WireCommand>();
+const activePolls = new Map<string, { request: string; retryAt: number }>();
 const reconnecting = new Set<string>();
 // 原生命令回执确认的持久号跨刷新保留，同一原件只读回查。
 const storedMessages = new Map<string, string>();
@@ -202,12 +216,23 @@ function readTasks(): void {
 }
 
 // 给当前页面的所有命令使用独立请求身份，便于拒绝其他文档的回包。
-function post(fields: WireCommand | { type: 'dialogue.read'; revision: string; command: string } | { type: 'room.read' }): void {
+function post(fields: WireCommand | Poll): string {
   if ('command' in fields && fields.type !== 'dialogue.read') {
     outstanding.set(fields.command, fields);
     remember();
   }
-  bridge.postMessage({ ...fields, version: '1', request: `${scope}${++request}` });
+  const id = `${scope}${++request}`;
+  bridge.postMessage({ ...fields, version: '1', request: id });
+  return id;
+}
+
+// 同一读口、同一命令至多一份在途观察；迟到回包沿请求号匹配，超时再发。
+function poll(fields: Poll): void {
+  const now = performance.now();
+  for (const [key, read] of activePolls) if (now >= read.retryAt) activePolls.delete(key);
+  const roomRead = fields.type === 'room.read';
+  const key = roomRead ? 'room' : 'dialogue/' + fields.command;
+  if (!activePolls.has(key)) activePolls.set(key, { request: post(fields), retryAt: now + (roomRead ? 1000 : 2000) });
 }
 
 // 查询当前实例的快照与原命令回执，收尾时只观察已绑定的后台。
@@ -219,7 +244,7 @@ function read(): void {
     longWait.value = now - firstStopObservation >= 10000;
     if (now >= nextStopRead) {
       nextStopRead = now + 1000;
-      post({ type: 'dialogue.read', revision, command: '' });
+      poll({ type: 'dialogue.read', revision, command: '' });
     }
     return;
   }
@@ -228,11 +253,11 @@ function read(): void {
     ready.value = false; accepting.value = false; messages.disconnect();
   }
   if (now - roomConfirmed > freshnessMs) roomCurrent.value = false;
-  post({ type: 'dialogue.read', revision, command: pending.value?.id ?? pendingStop.value });
-  if (pending.value && pendingStop.value) post({ type: 'dialogue.read', revision, command: pendingStop.value });
+  poll({ type: 'dialogue.read', revision, command: pending.value?.id ?? pendingStop.value });
+  if (pending.value && pendingStop.value) poll({ type: 'dialogue.read', revision, command: pendingStop.value });
   if (now >= nextRoomRead) {
     nextRoomRead = now + 1000;
-    post({ type: 'room.read' });
+    poll({ type: 'room.read' });
   }
 }
 
@@ -408,6 +433,11 @@ function receive(event: MessageEvent<unknown>): void {
   if (!isRecord(value) || value.version !== '1' || typeof value.request !== 'string' || !value.request.startsWith(scope)) return;
   const sequence = Number(value.request.slice(scope.length));
   if (!Number.isSafeInteger(sequence) || sequence <= 0) return;
+  for (const [key, read] of activePolls) if (read.request === value.request) {
+    activePolls.delete(key);
+    if (key === 'room' && value.event === 'management.error') { receiveRoom(null, sequence); return; }
+    break;
+  }
   if (shutdown.value === 'exited') return;
   if (value.event === 'host.lifecycle') { receiveLifecycle(value); return; }
   if (value.request === shutdownRequest && value.event === 'host.stopping' && value.state === 'stopping') {
@@ -460,6 +490,7 @@ function receive(event: MessageEvent<unknown>): void {
       revision = value.revision;
       turns.value = value.turns;
       queue.value = value.queue;
+      displayedQueue.replace(value.queue);
     }
     if (value.ready) publishConversation(value.accepting, value.revision);
     if (value.ready) messages.pulse(value.messageWatermark);
@@ -529,7 +560,8 @@ function reuseInput(input: TurnInput): void {
 
 // 只操作列表中的原消息，恢复命令由宿主再次核对队首。
 function editQueue(action: 'resume' | 'remove', item: QueuedMessage): void {
-  if (pending.value) return;
+  if (pending.value || !queue.value.some(row => row.session === item.session && row.message === item.message) ||
+      (action === 'resume' && (!queuePaused.value || queue.value[0]?.message !== item.message))) return;
   const id = String(++command);
   pending.value = { id, action };
   notice.value = '';
@@ -576,7 +608,7 @@ function enter(event: KeyboardEvent): void {
 
 // 新消息只在读者位于末尾时自动跟随，补入旧页后固定屏幕中的原条目。
 // 步骤：更新前定位可见条目 → 等 Vue 完成排版 → 按原位置或列表末尾滚动。
-watch(timeline, async () => {
+watch([timeline, messages.restoring], async () => {
   const list = transcript.value;
   if (!list || !list.clientHeight) return;
   const follow = list.scrollHeight - list.clientHeight - list.scrollTop < 24 && !readingEarlier;
@@ -589,8 +621,10 @@ watch(timeline, async () => {
     else {
       const original = list.querySelector<HTMLElement>(`[data-stored-message="${restorePosition.message}"]`);
       if (original) {
-        list.scrollTop += original.getBoundingClientRect().top - list.getBoundingClientRect().top - restorePosition.offset;
-        restorePosition = undefined;
+        const top = list.getBoundingClientRect().top, offset = restorePosition.offset;
+        list.scrollTop += original.getBoundingClientRect().top - top - offset;
+        if (!messages.restoring.value && !frames.busy && Math.abs(original.getBoundingClientRect().top - top - offset) < 2)
+          restorePosition = undefined;
         return;
       }
     }
@@ -604,10 +638,29 @@ let restorePosition: ReturnType<typeof readPosition>;
 // 离开主文档时固定独立窗口中的草稿、未决命令和阅读位置。
 function leaving(): void {
   remember();
-  savePosition(transcript.value, messages.conversation.value);
+  savePosition(transcript.value, messages.conversation.value, viewport.view.value.newer);
 }
 // 用户申请旧页时保持当前阅读位置。
-function earlier(): void { readingEarlier = true; messages.earlier(); }
+function earlier(): void { readingEarlier = true; viewport.earlier(messages.earlier); }
+// 用户明确回到最新时解除固定上界，现有和随后发布的最新行继续跟随底部。
+function showLatest(): void {
+  readingEarlier = false; viewport.latest();
+  const list = transcript.value;
+  if (list) list.scrollTop = list.scrollHeight;
+}
+// 用户离开末尾时固定眼前的阅读范围，后台送达的新消息不挤掉当前锚点。
+function scrolled(): void {
+  const list = transcript.value;
+  if (!restorePosition && list) {
+    if (list.scrollHeight - list.clientHeight - list.scrollTop > 24) viewport.pin();
+    else if (!viewport.view.value.newer) viewport.latest();
+  }
+}
+// 已重读的持久原件进入阅读窗口后，由正式 DOM 的下一次排版恢复像素位置。
+watch(messages.rows, () => {
+  if (restorePosition && restorePosition.conversation === messages.conversation.value) viewport.reveal(restorePosition.message);
+}, {flush:'sync'});
+watch(messages.conversation, (current, previous) => { if (previous && current !== previous) viewport.latest(); });
 watch(() => lastTurn.value?.turn, () => { destination.value = 'current'; });
 watch([tasksOpen, taskConnection], readTasks);
 watch(draft, value => {
@@ -622,6 +675,7 @@ onMounted(() => {
   refresh = window.setInterval(read, 250);
 });
 onUnmounted(() => {
+  messages.disconnect(); presented.close(); displayedQueue.close();
   window.removeEventListener('pagehide', leaving);
   window.clearInterval(refresh);
   bridge.removeEventListener('message', receive);
@@ -654,8 +708,8 @@ onUnmounted(() => {
     </template>
     <h2 class="chat-title">和大肥鱼聊天</h2>
     <section class="conversation-space" aria-label="主会话">
-      <ol ref="transcript" class="transcript" aria-label="对话" aria-live="polite">
-        <li v-if="messages.error.value || messages.more.value" class="history-control">
+      <ol ref="transcript" @scroll="scrolled" class="transcript" aria-label="对话" aria-live="polite">
+        <li v-if="messages.error.value || messages.more.value || viewport.view.value.start" class="history-control">
           <template v-if="messages.error.value"><span role="status">{{ messages.error.value }}</span> <button type="button" @click="messages.retry">重试</button></template>
           <button v-else id="history-earlier" type="button" :disabled="messages.loadingOlder.value" @click="earlier">{{ messages.loadingOlder.value ? '正在读取…' : '查看更早消息' }}</button>
         </li>
@@ -681,6 +735,7 @@ onUnmounted(() => {
           <small v-if="entry.turn.result !== 'pending' && entry.turn.exit === 'pending'" class="turn-status">本轮仍在收尾</small>
         </li>
         </template>
+        <li v-if="viewport.view.value.newer" class="history-control"><button id="history-newer" type="button" @click="viewport.newer">查看较新消息</button> <button id="history-latest" type="button" @click="showLatest">回到最新</button></li>
       </ol>
     </section>
     <details id="old-tasks" class="task-panel" :open="tasksOpen" @toggle="tasksOpen = ($event.currentTarget as HTMLDetailsElement).open">
@@ -699,7 +754,7 @@ onUnmounted(() => {
     <details v-if="queue.length" class="queue-panel" :data-paused="queuePaused" open>
       <summary><strong>待发消息</strong><span>{{ queuePaused ? '已暂停' : '按顺序发送' }} · {{ queue.length }} 条</span></summary>
       <ol class="queue-list" aria-label="等待下一轮的消息">
-        <li v-for="(item, index) in queue" :key="item.message" :data-message="item.message">
+        <li v-for="(item, index) in displayedQueue.rows.value" :key="item.message" :data-message="item.message">
           <span>{{ item.text }}</span>
           <button type="button" class="queue-remove" :disabled="!!pending" :aria-label="`移除第 ${index + 1} 条待发消息`" @click="editQueue('remove', item)">移除</button>
         </li>

@@ -2,10 +2,10 @@ const key = 'dafeiyu.panel.history-position';
 type Position = { conversation: string; message: string; offset: number };
 
 // 刷新只带走逻辑会话、屏幕首条持久号和相对位置，无需保存正文。
-export function savePosition(list: HTMLElement | undefined, conversation: string): void {
+export function savePosition(list: HTMLElement | undefined, conversation: string, hasNewer = false): void {
   if (!list || !conversation || !list.clientHeight) return;
   try {
-    if (list.scrollHeight - list.clientHeight - list.scrollTop < 24) { sessionStorage.removeItem(key); return; }
+    if (!hasNewer && list.scrollHeight - list.clientHeight - list.scrollTop < 24) { sessionStorage.removeItem(key); return; }
     const top = list.getBoundingClientRect().top;
     const first = Array.from(list.querySelectorAll<HTMLElement>('[data-stored-message]')).find(el => el.getBoundingClientRect().bottom > top);
     if (first) sessionStorage.setItem(key, JSON.stringify({ conversation, message: first.dataset.storedMessage,

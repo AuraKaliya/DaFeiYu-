@@ -115,6 +115,11 @@ std::unique_ptr<app::Application> open_fixture(const fs::path& data) {
 // 步骤：收录主人原件 → 追加撤权 → 核对已提交的两项事实 → 保存窗口在该时刻持有的恢复身份。
 void interrupt_revocation(const fs::path& data) {
     auto db=std::make_shared<app::MessageStore>(data);
+    // 给真实窗口准备十六页固定原件，后面的中断消息仍在最新的搜索范围。
+    for (int number=1; number<=384; ++number) {
+        const auto id=std::to_string(number);
+        db->put("desktop","archive-frame-"+id,{{"sender","user"},{"route","send"},{"text","多页档案 "+id}},{{"state","accepted"}});
+    }
     db->put("desktop","interrupted-original",{{"sender","user"},{"route","send"},{"text","重启前待核对的原话"}},
         {{"state","dispatching"},{"instance","previous-fixture"}});
     auto host=open_fixture(data);

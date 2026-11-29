@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryRevocationLabel, useMessageHistory } from '../src/message-history.ts';
 import { messageTimeline } from '../src/message-timeline.ts';
+import { frameUpdates, frameList } from '../src/frame-updates.ts';
+import { transcriptWindow } from '../src/transcript-window.ts';
+import { shallowRef } from 'vue';
 import { originalReceipt, recoverDialogue, rememberDialogue } from '../src/dialogue-recovery.ts';
 
 // 仅凭权限事务留下的原始回执显示实效，投递取消和重启后的未知状态可独立存在。
@@ -26,16 +29,23 @@ function fixture() {
   const sent = [];
   const storage = new Map();
   globalThis.sessionStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
-  globalThis.window = { chrome: { webview: { postMessage: message => sent.push(message) } } };
-  return { sent, storage };
+  const frames = new Map();
+  let frame = 0;
+  globalThis.window = { chrome: { webview: { postMessage: message => sent.push(message) } },
+    requestAnimationFrame: fn => { frames.set(++frame, fn); return frame; }, cancelAnimationFrame: id => frames.delete(id) };
+  // 像浏览器一样只执行本帧开始时已登记的任务，下一批留到下一帧。
+  const tick = () => { const pending = [...frames.values()]; frames.clear(); for (const draw of pending) draw(); };
+  return { sent, storage, tick, frames };
 }
 
 // 覆盖固定快照翻页与新回执交错、重新订阅、乱序回包以及刷新后恢复到首条。
 test('history resumes from applied pages and preserves independent equal messages', () => {
-  const { sent } = fixture();
+  const { sent, tick } = fixture();
   let view = useMessageHistory();
-  const reply = (event, fields, request = sent.at(-1)) => view.receive({ version: '1', event, request: request.request,
-    conversation: 'logical', instance: 'resident', watermark: '5', ...fields });
+  const reply = (event, fields, request = sent.at(-1)) => {
+    view.receive({ version: '1', event, request: request.request, conversation: 'logical', instance: 'resident', watermark: '5', ...fields });
+    tick();
+  };
   view.pulse(undefined);
   reply('messages.subscribed', { watermark: '3' });
   reply('messages.page', { through: '3', next: '2', more: true, records: [sample(3), sample(2)] });
@@ -57,6 +67,114 @@ test('history resumes from applied pages and preserves independent equal message
   reply('messages.page', { through: '5', next: '1', more: false, records: [sample(2),sample(1,4)] });
   assert.equal(view.rows.value.length, 4);
   assert.equal(view.more.value, false);
+});
+
+// 用多帧历史页与交错修订验证积压背压、严格顺序、连接断开和固定预算。
+test('history applies a bounded frame before requesting another page', t => {
+  const {sent, tick, frames} = fixture(), history = useMessageHistory();
+  const receive = (event, data) => history.receive({version:'1', event, request:sent.at(-1).request,
+    conversation:'profile', instance:'host', watermark:'24', ...data});
+  history.pulse(undefined);
+  receive('messages.subscribed',{});
+  const rows = Array.from({length:24}, (_,i) => sample(24-i));
+  receive('messages.page',{through:'24',next:'1',more:false,records:rows});
+  history.pulse('25');
+  assert.equal(history.rows.value.length,0);
+  assert.equal(sent.length,2);
+  assert.equal(frames.size,1);
+  let time = 0;
+  const clock = t.mock.method(performance,'now',() => time += 5);
+  tick();
+  assert.equal(history.rows.value.length,1);
+  clock.mock.restore();
+  let previous = 1;
+  while (history.rows.value.length < 24) {
+    assert.equal(sent.length,2);
+    tick();
+    assert.ok(history.rows.value.length - previous <= 6 && history.rows.value.length > previous);
+    previous = history.rows.value.length;
+  }
+  assert.deepEqual(history.rows.value.map(row => row.message),Array.from({length:24},(_,i)=>String(i+1)));
+  assert.equal(sent.length,3);
+  assert.deepEqual([sent[2].direction,sent[2].cursor,sent[2].through],['changes','24','25']);
+  receive('messages.page',{through:'25',next:'25',more:false,records:[sample(3,25)]});
+  history.disconnect();
+  assert.equal(frames.size,0);
+  tick();
+  assert.equal(history.rows.value[2].revision,'3');
+});
+
+// 窗口轮询与界面编辑总在同一批到达时，待发的首屏与修订读在绘制结束后自行恢复。
+test('render backlog releasing starts an archive fetch without another dialogue poll', () => {
+  const {tick,sent} = fixture(), frames = frameUpdates();
+  const history = useMessageHistory(frames), list = frameList(frames, row => row);
+  list.replace(['1']); history.pulse(undefined);
+  assert.equal(sent.length,0);
+  tick();
+  assert.equal(sent.at(-1).type,'messages.subscribe');
+  list.replace(['2']);
+  history.receive({version:'1',event:'messages.subscribed',request:sent.at(-1).request,
+    conversation:'profile',instance:'host',watermark:'0'});
+  assert.equal(sent.length,1);
+  tick();
+  assert.equal(sent.at(-1).type,'messages.read');
+});
+
+// 活动回合与队列共用帧额度，在途刷新保留最新快照且任何中间帧只渲染一次原身份。
+test('live turns and queued messages share frame work and finish the latest snapshot', () => {
+  const {tick} = fixture(), frames = frameUpdates();
+  const turns = frameList(frames, s => s), queue = frameList(frames, s => s);
+  const original = Array.from({length:12}, (_,i) => String(i));
+  turns.replace(original); queue.replace(original);
+  tick();
+  assert.ok(turns.rows.value.length > 0 && queue.rows.value.length > 0);
+  assert.ok(turns.rows.value.length + queue.rows.value.length <= 6);
+  queue.replace(['obsolete']); queue.replace(['8','2','new']);
+  while (frames.busy) {
+    tick();
+    for (const {rows} of [turns,queue]) assert.equal(new Set(rows.value).size,rows.value.length);
+  }
+  assert.deepEqual(turns.rows.value,original);
+  assert.deepEqual(queue.rows.value,['8','2','new']);
+  turns.replace([]); queue.replace(['late']); turns.close(); queue.close();
+  assert.equal(frames.busy,false);
+});
+
+// 向更早、更新和不重叠窗口移动时，每一个中间绘制也应保持已提交消息的顺序。
+test('displayed archive stays in order on every intermediate navigation frame', () => {
+  const {tick}=fixture(), frames=frameUpdates(), list=frameList(frames,row=>String(row));
+  for(const start of [100,124,100,300,1]){
+    const target=Array.from({length:72},(_,i)=>start+i);
+    list.replace(target);
+    while(frames.busy){
+      tick();
+      assert.ok(list.rows.value.every((id,at,rows)=>!at || id>rows[at-1]));
+    }
+    assert.deepEqual(list.rows.value,target);
+  }
+});
+
+// 对三万条原件计数数组读取，深处定位只访问二分索引和当前三页，原锚仍可往返。
+test('timeline input never walks the full retained archive when navigating or restoring', () => {
+  const data=Array.from({length:30000},(_,i)=>sample(i+1));
+  let reads=0;
+  const source=shallowRef(new Proxy(data,{get(target,property,receiver){
+    if(typeof property==='string' && /^\d+$/.test(property)) ++reads;
+    return Reflect.get(target,property,receiver);
+  }}));
+  const window=transcriptWindow(source);
+  assert.equal(window.view.value.rows.length,72);
+  assert.equal(reads,72);
+  assert.equal(window.view.value.rows.at(-1).message,'30000');
+  reads=0;
+  assert.ok(window.reveal('997'));
+  assert.ok(window.view.value.rows.some(row=>row.message==='997'));
+  assert.ok(reads>=72 && reads<120);
+  window.earlier(()=>assert.fail('should not fetch a cached page'));
+  assert.ok(window.view.value.rows.some(row=>row.message==='997'));
+  window.newer(); window.latest();
+  assert.equal(window.view.value.newer,false);
+  assert.equal(window.view.value.rows.length,72);
 });
 
 // 同一原生回合的新实例和独立消息不会因正文相同而相互覆盖。

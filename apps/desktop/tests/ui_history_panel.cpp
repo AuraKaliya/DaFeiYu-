@@ -173,6 +173,96 @@ void InteractionProbe::start_history(std::wstring_view mode, const std::filesyst
         expect("manual lookup retains the separation of effects without a new submission",R"JS(
             revocationTraffic.length>beforeManualRead && revocationTraffic.every(type=>type==='messages.receipt') && [...document.querySelectorAll('[data-receipt=unknown]')]
                 .some(el=>el.textContent.includes('已撤回记忆读取权') && el.textContent.includes('原消息的投递结果仍未知')))JS");
+        // 用实际渲染的持久号逐帧核对变动，同时连续向旧页移动并固定一个深处的像素锚点。
+        call("measure real transcript frames",L"Runtime.evaluate",{{"returnByValue",true},{"awaitPromise",true},{"expression",R"JS((async()=>{
+            const list=document.querySelector('.transcript'), pick=()=>[...list.querySelectorAll('[data-entry]')];
+            const paint=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+            const contents=elements=>new Map(elements.map(el=>[el.dataset.entry,el.textContent]));
+            let previous=contents(pick()), clickedAt=-Infinity, before=performance.now();
+            const proof={frames:0,peakRows:0,mostAdded:0,mostRemoved:0,mostEdited:0,longestFrameMs:0,pages:0};
+            const end=before+18000;
+            while(performance.now()<end){
+                const at=await paint(), elements=pick(), rows=contents(elements);
+                const ids=elements.filter(el=>el.classList.contains('history-message')).map(el=>BigInt(el.querySelector('[data-stored-message]').dataset.storedMessage));
+                if(rows.size!==elements.length || !ids.every((id,i)=>!i || ids[i-1]<id)) throw Error('repeated or unordered visible row');
+                const added=[...rows.keys()].filter(k=>!previous.has(k)).length;
+                const removed=[...previous.keys()].filter(k=>!rows.has(k)).length;
+                const updated=[...rows].filter(([k,v])=>previous.has(k) && previous.get(k)!==v).length;
+                proof.frames++; proof.peakRows=Math.max(proof.peakRows,rows.size);
+                proof.mostAdded=Math.max(proof.mostAdded,added); proof.mostRemoved=Math.max(proof.mostRemoved,removed);
+                proof.mostEdited=Math.max(proof.mostEdited,updated+Math.max(added,removed));
+                proof.longestFrameMs=Math.max(proof.longestFrameMs,at-before);previous=rows;before=at;
+                const target=elements.find(el=>el.querySelector('p')?.textContent==='多页档案 72');
+                if(target && at-clickedAt>320){
+                    const anchor=target.querySelector('[data-stored-message]')??target;
+                    const top=list.getBoundingClientRect().top;
+                    list.scrollTop+=anchor.getBoundingClientRect().top-top+6;
+                    const first=[...list.querySelectorAll('[data-stored-message]')].find(el=>el.getBoundingClientRect().bottom>top);
+                    if(!first)throw Error('no visible anchor');
+                    sessionStorage.setItem('long-archive-anchor',JSON.stringify([first.dataset.storedMessage,first.getBoundingClientRect().top-top]));
+                    return proof;
+                }
+                const older=document.querySelector('#history-earlier');
+                if(!target && older && !older.disabled && at-clickedAt>320){older.click();clickedAt=at;proof.pages++;}
+            }
+            throw Error('deep history was not reached');
+        })())JS"}},[data](const Json& reply){
+            if (reply.contains("exceptionDetails")) throw std::runtime_error("long transcript navigation did not finish");
+            const auto& result=reply.at("result").at("value");
+            std::ofstream(data/"frame-budget.json")<<result.dump();
+            if (result.at("pages").get<unsigned>()<10 || result.at("peakRows").get<unsigned>()>96 ||
+                result.at("mostEdited").get<unsigned>()>6)
+                throw std::runtime_error("visible transcript exceeded the per-frame or window budget");
+        });
+        call("reload the deep reading position",L"Page.reload",Json::object());
+        call("the real archive reopens at the same durable row and pixel offset",L"Runtime.evaluate",
+            {{"returnByValue",true},{"awaitPromise",true},{"expression",R"JS((async()=>{
+            const end=performance.now()+18000;
+            while(performance.now()<end){
+                const saved=sessionStorage.getItem('long-archive-anchor'),list=document.querySelector('.transcript');
+                if(saved && list){
+                    const [id,y]=JSON.parse(saved), row=list.querySelector('[data-stored-message="'+id+'"]');
+                    if(row && Math.abs(row.getBoundingClientRect().top-list.getBoundingClientRect().top-y)<2 &&
+                        list.querySelector('#history-latest')) return {matched:true};
+                }
+                await new Promise(done=>setTimeout(done,25));
+            }
+            const list=document.querySelector('.transcript'), saved=JSON.parse(sessionStorage.getItem('long-archive-anchor')??'null');
+            const row=saved&&list?.querySelector('[data-stored-message="'+saved[0]+'"]');
+            return {matched:false,saved,position:sessionStorage.getItem('dafeiyu.panel.history-position'),
+                boundary:sessionStorage.getItem('dafeiyu.panel.history'),current:row?row.getBoundingClientRect().top-list.getBoundingClientRect().top:null,
+                newer:!!list?.querySelector('#history-latest'),first:list?.querySelector('[data-stored-message]')?.dataset.storedMessage};
+        })())JS"}},[](const Json& reply){
+            const auto result=reply.at("result").value("value",Json::object());
+            if (!result.value("matched",false)) throw std::runtime_error("restored reading position differs: "+result.dump());
+        });
+        evaluate("return to newly submitted messages without showing a backwards pair",R"JS((async()=>{
+            document.querySelector('#history-latest').click();
+            const end=performance.now()+3000;
+            while(performance.now()<end){
+                await new Promise(resolve=>requestAnimationFrame(resolve));
+                const ids=[...document.querySelectorAll('.history-message [data-stored-message]')].map(el=>BigInt(el.dataset.storedMessage));
+                if(!ids.every((id,i)=>!i || ids[i-1]<id)) return false;
+                if(document.querySelector('.transcript [data-receipt=unknown]')) return true;
+            }
+            return false;
+        })())JS");
+        // 在浏览器桥延迟一份聊天轮询，房间仍走原通道，归还原请求后正常接收回包。
+        evaluate("a slow dialogue poll stays unique while room requests continue",R"JS((async()=>{
+            const bridge=window.chrome.webview, original=bridge.postMessage.bind(bridge), waiting=[];
+            let rooms=0;
+            Object.defineProperty(bridge,'postMessage',{configurable:true,value:fields=>{
+                if(fields.type==='dialogue.read' && !fields.command){waiting.push(fields);return;}
+                if(fields.type==='room.read')rooms++;
+                original(fields);
+            }});
+            await new Promise(resolve=>setTimeout(resolve,1400));
+            Object.defineProperty(bridge,'postMessage',{configurable:true,value:original});
+            waiting.forEach(original);
+            return waiting.length===1 && rooms>=1;
+        })())JS");
+        expect("latest original returns inside a bounded DOM",R"JS(!document.querySelector('#history-latest') &&
+            document.querySelector('.transcript [data-receipt=unknown]') && document.querySelectorAll('.transcript [data-entry]').length<=96)JS");
     }
     next();
 }
