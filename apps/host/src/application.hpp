@@ -81,9 +81,10 @@ class Application {
     BuiltinRoom& room() noexcept { return room_; }
     // 使用直接对话信箱接纳原话，显式私聊可关闭合并待收信件。
     agent::TurnDiagnostics submit_dialogue(const std::string& text, std::optional<std::int64_t> event_utc_ms = {},
-        bool include_mail = true);
+        bool include_mail = true, std::uint64_t source_message = 0);
     // 向用户所见的原回合投递补充，保留有来源的收件回执。
-    agent::InputReceipt append_dialogue(agent::RunId expected, std::string text, std::optional<std::int64_t> event_utc_ms = {});
+    agent::InputReceipt append_dialogue(agent::RunId expected, std::string text, std::optional<std::int64_t> event_utc_ms = {},
+        std::uint64_t source_message = 0);
     // 接纳排在指定可见回合之后的原话，返回独立消息身份。
     DialogueQueueReceipt enqueue_dialogue(agent::RunId after, std::string text, std::optional<std::int64_t> event_utc_ms = {});
     // 仅恢复用户见到的原队首，实际启动仍需等待在途回合退出。
@@ -226,7 +227,7 @@ class Application {
     std::pair<std::string,events::EventId> receive_dialogue(const std::string& text, const char* category);
     // 从新收件或已经接收的队首原信启动主回合。
     agent::TurnDiagnostics begin_dialogue(const std::string& text, events::EventId mail = {}, std::optional<std::int64_t> event_utc_ms = {},
-        bool include_mail = true);
+        bool include_mail = true, std::uint64_t source_message = 0);
     // 在应用推进点核对前驱结果及实际退出，再从队首启动一个新回合。
     void advance_dialogue_queue();
 

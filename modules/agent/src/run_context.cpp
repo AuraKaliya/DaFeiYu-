@@ -190,7 +190,11 @@ void RunContext::append_user_inputs(std::span<const TurnInput> inputs, const mod
         pending->back().source = MessageSource::model;
         pending->back().event_utc_ms = event_time();
     }
-    for (const auto& input : inputs) pending->push_back(sourced_message(MessageSource::human,input.text,input.event_utc_ms));
+    for (const auto& input : inputs) {
+        auto message = sourced_message(MessageSource::human,input.text,input.event_utc_ms);
+        message.source_message = input.source_message;
+        pending->push_back(std::move(message));
+    }
     check_history({*pending});
     pending_ = std::move(pending);
 }

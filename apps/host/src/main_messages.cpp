@@ -83,7 +83,7 @@ Json MainMessages::deliver(std::int64_t id, const Json& envelope, std::int64_t s
             if (text.starts_with(revoke)) change_memory(std::string_view(text).substr(revoke.size()),std::nullopt);
             if (memory_capture_topic(text)) incoming_memory_ = id;
             incoming_dialogue_ = id;
-            const auto start = app_.submit_dialogue(text,utc,!owner_only);
+            const auto start = app_.submit_dialogue(text,utc,!owner_only,static_cast<std::uint64_t>(id));
             run = {start.session,start.turn};
             parent_ = {run,id};
             result["state"] = "accepted";
@@ -92,7 +92,7 @@ Json MainMessages::deliver(std::int64_t id, const Json& envelope, std::int64_t s
             run = {std::stoull(target.at("session").get<std::string>()),std::stoull(target.at("turn").get<std::string>())};
             if (target.at("instance")!=instance_) result["state"] = "stale";
             else if (envelope.at("route")=="append") {
-                const auto received = app_.append_dialogue(run,text,utc);
+                const auto received = app_.append_dialogue(run,text,utc,static_cast<std::uint64_t>(id));
                 native = received.message;
                 if (received.state==agent::InputAdmission::accepted) {
                     appended_[{run.sequence,native}] = id;
@@ -182,11 +182,13 @@ void MainMessages::finish() {
 }
 
 // 队首的下一轮可能已经发生外部效果，必须在启动前提交这个边界。
-void MainMessages::start_queue(std::uint64_t native) {
+std::uint64_t MainMessages::start_queue(std::uint64_t native) {
     if (const auto it = queued_.find(native); it!=queued_.end()) {
         store_->update(it->second,{{"state","dispatching"},{"instance",instance_},{"nativeMessage",std::to_string(native)}});
         retry_.erase(it->second);
+        return static_cast<std::uint64_t>(it->second);
     }
+    return 0;
 }
 // 归还等待项，并将后续回答关联到原入队消息。
 void MainMessages::started_queue(std::uint64_t native, agent::RunId run) {

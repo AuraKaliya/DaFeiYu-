@@ -245,7 +245,7 @@ void dialogue_inputs(const fs::path& run) {
     const auto begun = application.submit_dialogue("第一句话");
     const dfy::agent::RunId id{begun.session,begun.turn};
     check(application.append_dialogue({id.session,id.sequence+1},"错轮").state==dfy::agent::InputAdmission::closed,"stale supplement altered session");
-    const auto receipt = application.append_dialogue(id,"后到的原话");
+    const auto receipt = application.append_dialogue(id,"后到的原话",{},41);
     check(receipt.state==dfy::agent::InputAdmission::accepted && receipt.message,"supplement did not receive message identity");
     const auto deadline = std::chrono::steady_clock::now()+std::chrono::seconds(3);
     while (application.conversation().busy() && std::chrono::steady_clock::now()<deadline) {
@@ -281,13 +281,14 @@ void dialogue_inputs(const fs::path& run) {
     try { dfy::app::replay_trace(altered,id,replay); }
     catch (const std::runtime_error& error) { rejected = std::string_view(error.what())=="replay: dialogue input settlement differs"; }
     check(rejected,"replay accepted a supplement assigned to the wrong model step");
-    for (const std::string mode : {"source","eventUtcMs","tailBody","legacy"}) {
+    for (const std::string mode : {"source","eventUtcMs","channelMessage","tailBody","legacy"}) {
         const auto path = run/("replay-"+mode+".jsonl");
         std::ifstream source(application.trace_file(),std::ios::binary);
         std::ofstream changed(path,std::ios::binary);
         std::string line;
         while (std::getline(source,line)) {
             auto row = nlohmann::json::parse(line);
+            if (mode=="legacy" && row.at("kind")=="dialogue.input_accepted") row.erase("channelMessage");
             if (row.at("kind")=="model.prepared") {
                 auto& messages = row.at("input").at("messages");
                 if (mode=="legacy") {
@@ -297,6 +298,8 @@ void dialogue_inputs(const fs::path& run) {
                     auto status = nlohmann::json::parse(messages.back().at("content").get<std::string>());
                     status.at("asOf").at("event") = 1234;
                     messages.back().at("content") = status.dump();
+                } else if (mode=="channelMessage" && row.at("step")==2) {
+                    row.at("messageEvidence").at(messages.size()-2)[mode] = "42";
                 } else if (mode!="tailBody" && row.at("step")==2) row.at("messageEvidence").at(messages.size()-2)[mode] =
                     mode=="source" ? nlohmann::json("host_status") : nlohmann::json(0);
             }

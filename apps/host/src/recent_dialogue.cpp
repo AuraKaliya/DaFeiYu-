@@ -150,7 +150,6 @@ void MessageStore::clear_recent_dialogue() {
 // 仅对实际收到的主人私聊绑定投影，派生写入失败沿用当前可读原件。
 bool MainMessages::prepare_recent_context(agent::RunOptions& options) {
     if (!recent_summary_ || !incoming_dialogue_ || incoming_task_ || !reply_tools_) return false;
-    options.prompt_message=static_cast<std::uint64_t>(incoming_dialogue_);
     options.summarize_dialogue=[channel=weak_from_this()](std::span<const model::Message> messages) -> std::optional<std::string> {
         if (auto current=channel.lock()) {
             try { return current->store_->summarize_dialogue(messages); }

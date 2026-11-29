@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <thread>
+#include <utility>
 
 namespace {
 using namespace dfy;
@@ -16,8 +17,7 @@ using Json = nlohmann::json;
 void drain(app::Application& application) {
     const auto deadline = std::chrono::steady_clock::now()+std::chrono::seconds(10);
     do {
-        application.advance_plugins();
-        application.conversation().advance();
+        application.advance();
         if (std::chrono::steady_clock::now()>deadline) throw std::runtime_error("pending fixture dialogue");
         std::this_thread::yield();
     } while (application.conversation().busy() || !application.conversation().display().queue.empty());
@@ -28,8 +28,11 @@ void verify(const std::filesystem::path& data) {
     const std::string instance = "1-2-3";
     auto db = std::make_shared<app::MessageStore>(data);
     std::vector<std::pair<std::string,std::optional<std::int64_t>>> seen;
+    std::vector<std::uint64_t> origins;
     app::Application application({},data/"empty",data,model::Backend{[&](const auto&,const model::Request& input) {
-        seen.emplace_back(dfy::test::business_messages(input).back().content,dfy::test::business_messages(input).back().event_utc_ms);
+        const auto& message = dfy::test::business_messages(input).back();
+        seen.emplace_back(message.content,message.event_utc_ms);
+        origins.push_back(message.source_message);
         return model::Response{{model::Role::assistant,"相同的回答"}};
     }});
     application.bind_messages(db,instance,nullptr);
@@ -51,6 +54,9 @@ void verify(const std::filesystem::path& data) {
         seen[1].first!="本轮补充" || seen[1].second!=123 || seen[2].first!="下一轮" || seen[2].second!=456)
         throw std::runtime_error("persistent dialogue changed source time before model input");
     const auto supplement = db->find("desktop","本轮补充").value(), queued = db->find("desktop","下一轮").value();
+    if (!std::cmp_equal(origins[0],db->find("terminal","first")->id) ||
+        !std::cmp_equal(origins[1],supplement.id) || !std::cmp_equal(origins[2],queued.id))
+        throw std::runtime_error("model input lost the original channel message");
     if (supplement.receipt.at("state")!="submitted" || supplement.receipt.at("modelStep")!="2" || queued.receipt.at("state")!="accepted" ||
         queued.receipt.at("turn")==std::to_string(status.turn) || db->find("desktop","移除")->receipt.at("state")!="removed")
         throw std::runtime_error("actual supplement or queue effect missing");

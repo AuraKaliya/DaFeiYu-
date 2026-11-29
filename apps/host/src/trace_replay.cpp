@@ -6,6 +6,7 @@
 #include <dafeiyu/run_loop.hpp>
 #include <dafeiyu/session.hpp>
 #include <algorithm>
+#include <charconv>
 #include <ostream>
 #include <thread>
 
@@ -68,6 +69,19 @@ std::optional<std::int64_t> original_time(const Json& evidence) {
     if (!time.is_number_integer() || (time.is_number_unsigned() && time.get<std::uint64_t>()>INT64_MAX))
         throw std::invalid_argument("replay: invalid event time");
     return time.get<std::int64_t>();
+}
+
+// 从本地证据读取规范的正十进制渠道号，旧 Trace 和未持久化的输入可缺省。
+std::uint64_t original_message(const Json& evidence) {
+    const auto item = evidence.find("channelMessage");
+    if (item==evidence.end()) return 0;
+    const auto& text = item->get_ref<const std::string&>();
+    std::uint64_t id = 0;
+    const auto end = text.data()+text.size();
+    const auto parsed = std::from_chars(text.data(),end,id);
+    if (parsed.ec!=std::errc{} || parsed.ptr!=end || !id || text.front()=='0')
+        throw std::invalid_argument("replay: invalid channel message");
+    return id;
 }
 
 // 从已定位的日志行恢复当时外部提供的状态；普通用户可发送相同 JSON，来源由旁证决定。
@@ -137,6 +151,7 @@ bool matches_request(const model::Request& actual, const RecordedModel& entry) {
         auto& message = request.messages[i];
         const auto& evidence = entry.evidence.at(i);
         if (model::source_name(message.source)!=evidence.at("source").get_ref<const std::string&>()) return false;
+        if (message.source_message!=original_message(evidence)) return false;
         message.event_utc_ms = original_time(evidence);
     }
     return !entry.wire_digest || platform::sha256(model::encode_request_fields(request,entry.thinking))==*entry.wire_digest;
@@ -147,6 +162,7 @@ struct RecordedInput {
     std::size_t after_step;
     std::optional<std::string> state;
     std::uint64_t model_step = 0;
+    std::uint64_t source_message = 0;
 };
 struct RecordedRun {
     std::vector<RecordedModel> models;
@@ -235,7 +251,7 @@ RecordedRun recorded_run(const std::filesystem::path& file, agent::RunId run) {
                 row.at("message") != result.inputs.size()+1) throw std::invalid_argument("replay: invalid dialogue input identity");
             const auto& text = row.at("body").get_ref<const std::string&>();
             if (text.size() > agent::turn_input_byte_limit) throw std::length_error("replay: dialogue input too large");
-            result.inputs.push_back({text,result.models.size(),{}});
+            result.inputs.push_back({text,result.models.size(),{},0,original_message(row)});
         } else if (kind == "dialogue.input_settled") {
             const auto message = row.at("message").get<std::uint64_t>();
             if (!message || message > result.inputs.size() || !result.terminal.is_null()) throw std::invalid_argument("replay: unknown dialogue input");
@@ -329,6 +345,7 @@ void replay_trace(const std::filesystem::path& file, agent::RunId run, std::ostr
             if (!source) throw std::invalid_argument("replay: unknown message source");
             message.source = *source;
             message.event_utc_ms = original_time(origin);
+            message.source_message = original_message(origin);
         }
         history->push_back(std::move(message));
     }
@@ -340,6 +357,7 @@ void replay_trace(const std::filesystem::path& file, agent::RunId run, std::ostr
     if (!evidence.is_null()) {
         options.prompt_source = history->back().source;
         options.prompt_utc_ms = history->back().event_utc_ms;
+        options.prompt_message = history->back().source_message;
     }
     auto prompt = std::move(history->back().content);
     history->pop_back();
@@ -423,7 +441,8 @@ void replay_trace(const std::filesystem::path& file, agent::RunId run, std::ostr
     while (request->exit()->state() == OperationState::pending && std::chrono::steady_clock::now() < until) {
         // 只在原收件所处的请求边界交给正式循环，工具仍按自己的结果与退出推进。
         while (next_input < original.inputs.size() && original.inputs[next_input].after_step == request->diagnostics().model_requests) {
-            const auto receipt = loop.append_input(original.inputs[next_input].text);
+            const auto& input = original.inputs[next_input];
+            const auto receipt = loop.append_input(input.text,{},input.source_message);
             if (receipt.state != agent::InputAdmission::accepted || receipt.message != next_input+1) {
                 admission_differs = true;
                 next_input = original.inputs.size();

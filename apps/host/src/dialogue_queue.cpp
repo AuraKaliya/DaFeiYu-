@@ -94,8 +94,9 @@ void Application::advance_dialogue_queue() {
 
     const auto message = display.queue.front().message;
     try {
-        if (main_messages_) main_messages_->start_queue(message);
-        const auto started = begin_dialogue(display.queue.front().text,display.queue.front().mail,display.queue.front().event_utc_ms);
+        const auto source_message = main_messages_ ? main_messages_->start_queue(message) : 0;
+        const auto& next = display.queue.front();
+        const auto started = begin_dialogue(next.text,next.mail,next.event_utc_ms,true,source_message);
         queued_after_ = agent::RunId{started.session,started.turn};
     } catch (const std::exception&) {
         // 接纳失败保留原文，只有用户显式恢复才会再次尝试。

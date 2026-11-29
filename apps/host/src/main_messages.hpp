@@ -76,8 +76,8 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     void finish();
     // 将存储失败限定为软件事件，正文及 SQL 不进入诊断。
     void storage_failed() const noexcept;
-    // 在实际启动待发项前固定不可随意重放的交付边界。
-    void start_queue(std::uint64_t native);
+    // 在启动待发项前固定交付边界，返回渠道原件号；无持久记录时为零。
+    std::uint64_t start_queue(std::uint64_t native);
     // 关联从队首开始的新回合与原始用户消息号。
     void started_queue(std::uint64_t native, agent::RunId run);
     // 在移除等待项前将该消息的移除事实写盘。

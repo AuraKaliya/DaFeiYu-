@@ -33,6 +33,8 @@ struct TurnInput {
     InputState state = InputState::waiting;
     std::uint64_t model_step = 0;
     std::optional<std::int64_t> event_utc_ms;
+    // 当前档案的渠道原件号，未持久化的输入为零，与本回合收件号独立。
+    std::uint64_t source_message = 0;
 };
 struct InputReceipt {
     InputAdmission state;

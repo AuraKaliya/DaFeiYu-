@@ -10,6 +10,7 @@
 #include <iostream>
 #include <thread>
 #include <semaphore>
+#include <utility>
 
 namespace {
 using namespace dfy;
@@ -235,8 +236,11 @@ void verify(const std::filesystem::path& data) {
     std::atomic_uint calls{0};
     const auto stored = db->find("desktop","safe")->utc_ms;
     std::vector<std::optional<std::int64_t>> times;
+    std::vector<std::uint64_t> origins;
     app::Application application({},data/"plugins",data,model::Backend{[&](const auto&,const model::Request& request) {
-        times.push_back(dfy::test::business_messages(request).back().event_utc_ms);
+        const auto& message = dfy::test::business_messages(request).back();
+        times.push_back(message.event_utc_ms);
+        origins.push_back(message.source_message);
         ++calls;
         return model::Response{{model::Role::assistant,"fixed answer"}};
     }});
@@ -250,6 +254,8 @@ void verify(const std::filesystem::path& data) {
         throw std::runtime_error("safe pending send or paused queue was lost");
     until(application,[&] { return calls==2 && !application.conversation().busy(); });
     if (times.size()!=2 || times[0]!=stored || times[1]!=1234) throw std::runtime_error("restart changed the original input times");
+    if (!std::cmp_equal(origins[0],db->find("desktop","safe")->id) || !std::cmp_equal(origins[1],db->find("desktop","queued")->id))
+        throw std::runtime_error("restart changed the original channel messages");
     if (db->find("desktop","queued")->receipt.at("state")!="accepted") throw std::runtime_error("resumed queue did not start once");
 
     const auto envelope = app::user_envelope("send","locked",{}, {});

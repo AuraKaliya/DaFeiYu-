@@ -124,7 +124,7 @@ MailboxIntakeResult MailboxIntake::advance(bool only_wake) {
 // 在主动对话中纳入一封待收信件，无可接纳信件时沿用原对话文本。
 // 步骤：按同一优先级筛选有限队首 → 尝试同一回合接纳 → 必要时提交原话。
 agent::TurnDiagnostics MailboxIntake::submit_dialogue(const std::string& text, std::optional<std::int64_t> event_utc_ms,
-    bool include_mail) {
+    bool include_mail, std::uint64_t source_message) {
     const auto checks = include_mail ? routes_.size() : 0;
     for (std::size_t checked = 0; checked < checks; ++checked) {
         const auto* route = select(false);
@@ -137,6 +137,8 @@ agent::TurnDiagnostics MailboxIntake::submit_dialogue(const std::string& text, s
     }
     agent::RunOptions options;
     options.prompt_utc_ms = event_utc_ms;
+    // 只有完整真人原话能索引到渠道原件，合封时外层来源仍是信箱。
+    options.prompt_message = source_message;
     return conversation_.submit(text,std::move(options),true,&text,DialogueAudience::owner);
 }
 }
