@@ -48,6 +48,43 @@ node tests/mc-companion/loopback-support.cjs "$build/tests/Debug/dfy_mc_playtest
 
 时间天气场景向当前主世界的角色连接发送真实 1.21.4 协议包，暂时停用测试服定时广播，以便控制每次输入。两次发送 12400 刻，分别开启和关闭随游戏刻推进的日照。天气先没有起止报告，再发开始降雨及雨势 0.25，最后只发停雨。第六轮发送目标每秒 10 刻与游戏刻冻结。固定模型只能依据伙伴观察答复，独立来宾实际收取每条私聊。`conditions.json` 逐轮记录角色解码的源包、地图名、出生代次、原工作和来宾实收。该尝试核对协议报告，真实服务器运行速度及角色脚位的降水均未测量。[回环环境断言](../../tests/mc-companion/loopback-conditions.cjs)
 
+### 普通放置与新旧插件组合
+
+沿用上一节的测试依赖和 `$fixture`、`$build`。运行下列命令只启用普通放置场景。角色出生于 `(0.5,90,0.5)`，来宾明确指定泥土格 `(2,90,0)` 或相邻三格。每轮重置原地形和六块生存建材。来宾实读方块，服端独立读取库存并数实际放置包，回执、模式和原工作保存在该局的 `placement.json`。
+
+```powershell
+$probe = 'tests/mc-companion/loopback-support.cjs'
+$exe = "$build/tests/Debug/dfy_mc_playtest.exe"
+$pkg = "$build/plugins/mc/Debug/mc.companion"
+node $probe $exe $pkg "$fixture/evidence" placement
+```
+
+十轮分别覆盖创造单格和多格、生存单格和多格、第二包抵服时切创造、无效模式包、转头期间改创造、转头期间切出再切回，以及冒险和旁观。除原生服务器切模式外，仅无效值和转头时点由夹具控制。每轮重复提交同一个工作号一次。创造、冒险、旁观、未知和转头时模式改变均为零放置包。生存分别扣一份和三份。第二包已抵服才变更模式时，前两格物理上已经改变，服端只扣第一份建材，第三格留空，原工作报告受阻。
+
+版本交叉场景实际安装所传的 DLL 包，加载指定目录中的桥接，通过固定模型绑定玩家原话和目标，再直接调用原有的 `place` 或 `fill_target`。每局 `placement-dll.json` 记录两端 SHA-256、来宾答复、工作号、方格、库存和发包数。旧版选用 `506e3d5`。将旧源码解到独立目录后构建旧 DLL，即可在当前源码根重跑以下矩阵。
+
+```powershell
+$old = "$fixture/legacy-506e3d5"
+git archive --format=zip --output="$fixture/legacy-506e3d5.zip" 506e3d5
+Expand-Archive -LiteralPath "$fixture/legacy-506e3d5.zip" -DestinationPath $old -Force
+Push-Location $old
+try {
+  cmake --preset windows-tests
+  cmake --build $build --config Debug --target dfy_mc_companion
+} finally { Pop-Location }
+$oldPkg = "$old/$build/plugins/mc/Debug/mc.companion"
+$oldBridge = "$old/plugins/mc/bridge"
+foreach ($mode in 'survival','creative') {
+  foreach ($entry in '','fill-') {
+    node $probe $exe $pkg "$fixture/evidence" "placement-dll-current-$entry$mode"
+    node $probe $exe $oldPkg "$fixture/evidence" "placement-dll-old-dll-$entry$mode"
+    node $probe $exe $pkg "$fixture/evidence" "placement-dll-old-bridge-$entry$mode" $oldBridge
+  }
+}
+```
+
+当前 DLL 配当前桥接、旧 DLL 配当前桥接，在生存模式分别发出一包或三包，库存六减为五或三；在创造模式均为零包、目标保留空气。当前 DLL 配旧桥接时，只读检查无法确认支持对应生存策略，两种模式与两个技能均不提交，来宾得到明确说明。旧 DLL 的多格回执使用浅层逐格耗料及修订，支持重查原工作。[实际放置与版本断言](../../tests/mc-companion/loopback-placement.cjs)
+
 ### 体验资源与观察插件
 
 源码中运行 `./tests/mc-companion/prepare-appearance.ps1 -FixtureRoot D:/DaFeiYu-MC-Test` 会核验原 PNG，把图片与本机资源包写入体验根目录的 `appearance`。已有且匹配的图片可离线使用。源码和服端夹具不分发该 PNG。[角色素材来源与散列](第三方软件与素材许可.md#mc-体验素材)

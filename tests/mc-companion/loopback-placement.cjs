@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -29,13 +29,14 @@ async function checkPlacement(server, actor, bot, guest, config, root) {
     await until(() => bot.players[owner.username]?.entity?.uuid === owner.uuid,'伙伴观察到来宾本人');
     for (const cell of cells) await server.setBlock(server.overworld,cell.offset(0,-1,0),server.registry.blocksByName.stone.defaultState);
     for (const [mode,skill,switchAt] of [[1,'place'],[1,'fill_target'],[0,'place'],[0,'fill_target'],[0,'fill_target',2],
-      [7,'place'],[0,'place','look'],[0,'place','round_trip']]) {
+      [7,'place'],[0,'place','look'],[0,'place','round_trip'],[2,'place'],[3,'place']]) {
       const count = skill === 'place' ? 1 : 3, targets = cells.slice(0,count);
       for (const cell of cells) await server.setBlock(server.overworld,cell,server.registry.blocksByName.air.defaultState);
       actor.setGameMode(mode === 7 ? 0 : mode);
       if (mode === 7) actor._client.write('game_state_change',{reason:3,gameMode:7});
       actor.inventory.updateSlot(slot,new Item(type,6));
-      await until(() => bot.game.gameMode === (mode === 1 ? 'creative' : 'survival') && bot.heldItem?.count === 6 &&
+      const supported = ['survival','creative','adventure','spectator'];
+      await until(() => bot.game.gameMode === (supported[mode] ?? 'survival') && bot.heldItem?.count === 6 &&
         cells.every(p => bot.blockAt(p)?.name === 'air' && guest.blockAt(p)?.name === 'air'),'两角色看到同一空地、当前模式及建材');
       const first = seen.length, question = count === 1 ? '请在旁边这一格放泥土。' : '请把旁边这三格用泥土补好。';
       const incoming = once(bot._client,'playerChat',{signal:AbortSignal.timeout(3000)});
@@ -90,11 +91,54 @@ async function checkPlacement(server, actor, bot, guest, config, root) {
     assert.deepEqual(interrupted.serverBlocks,['dirt','dirt','air']);
     assert.equal(interrupted.after,5);
     assert.deepEqual(interrupted.result.cells.map(c => c.status),['placed','blocked']);
-    for (const [i,reason] of ['placement_mode_unknown','placement_requires_survival','placement_mode_changed'].entries()) {
+    for (const [i,reason] of ['placement_mode_unknown','placement_requires_survival','placement_mode_changed','placement_requires_survival','placement_requires_survival'].entries()) {
       const r = rounds[5+i];
       assert.deepEqual([r.result.status,r.result.reasonCode,r.packets.length,r.after,r.serverBlocks[0]],['blocked',reason,0,6,'air']);
     }
   } finally { actor._client.removeListener('block_place',wire); }
 }
 
-module.exports = {checkPlacement};
+// 用指定的新旧 DLL 和 Bridge 实际完成一轮授权对话，保存两端二进制或源文件指纹和服务端实效。
+// 步骤：准备原格与真实建材 → 玩家绑定一个坐标并发出普通放置 → 核对实收、实际包数及旁人见到的方块。
+async function checkPlacementDll(server, actor, bot, guest, ask, root, pkg, scenario, alternateBridge) {
+  const point = new Vec3(2,90,0), slot = 36+actor.heldItemSlot;
+  const creative = scenario.endsWith('-creative'), oldBridge = scenario.includes('-old-bridge-');
+  const fill = scenario.includes('-fill-'), points = fill ? [point,new Vec3(2,90,1),new Vec3(1,90,1)] : [point];
+  const owner = server.players.find(p => p.uuid === guest.player.uuid);
+  actor._client.write('spawn_entity',{...owner.getSpawnPacket(),type:server.registry.entitiesByName.player.id});
+  const Item = require('prismarine-item')(server.registry);
+  for (const p of points) {
+    await server.setBlock(server.overworld,p.offset(0,-1,0),server.registry.blocksByName.stone.defaultState);
+    await server.setBlock(server.overworld,p,server.registry.blocksByName.air.defaultState);
+  }
+  actor.setGameMode(creative ? 1 : 0);
+  actor.inventory.updateSlot(slot,new Item(server.registry.itemsByName.dirt.id,6));
+  await until(() => bot.players[owner.username]?.entity?.uuid === owner.uuid && bot.heldItem?.count === 6 &&
+    bot.game.gameMode === (creative ? 'creative' : 'survival') && bot.blockAt(point)?.name === 'air','双方核对原话现场与建材');
+  let packets = 0;
+  const wire = () => ++packets;
+  actor._client.on('block_place',wire);
+  try {
+    const expected = oldBridge ? '当前桥接没有确认支持生存放置，未提交任何方格。' : creative ?
+      '我现在不是生存模式，没有提交放置。' : fill ? '三格都已补好，泥土从六块减到三块。' : '指定格已经放好，泥土从六块减到五块。';
+    const turn = await ask(fill ? '请用泥土补上这三格：2 90 0、2 90 1、1 90 1。' : '请用一块泥土补上坐标 2 90 0 这一格。',expected);
+    const used = !oldBridge && !creative;
+    const blocks = await Promise.all(points.map(async p => (await server.overworld.getBlock(p)).name)), stock = actor.inventory.slots[slot].count;
+    assert.deepEqual(blocks,points.map(() => used ? 'dirt':'air'));
+    assert.deepEqual(points.map(p => guest.blockAt(p).name),blocks);
+    assert.deepEqual([stock,packets],[used ? 6-points.length : 6,used ? points.length : 0]);
+    const sha256 = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    const bridgeDir = alternateBridge ?? path.join(__dirname,'../../plugins/mc/bridge');
+    const trace = fs.readFileSync(path.join(root,'trace','events.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    const action = trace.find(row => row.kind === 'mail.received' && row.category === 'mc.partner.action' &&
+      row.body.order === turn.order && row.body.skill === (fill ? 'fill_target':'place'));
+    assert.ok(action?.body.bridgeWork);
+    assert.equal(action.body.result.status,used ? 'done':'blocked');
+    if (!used) assert.equal(action.body.result.reasonCode,oldBridge ? 'placement_policy_unavailable':'placement_requires_survival');
+    fs.writeFileSync(path.join(root,'placement-dll.json'),JSON.stringify({scenario,...turn,packets,blocks,stock,
+      work:action.body.bridgeWork,result:action.body.result,
+      dll:sha256(path.resolve(pkg,'dfy_mc_companion.dll')),bridge:sha256(path.resolve(bridgeDir,'placement.cjs'))},null,2));
+  } finally { actor._client.removeListener('block_place',wire); }
+}
+
+module.exports = {checkPlacement,checkPlacementDll};

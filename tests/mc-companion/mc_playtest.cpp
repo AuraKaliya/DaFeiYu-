@@ -1143,6 +1143,62 @@ dfy::model::Response meal_answer(const nlohmann::json& result) {
     throw std::runtime_error("meal: missing receipt evidence");
 }
 
+// 在玩家明示的一格上绑定目标并使用当轮普通放置能力，按版本和实际扣料向游戏来宾答复。
+dfy::model::Response placement_policy_sample(const dfy::model::Request& request) {
+    using namespace dfy::model;
+    using Json = nlohmann::json;
+    const auto& last = request.messages.back();
+    const Json target{{"x",2},{"y",90},{"z",0}};
+    const auto tool = [&](std::string_view suffix) { return std::ranges::find_if(request.tools,[&](const auto& def) { return def.name.ends_with(suffix); }); };
+    const auto call = [&](std::string_view suffix, std::string id, Json args) -> Response {
+        const auto member = tool(suffix);
+        if (member == request.tools.end()) throw std::runtime_error("placement fixture missing tool");
+        return {{Role::assistant,"",{{std::move(id),member->name,args.dump()}}},FinishReason::tool_calls};
+    };
+    const auto place = [&](bool several) {
+        if (several) return call("_fill_target","place",{{"block","dirt"}});
+        auto args = target; args["block"] = "dirt";
+        return call("_place","place",args);
+    };
+    const auto answer = [&](const Json& result) -> Response {
+        if (result.value("status","") == "accepted") return {{Role::assistant,R"({"internal":"waiting for placement exit"})"}};
+        if (result.value("reasonCode","") == "placement_policy_unavailable")
+            return call("_reply","report-policy",{{"text","当前桥接没有确认支持生存放置，未提交任何方格。"},{"finish",true}});
+        if (result.value("reasonCode","") == "placement_requires_survival") return {{Role::assistant,"我现在不是生存模式，没有提交放置。"}};
+        if (result.value("placed",false) && result.at("materialBefore") == 6 && result.at("materialAfter") == 5)
+            return {{Role::assistant,"指定格已经放好，泥土从六块减到五块。"}};
+        if (result.value("status","") == "done" && result.contains("cells") && result.at("cells").size() == 3 &&
+            std::ranges::all_of(result.at("cells"),[](const auto& cell) { return cell.at("status") == "placed"; }) &&
+            result.at("cells").front().at("material").at("before") == 6 && result.at("cells").back().at("material").at("after") == 3)
+            return {{Role::assistant,"三格都已补好，泥土从六块减到三块。"}};
+        throw std::runtime_error("unexpected placement receipt: "+result.dump());
+    };
+    if (last.role == Role::user) {
+        const auto input = Json::parse(last.content);
+        if (input.at("trigger") == "motion.finished" && (primary_receipt(input).at("skill") == "place" || primary_receipt(input).at("skill") == "fill_target"))
+            return answer(primary_receipt(input).at("result"));
+        const auto text = input.at("events").empty() ? std::string{} : input.at("events").back().value("text","");
+        const bool several = text == "请用泥土补上这三格：2 90 0、2 90 1、1 90 1。";
+        if (several || text == "请用一块泥土补上坐标 2 90 0 这一格。") {
+            const auto order = input.at("events").back().at("sequence");
+            auto cells = Json::array({target});
+            if (several) { auto next = target; next["z"] = 1; cells.push_back(next); next["x"] = 1; cells.push_back(next); }
+            return call("_task_update","target",{{"goal","用泥土补上指定空格"},{"next","continue"},{"target",{{"message",order},{"cells",cells}}}});
+        }
+        if (input.at("trigger") == "skills.expanded") return place(input.at("task").at("target").at("cells").size() == 3);
+    } else if (last.role == Role::tool) {
+        const auto result = Json::parse(last.content.substr(last.content.find('{')));
+        if (last.tool_call_id == "target") {
+            const auto& cells = result.at("task").at("target").at("cells");
+            if (cells.empty() || cells.front() != target) throw std::runtime_error("placement target was not bound");
+            const bool several = cells.size() == 3;
+            return tool(several ? "_fill_target" : "_place") != request.tools.end() ? place(several) : call("_skills","disclose",{{"categories",{"place"}}});
+        }
+        if (last.tool_call_id == "place") return answer(result);
+    }
+    return {{Role::assistant,R"({"internal":"waiting for scoped placement"})"}};
+}
+
 // 根据游戏原包分别回答时间、区域天气和服务器设置，保留本地降水及现实倒计时的不确定性。
 dfy::model::Response conditions_answer(std::string_view subject, const nlohmann::json& result) {
     using namespace dfy::model;
@@ -1594,7 +1650,7 @@ int wmain(int argc, wchar_t** argv) {
             mode == L"--handoff-late-probe" || mode == L"--handoff-progress-probe" || mode == L"--handoff-feedback-probe" ||
             mode == L"--handoff-stale-feedback-probe" || mode == L"--handoff-partial-probe" || mode == L"--handoff-other-probe";
         const bool vitals = mode == L"--vitals-probe" || mode == L"--air-episode-probe";
-        const bool partner = wall || gap_group || follow || door || materials || fill_four || water || layered || craft || pickup || ground_pickup || handoff || mode == L"--partner-probe" || vitals;
+        const bool partner = wall || gap_group || follow || door || materials || fill_four || water || layered || craft || pickup || ground_pickup || handoff || mode == L"--partner-probe" || mode == L"--placement-policy-probe" || vitals;
         if (argc != 3 && !partner) throw std::invalid_argument("package and playtest directory required");
         const std::filesystem::path root = argv[2];
         app::ApplicationRunConfig run;
@@ -1614,6 +1670,7 @@ int wmain(int argc, wchar_t** argv) {
             [partner,wall,gap_group,follow,door,materials,fill_four,combined,water,layered,resupply,craft,pickup,ground_pickup,handoff,gather_handoff,eight,ask,gap,root,mode](const auto&, const auto& formal) {
                 const auto request = dfy::mc_test::scenario_request(formal);
                 if (eight) return eight_stone_sample(request);
+                if (mode == L"--placement-policy-probe") return placement_policy_sample(request);
                 if (mode == L"--vitals-probe" || mode == L"--air-episode-probe") return vitals_sample(request);
                 if (gather_handoff) return gather_handoff_sample(request);
                 if (handoff) return handoff_sample(request,mode,root);
