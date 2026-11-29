@@ -1,31 +1,15 @@
-#include "management/resident.hpp"
+#include "resident_process.hpp"
 #include <windows.h>
 #include <fstream>
 #include <iostream>
 
 namespace {
 using namespace dfy;
-using namespace std::chrono_literals;
 using Json = nlohmann::json;
 namespace fs = std::filesystem;
 
 // 报告正式本体的协议响应与持有的原进程不一致。
 void check(bool ok, const char* reason) { if (!ok) throw std::runtime_error(reason); }
-
-// 故障时只清理本用例创建且仍在运行的独立后台。
-struct Child {
-    PROCESS_INFORMATION process{};
-    // 归还本用例的线程与进程句柄，正常路径已通过原实例协议退出。
-    ~Child() {
-        if (process.hThread) CloseHandle(process.hThread);
-        if (!process.hProcess) return;
-        if (WaitForSingleObject(process.hProcess,0)==WAIT_TIMEOUT) {
-            TerminateProcess(process.hProcess,2);
-            WaitForSingleObject(process.hProcess,5000);
-        }
-        CloseHandle(process.hProcess);
-    }
-};
 
 // 通过已握手的原观察者读取或保存配置。
 Json call(const fs::path& data,const std::string& client,Json body) {
@@ -37,20 +21,7 @@ Json call(const fs::path& data,const std::string& client,Json body) {
 // 步骤：隐藏启动指定二进制 → 等待匹配进程就绪 → 核对保存或重启应用 → 停止并等待原进程。
 std::string run(const fs::path& binary,const fs::path& root,const std::string& previous) {
     const auto config=root/"offline.json", packages=root/"packages", profile=root/"user data";
-    auto args=L"\""+binary.wstring()+L"\" --host \""+config.wstring()+L"\" --plugins \""+packages.wstring()+L"\" --data \""+profile.wstring()+L"\"";
-    Child child;
-    STARTUPINFOW startup{sizeof(STARTUPINFOW)};
-    check(CreateProcessW(binary.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&child.process),
-        "could not launch the formal resident");
-    const auto deadline=std::chrono::steady_clock::now()+25s;
-    for (;;) {
-        try {
-            const auto state=management::resident_request(profile,{{"op","status"}});
-            if (state.at("pid")==child.process.dwProcessId && state.at("state")=="running") break;
-        } catch (const std::system_error&) {}
-        check(std::chrono::steady_clock::now()<deadline && WaitForSingleObject(child.process.hProcess,20)==WAIT_TIMEOUT,
-            "formal resident did not become ready");
-    }
+    test::ResidentProcess child(binary,config,packages,profile);
     const auto definition=management::startup_identity(config,packages,{});
     const auto one=management::connect_resident(profile,definition), two=management::connect_resident(profile,definition);
     const Json read{{"type","settings.read"},{"owner","host"},{"instance",one.instance}};
@@ -74,10 +45,7 @@ std::string run(const fs::path& binary,const fs::path& root,const std::string& p
     }
     const Json state{{"type","state.read"},{"topic","run"}};
     check(call(profile,two.client,state).at("run").is_null(),"formal settings access started a conversation");
-    (void)management::request_stop(profile,one.instance,one.client,nullptr);
-    DWORD code=1;
-    check(WaitForSingleObject(child.process.hProcess,10000)==WAIT_OBJECT_0 && GetExitCodeProcess(child.process.hProcess,&code) && code==0,
-        "original resident did not exit normally");
+    child.stop(one.client);
     return one.instance;
 }
 }
