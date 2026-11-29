@@ -1,4 +1,5 @@
 #include <dafeiyu/run_context.hpp>
+#include "context_capacity_error.hpp"
 #include <dafeiyu/utf8.hpp>
 #include <algorithm>
 #include <limits>
@@ -92,7 +93,7 @@ std::size_t RunContext::project(model::Request& input, int head_delta, std::opti
             compressed = fit_context_request(with_observation,window_,head_delta,summarize);
             input = std::move(with_observation);
             observation_projected_ = true;
-        } catch (const std::length_error&) {
+        } catch (const ContextCapacityExceeded&) {
             // 原观察留给下一次有容量的决策，当前照常准备用户请求。
         }
     }

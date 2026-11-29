@@ -96,6 +96,7 @@
 | Agent-恢复-2 | <a id="agent-恢复-2"></a>普通对话和工具思考会话可归档已经完成的原轮次 | 两类会话各完成 515 轮，近期原话、工具调用结果配对及原件索引保留。计费按真正编码的字段。 | `38a2c48`、`5f009ff`，[容量回放](../../modules/agent/tests/loop_projection.cpp) |
 | Agent-恢复-3 | <a id="agent-恢复-3"></a>满额工作索引与换绑后的迟到实效沿原号结算 | 回归做到第 45 次修订、第 390 个工作；全部 128 槽未决时拒绝新动作，旧工作仍能收尾。游戏断线重连后原玩家实收只记一次。 | `4bc1ccf`、`c9f7f94`、`462d59e`，[原索引](../../apps/host/tests/binding_works.cpp) · [原绑定回执](../../tests/mc-companion/mc_plugin_partner.cpp) |
 | Agent-恢复-4 | <a id="agent-恢复-4"></a>请求准备期间停止后，保留原回执和未带入的补充 | 首轮未接纳时保留下一个回合号。后续请求在状态采样、检查点或 Trace 采集期间停止，已有工具实效保持可查。 | 截止与显式取消两种情况下，固定后端调用均从两次降为一次。补充保留原号和具体未带入原因。[提交边界](../设计/Agent循环与上下文设计.md#冻结决策与状态查询) · [工具批次](../../tests/agent/session_tool_loop.cpp) |
+| Agent-恢复-5 | <a id="agent-恢复-5"></a>未带入的补充区分宿主请求限额、模型响应失败和检查点失败 | 未带入状态沿原消息查回，失败阶段沿原回合诊断核对。用户另行发送后按新消息号查投递。 | 超过 8 MiB 的固定回复与 1 MiB 补充组包对照，固定后端均只收到原请求。[持久回执](../../apps/host/tests/persistent_dialogue.cpp) · [输入边界](../../modules/agent/tests/turn_input.cpp) |
 | Agent-重放-1 | <a id="agent-重放-1"></a>重放恢复录制时实际工具目录顺序 | Debug、Release 各核对三份原游戏回合，记录中的模型输入、工具和退出可对照。 | `8fce20e`，[离线重放](../../apps/host/src/trace_replay.cpp) · [入口回归](../../tests/application/application_lifecycle.cpp) |
 
 ## 待决策

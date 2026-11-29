@@ -1,5 +1,6 @@
 #include <dafeiyu/run_loop.hpp>
 #include "decision_query.hpp"
+#include "context_capacity_error.hpp"
 #include <dafeiyu/plan_protocol.hpp>
 #include <dafeiyu/session.hpp>
 #include <dafeiyu/utf8.hpp>
@@ -736,7 +737,7 @@ struct RunLoopState {
                 if (planning_request) start_model(); else advance_plan();
             }
             finish();
-        } catch (const std::length_error&) {
+        } catch (const ContextCapacityExceeded&) {
             record->settle_inputs(InputState::limit);
             fail(std::current_exception()); try { finish(); } catch (...) {}
         } catch (...) { fail(std::current_exception()); try { finish(); } catch (...) {} }
