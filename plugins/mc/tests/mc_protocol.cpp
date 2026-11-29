@@ -240,6 +240,24 @@ void conditions_protocol() {
     if (!read().arrived) throw std::runtime_error("current game mode observation lost");
     result["gameMode"]["sampledAtMs"] = 10001; rejects(read);
     result["gameMode"] = {{"value","unknown"},{"source","default"}}; rejects(read); result.erase("gameMode");
+    command["arguments"]["mode"] = "rest";
+    if (Json::parse(read().payload).at("reasonCode") != "rest_unavailable") throw std::runtime_error("old bridge supplied bed survey");
+    const Json foot{{"x",1},{"y",90},{"z",0}}, head{{"x",2},{"y",90},{"z",0}};
+    result["rest"] = {{"observation","weather"},{"generation",world},{"dimension","overworld"},{"source","client.blockStates"},
+        {"center",foot},{"radius",4},{"vertical",2},{"cells",405},{"unknownCells",0},{"complete",1},{"fragments",0},{"fragment",nullptr},{"danger","unknown"},
+        {"nearest",{{"block","red_bed"},{"foot",foot},{"head",head},{"facing","east"},{"footOccupied",false},{"headOccupied",false}}}};
+    if (!read().arrived || read().changed) throw std::runtime_error("validated bed observation lost");
+    auto& rest = result["rest"];
+    rest["danger"] = "safe"; rejects(read); rest["danger"] = "unknown";
+    rest["unknownCells"] = 404; rejects(read); rest["unknownCells"] = 0;
+    rest["nearest"]["facing"] = "west"; rejects(read); rest["nearest"]["facing"] = "east";
+    rest["generation"] = "old"; rejects(read); rest["generation"] = world;
+    rest["complete"] = 0; rest["nearest"] = nullptr; rest["fragments"] = 1;
+    rest["fragment"] = {{"cell",foot},{"block","red_bed"},{"part","foot"},{"facing","east"},{"reason","unloaded"}};
+    rejects(read); rest["unknownCells"] = 1;
+    if (!read().arrived) throw std::runtime_error("missing bed mate lost");
+    rest["fragment"]["reason"] = "outside"; rejects(read);
+    command["arguments"]["mode"] = "world_conditions"; rejects(read); result.erase("rest");
     sample["clock"] = {{"state","reported"},{"source","update_time"},{"sampledAtMs",70},{"tickDayTime",false},{"dayTick",12400}};
     rejects(read);
     sample["clock"]["state"] = "old_report";

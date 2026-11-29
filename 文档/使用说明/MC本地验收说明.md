@@ -109,6 +109,20 @@ node $probe $exe $pkg "$fixture/evidence" game-mode-dll-old-bridge "$modeOld/plu
 
 每局 `game-mode-dll.json` 保存 DLL 与桥接指纹、版本、原话、来宾答复、工作号、实际包和服端前后读数。面包成功路径使用受控进食响应，默认回环局可复核原服不回应使用的情形。[回环模式断言](../../tests/mc-companion/loopback-game-mode.cjs)
 
+### 玩家查床与休息条件
+
+沿用上面的回环服、固定模型宿主和 `$modeOld` 旧源码。基线使用原有的按注册名搜索读口，当前与旧桥接对照均由来宾真实发问，经正式 DLL、当轮工具和游戏私聊往返。
+
+```powershell
+node $probe $exe $pkg "$fixture/evidence" rest-baseline
+node $probe $exe $pkg "$fixture/evidence" rest
+node $probe $exe $pkg "$fixture/evidence" rest-old-bridge "$modeOld/plugins/mc/bridge"
+```
+
+来宾问“附近有没有床？”及“现在有条件休息吗？”。床尾 `(1,90,1)` 和床头 `(2,90,1)` 都朝东。普通搜索能列出两格红床坐标，`rest-baseline.json` 保存原读口缺少配对和范围覆盖的记录。正式休息观察扫描 405 格，游戏内十轮依次核对空场地、仅有床尾、完整空床、6000 刻、14000 刻、时刻超过五秒、两半占用不一致、两半均占用、红尾蓝头、卸载西北相邻区块。最后一次确有 80 格未读，玩家获知尚有地形缺失。旧桥接在空地及已放置床尾两轮都反馈缺少所问数据。
+
+各局的 `rest.json` 记录原话、私聊实收、原工作号、床格数据、时刻来源和最终脚位。十二轮合计无方块交互、放置、使用、挖掘、挥手或实际位移。已知时刻与空床共同出现时仍保留危险和入睡资格未知。下界、朝向冲突和超出窗口的另一半另由固定传输验证。[回环游戏断言](../../tests/mc-companion/loopback-rest.cjs) · [床格测试](../../plugins/mc/tests/rest-survey.test.cjs)
+
 ### 体验资源与观察插件
 
 源码中运行 `./tests/mc-companion/prepare-appearance.ps1 -FixtureRoot D:/DaFeiYu-MC-Test` 会核验原 PNG，把图片与本机资源包写入体验根目录的 `appearance`。已有且匹配的图片可离线使用。源码和服端夹具不分发该 PNG。[角色素材来源与散列](第三方软件与素材许可.md#mc-体验素材)

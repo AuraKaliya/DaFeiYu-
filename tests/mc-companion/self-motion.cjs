@@ -13,6 +13,7 @@ const { Position } = require('../../plugins/mc/tests/test-position.cjs');
 const { mealTransport } = require('./meal-transport.cjs');
 const { conditionScenes } = require('./conditions-scenes.cjs');
 const { gameModeTransport } = require('./game-mode-scenes.cjs');
+const { restScenes } = require('./rest-scenes.cjs');
 
 // 让固定玩家向实际伙伴询问接地和下落，游戏替身只产生聊天、物理刻和最终私聊。
 // 步骤：连接正式桥接、DLL 和固定模型 → 依次改变现场并注入原话 → 核对每轮技能和玩家实收。
@@ -37,7 +38,7 @@ async function run(exe, pkg, temp, variant) {
   const bridge = await openBridge(channel,world,inbox,key,{ partner, close:() => partner.close() });
   const meal = variant === 'meal' && mealTransport(bot);
   const gameMode = variant === 'game-mode' && gameModeTransport(bot,world);
-  const scenes = meal ? meal.scenes : gameMode ? gameMode.scenes : variant === 'conditions' ? conditionScenes : [
+  const scenes = meal ? meal.scenes : gameMode ? gameMode.scenes : variant === 'rest' ? restScenes(bot) : variant === 'conditions' ? conditionScenes : [
     { question:'你踩到地面了吗？', ground:true, y:-0.08, answer:'刚才的物理刻显示我已接地。' },
     { question:'你还在往下落吗？', ground:false, y:-0.5, answer:'刚才我还在空中，速度朝下。' },
     { question:'你还在往下落吗？', ground:false, answer:'这次读数还不能确认是否在下落。' },
@@ -66,6 +67,7 @@ async function run(exe, pkg, temp, variant) {
     const scene = scenes[count++];
     if (meal) meal.prepare(scene);
     if (gameMode) gameMode.prepare(scene);
+    if (scene.dimension) bot.game.dimension = scene.dimension;
     // 旧桥接的普通观察没有环境字段，此轮复用同一个原生协议工作以核对玩家实际收到的降级答复。
     if (variant === 'conditions' && scene.legacy) {
       world.conditions = () => undefined;

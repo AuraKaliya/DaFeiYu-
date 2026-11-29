@@ -6,6 +6,7 @@ const { playerFocus } = require('./player-focus.cjs');
 const { observationInput, observeWindow } = require('./partner-observe.cjs');
 const { observeShore } = require('./shore.cjs');
 const { readSupport } = require('./self-support.cjs');
+const { restSurvey } = require('./rest-survey.cjs');
 const { eatBread } = require('./eat-bread.cjs');
 const { observeDrops, readDropTarget } = require('./dropped-items.cjs');
 const { trackBreakDrop, pickupShortfall } = require('./collect-drops.cjs');
@@ -435,6 +436,9 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
       if (observation?.mode === 'world_conditions') {
         result.gameMode = world.gameMode(r.generation);
         result.environment = world.conditions(job.id,r.generation);
+      } else if (observation?.mode === 'rest') {
+        result.environment = world.conditions(job.id,r.generation);
+        result.rest = restSurvey(bot,result.environment);
       } else if (observation?.mode === 'effects') {
         result.vitals = world.vitals(job.id,r.generation,observation.options);
       } else if (observation?.mode === 'support') {

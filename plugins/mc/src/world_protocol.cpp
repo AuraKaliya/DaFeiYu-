@@ -1,5 +1,6 @@
 #include "world_protocol.hpp"
 #include "world_conditions.hpp"
+#include "rest_evidence.hpp"
 #include "placement_evidence.hpp"
 #include "partner_effect.hpp"
 #include "partner_skills.hpp"
@@ -624,7 +625,7 @@ std::string partner_request(std::string_view method, std::string_view id, const 
     if (skill == "pickup_drop" && !valid_pickup_request(envelope.at("arguments")))
         throw std::invalid_argument("MC: invalid ground pickup arguments");
     const auto& args = envelope.at("arguments");
-    if (skill == "observe" && args.value("mode","") == "world_conditions" && args.size() != 1)
+    if (skill == "observe" && (args.value("mode","") == "world_conditions" || args.value("mode","") == "rest") && args.size() != 1)
         throw std::invalid_argument("MC: world conditions accept only this map");
     if (skill == "eat_bread" && (args.size() != 1 || !args.at("sourceMessage").is_number_unsigned() || args.at("sourceMessage") != context.at("order")))
         throw std::invalid_argument("MC: meal requires the current player message");
@@ -671,6 +672,15 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
     const bool exited = action.at("exited");
     const auto& result = action.at("result");
     const bool conditions = skill == "observe" && args.value("mode","") == "world_conditions";
+    const bool rest = skill == "observe" && args.value("mode","") == "rest";
+    if (result.contains("rest")) {
+        if (!rest || !result.contains("environment")) throw std::invalid_argument("MC: unbound bed survey");
+        verify_rest(result.at("rest"),result.at("environment"));
+    } else if (rest && exited && result.at("status") == "done") {
+        const Json unavailable{{"status","blocked"},{"reasonCode","rest_unavailable"},{"source","host.validation"},
+            {"reason","当前桥接没有提供本人的床位和休息现场读数"}};
+        return {true,false,false,false,false,ReplyDelivery{},unavailable.dump(),{},false,false};
+    }
     if (result.contains("gameMode")) {
         const auto& mode = result.at("gameMode");
         verify_game_mode(mode);
@@ -680,7 +690,7 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
     }
     if (result.contains("environment")) {
         const auto& sample = result.at("environment");
-        if (!conditions || args.size() != 1 || sample.at("id").get_ref<const std::string&>() != id || sample.at("generation") != context.at("generation") ||
+        if ((!conditions && !rest) || args.size() != 1 || sample.at("id").get_ref<const std::string&>() != id || sample.at("generation") != context.at("generation") ||
             !game_uuid(sample.at("actor")) || !game_resource_name(sample.at("dimension")) || (!sample.at("level").is_null() && !game_resource_name(sample.at("level"))))
             throw std::invalid_argument("MC: unexpected environment or mismatched world");
         verify_world_conditions(sample);

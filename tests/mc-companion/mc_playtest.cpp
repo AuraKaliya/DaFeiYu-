@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <iostream>
 #include <fstream>
 #include <mutex>
@@ -1239,6 +1240,37 @@ dfy::model::Response conditions_answer(std::string_view subject, const nlohmann:
     throw std::runtime_error("world conditions: fixed case missing its original observation");
 }
 
+// 从同代床位和时钟回执生成固定玩家实收，未知地形、危险或入睡资格须各自保留。
+dfy::model::Response rest_answer(std::string_view subject, const nlohmann::json& result) {
+    using namespace dfy::model;
+    if (result.value("reasonCode","") == "rest_unavailable") return {{Role::assistant,"当前桥接没有返回我附近的床位读数。"}};
+    const auto& rest = result.at("rest"), &environment = result.at("environment");
+    if (rest.at("danger") != "unknown" || rest.at("radius") != 4) throw std::runtime_error("rest: unexpected coverage");
+    if (rest.at("complete") == 0) {
+        if (rest.at("fragments") > 0) return {{Role::assistant,"我只读到床的一部分，还没核实床头和床尾可以配成一张。"}};
+        if (rest.at("unknownCells") > 0) return {{Role::assistant,"在已读到的格里没看到床，还有地形没读到。"}};
+        return {{Role::assistant,"我身边水平四格、上下两格内没看到床。"}};
+    }
+    const auto& pair = rest.at("nearest");
+    const auto& a = pair.at("footOccupied"), &b = pair.at("headOccupied");
+    if (a == true && b == true) return {{Role::assistant,"附近有完整的床，床头和床尾都显示已占用。"}};
+    if (a != false || b != false) return {{Role::assistant,"附近有完整的床，两个床格还不能一致确认是否空闲。"}};
+    if (subject == "rest-now") {
+        if (environment.at("dimension") == "the_nether") return {{Role::assistant,"我在下界，附近读到了完整的床。能够休息的条件还没有得到确认。"}};
+        const auto& clock = environment.at("clock");
+        if (environment.at("dimension") == "overworld" && clock.at("state") == "reported" && clock.at("dayTick") == 14000)
+            return {{Role::assistant,"主世界最近报告为 14000 刻，附近有完整且显示未占用的床。周围危险和实际能否入睡还没确认。"}};
+        if (clock.at("state") == "reported")
+            return {{Role::assistant,std::format("当前地图最近报告为 {} 刻。附近有完整且显示未占用的床，周围危险和实际能否入睡还没确认。",clock.at("dayTick").get<unsigned>())}};
+        if (clock.at("state") == "old_report")
+            return {{Role::assistant,"附近有完整且显示未占用的床，上一次时间报告已经过时。周围危险和当前能否入睡还没确认。"}};
+        return {{Role::assistant,"附近有完整且显示未占用的床，当前时刻、周围危险和实际能否入睡还没确认。"}};
+    }
+    if (rest.at("complete") == 1 && pair.at("block") == "red_bed")
+        return {{Role::assistant,"我身边水平四格、上下两格内有一张完整红床，床头床尾都显示未占用。"}};
+    throw std::runtime_error("rest: fixed case lacks its source");
+}
+
 // 用固定响应读取原角色生命包、空气包与客户端运动，回答玩家本轮问题。
 // 步骤：按原话选择只读入口 → 核对本次来源和读数 → 根据覆盖给出答复。
 dfy::model::Response vitals_sample(const dfy::model::Request& request) {
@@ -1257,6 +1289,11 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
         if (!input.at("events").empty()) {
             const auto question = input.at("events").back().value("text","");
+            if (question == "附近有没有床？" || question == "现在有条件休息吗？") {
+                const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
+                if (tool == request.tools.end() || tool->parameters.find("\"rest\"") == std::string::npos) throw std::runtime_error("rest: active mode missing");
+                return {{Role::assistant,"",{{question == "附近有没有床？" ? "rest-bed":"rest-now",tool->name,R"({"mode":"rest"})"}}},FinishReason::tool_calls};
+            }
             const bool time = question == "这里快天黑了吗？" || question == "离日落还有多久？";
             const bool weather = question == "这会儿还在下雨吗？" || question == "外面还在下雨吗？" || question == "雨停了吗？";
             const bool own_mode = question == "你现在是什么游戏模式？" || question == "你现在是生存还是创造？";
@@ -1301,6 +1338,7 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
     } else if (last.role == Role::tool) {
         const auto result = Json::parse(last.content.substr(last.content.find('{')));
+        if (last.tool_call_id == "rest-bed" || last.tool_call_id == "rest-now") return rest_answer(last.tool_call_id,result);
         if (last.tool_call_id == "time" || last.tool_call_id == "weather" || last.tool_call_id == "ticking" || last.tool_call_id == "own-mode")
             return conditions_answer(last.tool_call_id,result);
         if (last.tool_call_id == "bread") {
