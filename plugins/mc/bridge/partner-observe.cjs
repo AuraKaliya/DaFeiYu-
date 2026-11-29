@@ -18,8 +18,8 @@ function observationInput(args) {
   const window = ['sources', 'radius', 'detail', 'samples', 'verify'].some(key => Object.hasOwn(args, key));
   const mode = args.mode ?? (window ? 'scene' : args.message !== undefined || args.focus ? 'pointed' :
     args.around || args.block ? 'search' : 'summary');
-  if (mode === 'world_conditions') {
-    if (Object.keys(args).length !== 1) throw invalidObservation('world_conditions_parameters','世界时间与天气只接受当前地图');
+  if (mode === 'world_conditions' || mode === 'rest') {
+    if (Object.keys(args).length !== 1) throw invalidObservation('world_conditions_parameters','当前地图或本人休息现场只接受观察用途');
     return {mode};
   }
   if (mode === 'vitals' || mode === 'support') {
