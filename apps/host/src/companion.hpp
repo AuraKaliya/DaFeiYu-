@@ -92,6 +92,14 @@ class CompanionSession {
     // 读取仍保留的原回合结算值副本。
     std::optional<CompletedTurn> result(std::uint64_t turn) const;
   private:
+    // 登记固定场景专用的收件与动作工具。
+    void listen_scenario(plugins::PluginInstance& instance);
+    // 启用插件持有的伙伴循环并绑定其双向信箱。
+    void listen_partner(plugins::PluginInstance& instance);
+    // 按宿主的固定场景顺序推进工作。
+    void advance_scenario();
+    // 刷新获准的角色状态并结算先前已接纳的宿主回合。
+    void advance_conversation(bool auto_refresh);
     // 检查实例仍活动且属于原注册。
     bool bound() const noexcept;
     // 按插件最新确认的身份绑定或撤销当前消息地址。

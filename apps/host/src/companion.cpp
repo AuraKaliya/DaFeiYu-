@@ -42,23 +42,22 @@ agent::TurnDiagnostics CompanionSession::submit(const std::string& prompt) {
     return admitted;
 }
 
-// 从真实状态同步绑定、推进子运行并投递至多一条待处理消息。
-// 步骤：复核来源 → 结算原回合并回报 → 空闲时启动当前世界的委托或询问。
+// 先处理已接纳的控制与读回，再按当前模式推进一个业务阶段。
+// 步骤：复核绑定与在途读回 → 固定场景自行推进，或投影插件伙伴 → 结算宿主会话。
 void CompanionSession::advance() {
     advance_control();
     if (!stopping_ && !bound()) close();
     reader_.advance();
-    if (partner_) { advance_partner(); flush_partner_message(); }
-    else {
-        sync_binding();
-        review_exploration();
-        inbox_.advance(*catalog_, clock_);
-        if (!stopping_ && inbox_.status().control) request_stop();
-        questions_.advance();
-        delivery_.advance(questions_.grant(), address_, *catalog_, admit_tool_, receipt_tool_, clock_);
-        mining_.advance(questions_.grant(), delivery_.status(), address_, *catalog_, mine_tool_, return_tool_, clock_);
-    }
-    if (!stopping_ && (partner_ || inbox_.status().enabled) && !reader_.state().pending && clock_() >= next_refresh_) {
+    if (!partner_) return advance_scenario();
+    advance_partner();
+    flush_partner_message();
+    advance_conversation(true);
+}
+
+// 对仍存活的角色发起下一次读回，并结算宿主之前接纳的委托。
+// 步骤：按监听状态刷新 → 推进原会话 → 核对查看实效 → 向原消息回报。
+void CompanionSession::advance_conversation(bool auto_refresh) {
+    if (!stopping_ && auto_refresh && !reader_.state().pending && clock_() >= next_refresh_) {
         refresh();
         next_refresh_ = clock_() + state_refresh_interval;
     }
@@ -72,18 +71,6 @@ void CompanionSession::advance() {
     if (result_ && delivering_ && !visit_work_) {
         finish_message(*delivering_, &*result_);
         delivering_.reset();
-    }
-    if (!partner_ && !stopping_ && !queued_ && !delivering_ && !conversation_.busy() && !questions_.busy() && address_) accept_player();
-    if (!partner_ && !stopping_ && queued_ && !delivering_ && !conversation_.busy()) {
-        try {
-            if (visit_ && visit_->task == queued_->revision) start_visit();
-            else submit(queued_->text);
-            delivering_ = std::move(queued_);
-        } catch (const std::exception&) {
-            if (visit_ && visit_->task == queued_->revision) visit_->phase = VisitPhase::failed;
-            finish_message(*queued_, nullptr);
-        }
-        queued_.reset();
     }
 }
 
@@ -250,38 +237,14 @@ void CompanionSession::start_visit() {
     result_.reset();
 }
 
-// 根据当前实例注册的用途开启私有收件，原游戏水位以前的聊天不补作委托。
-// 步骤：校验本实例 → 查询只读收件与受控查看 → 加入宿主定期推进。
+// 保持每个活动实例的监听模式一致，将业务注册交给该模式的所有者。
 void CompanionSession::listen(CompanionMode mode) {
     if (stopping_ || !bound()) throw std::logic_error("companion: inactive player source");
     const auto instance = instance_.lock();
     if ((partner_ && mode == CompanionMode::scenario) || (inbox_.status().enabled && mode == CompanionMode::partner))
         throw std::logic_error("companion: stop before changing mode");
-    if (mode == CompanionMode::partner) {
-        if (partner_) return;
-        switch_partner(*instance,true);
-        const auto addresses = instance->mailbox_addresses();
-        const events::MailboxId sender_box{addresses.outbound};
-        if (mailboxes_.network->sender(mailboxes_.identity,sender_box) != instance->generation())
-            throw std::logic_error("companion: plugin did not bind its own mailbox");
-        partner_.emplace();
-        partner_->inbox = sender_box;
-        partner_->outgoing = {addresses.inbound};
-        partner_->input.enabled = true;
-        return;
-    }
-    const auto inbox = plugins::companion_route(*instance, *catalog_, "player.inbox", false);
-    const auto visit = plugins::companion_route(*instance, *catalog_, "visit.inspect", true);
-    if (!inbox || !visit) throw std::invalid_argument("companion: player route not available");
-    survey_tool_ = plugins::companion_route(*instance, *catalog_, "search.progress", false);
-    control_tool_ = plugins::companion_route(*instance, *catalog_, "control.release", true);
-    ask_tool_ = plugins::companion_route(*instance, *catalog_, "question.open", true);
-    admit_tool_ = plugins::companion_route(*instance, *catalog_, "collect.admit", true).value_or("");
-    receipt_tool_ = plugins::companion_route(*instance, *catalog_, "collect.receipt", false).value_or("");
-    mine_tool_ = plugins::companion_route(*instance, *catalog_, "collect.mine", true).value_or("");
-    return_tool_ = plugins::companion_route(*instance, *catalog_, "collect.return", true).value_or("");
-    visit_tool_ = *visit;
-    inbox_.enable(*inbox);
+    if (mode == CompanionMode::partner) listen_partner(*instance);
+    else listen_scenario(*instance);
 }
 
 // 保留一条待处理的主侧消息，原命令重试不重复启动模型。
