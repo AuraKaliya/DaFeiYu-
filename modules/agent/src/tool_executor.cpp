@@ -43,9 +43,10 @@ std::shared_ptr<ToolRequest> ToolExecutor::submit(AttemptId attempt, model::Tool
         return request;
     }
     if (!accepting_) throw std::logic_error("tools: admission closed");
-    const auto selection = tools_.resolve(call.name,call.arguments);
-    if (selection.description.changes_state && !selection.description.idempotent) {
-        for (const auto& entry : entries_) if (entry.driver && entry.registration == selection.registration && entry.canonical == arguments) {
+    auto checked = tools_.check_call(std::move(call));
+    const auto registration = checked.registration();
+    if (checked.description().changes_state && !checked.description().idempotent) {
+        for (const auto& entry : entries_) if (entry.driver && entry.registration == registration && entry.canonical == arguments) {
             const auto request = entry.driver->request();
             if (request->exit()->state() == OperationState::pending || request->outcome().effect == ToolEffect::unknown ||
                 (request->operation()->state() != OperationState::succeeded && request->outcome().effect == ToolEffect::applied))
@@ -63,10 +64,10 @@ std::shared_ptr<ToolRequest> ToolExecutor::submit(AttemptId attempt, model::Tool
     const auto ordering = domain_->submit();
     try {
         ToolResources resources{domain_,ordering,std::move(charge),now+duration,now_};
-        if (selection.description.changes_state) resources.before_start = action_guard_;
-        auto driver = tools_.prepare(attempt,std::move(call),std::move(resources));
+        if (checked.description().changes_state) resources.before_start = action_guard_;
+        auto driver = tools_.prepare_checked(attempt,std::move(checked),std::move(resources));
         const auto request = driver->request();
-        entries_[size_] = {std::move(driver),std::move(arguments),selection.registration};
+        entries_[size_] = {std::move(driver),std::move(arguments),registration};
         ++size_; return request;
     } catch (...) {
         if (ordering->phase() != SerialPhase::cancelled && ordering->withdrawal_reason() == CancelReason::none)

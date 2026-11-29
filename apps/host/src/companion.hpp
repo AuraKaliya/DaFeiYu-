@@ -16,6 +16,10 @@
 
 namespace dfy::app {
 class RunLog;
+struct PartnerPost {
+    std::string text;
+    std::uint64_t revision;
+};
 enum class CompanionMode { scenario, partner };
 struct CompanionStatus {
     runtime::DomainId session = 0, instance = 0;
@@ -75,7 +79,8 @@ class CompanionSession {
     // 检查当前地址可作为插件信箱入口，场景模式沿原业务入口运行。
     bool accepts_partner_messages(const CompanionAddress& address) const noexcept;
     // 由已固定当前地址的主 Agent 向插件信箱发送一次意图。
-    std::uint64_t send_partner(const CompanionAddress& address, CompanionMessageKind kind, const std::string& text);
+    std::uint64_t send_partner(const CompanionAddress& address, CompanionMessageKind kind, std::string text,
+        std::optional<PartnerPost>& posted);
     // 读取原地址当前委托内最近的消息及实际动作回执。
     std::string partner_receipts(const CompanionAddress& address) const;
     // 读取有界业务消息，供可信界面和主 Agent 使用。

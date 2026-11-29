@@ -47,10 +47,20 @@ bool CompanionSession::accepts_partner_messages(const CompanionAddress& address)
     return partner_ && !stopping_ && partner_->input.ready && !partner_->input.departed && bound() && address_ == address;
 }
 
-// 按宿主侧当前序号和原任务关联投递，模型只能提交消息正文。
-std::uint64_t CompanionSession::send_partner(const CompanionAddress& address, CompanionMessageKind kind, const std::string& text) {
-    if (!accepts_partner_messages(address)) throw std::invalid_argument("companion: partner world unavailable");
-    return send(address,kind,messages_.next(CompanionSide::primary),kind == CompanionMessageKind::inquiry ? messages_.task() : 0,text);
+// 在原会话中接纳投递，只有仍然有效的配对能取得同轮同类请求的原编号。
+// 步骤：重试时核对原地址和正文 → 新请求由发送入口校验最新现场 → 保存已入队编号。
+std::uint64_t CompanionSession::send_partner(const CompanionAddress& address, CompanionMessageKind kind, std::string text,
+    std::optional<PartnerPost>& posted) {
+    if (posted) {
+        if (!accepts_partner_messages(address)) throw std::invalid_argument("companion: original binding unavailable");
+        if (posted->text != text) throw std::logic_error("companion: one request of each kind per turn");
+        return posted->revision;
+    }
+    if (!partner_) throw std::invalid_argument("companion: original binding unavailable");
+    const auto revision = send(address,kind,messages_.next(CompanionSide::primary),
+        kind == CompanionMessageKind::inquiry ? messages_.task() : 0,text);
+    posted.emplace(std::move(text), revision);
+    return revision;
 }
 
 // 借用同一世界内的最近回执，避免覆盖原任务事实或触发新工作。

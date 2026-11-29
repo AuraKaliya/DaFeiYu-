@@ -15,19 +15,14 @@ agent::TurnDiagnostics Application::submit_companion_exchange(const std::string&
         const auto definition = delegate
             ? model::ToolDefinition{"delegate_game_task","Send a task to the current game partner. This queues a request and grants no game approval.",schema}
             : model::ToolDefinition{"query_game_progress","Ask the partner for the current task's actual progress. Read receipts separately.",schema};
-        // 同一轮只接受一次同类发送，精确重试返回原业务编号。
-        // 步骤：核对原配对 → 解析正文 → 登记原消息或复用已有回执。
-        const auto send = [this,address = *address,delegate,posted = std::optional<std::pair<std::string,std::uint64_t>>{}]
+        // 将本轮同类发送的原编号交给陪伴会话核验，模型只能提供消息正文。
+        const auto send = [this,address = *address,delegate,posted = std::optional<PartnerPost>{}]
             (const agent::ToolInvocation& invocation) mutable {
-            if (!companion_ || !companion_->accepts_partner_messages(address)) throw std::invalid_argument("companion: original binding unavailable");
+            if (!companion_) throw std::invalid_argument("companion: original session unavailable");
             auto text = nlohmann::json::parse(invocation.call.arguments).at("text").get<std::string>();
-            if (posted && posted->first != text) throw std::logic_error("companion: one request of each kind per turn");
-            if (!posted) {
-                const auto kind = delegate ? CompanionMessageKind::delegation : CompanionMessageKind::inquiry;
-                const auto id = companion_->send_partner(address,kind,text);
-                posted.emplace(std::move(text),id);
-            }
-            return agent::completed_tool({true,agent::ToolEffect::applied,nlohmann::json{{"queued",true},{"id",posted->second}}.dump(),agent::ToolError::none});
+            const auto kind = delegate ? CompanionMessageKind::delegation : CompanionMessageKind::inquiry;
+            const auto id = companion_->send_partner(address,kind,std::move(text),posted);
+            return agent::completed_tool({true,agent::ToolEffect::applied,nlohmann::json{{"queued",true},{"id",id}}.dump(),agent::ToolError::none});
         };
         catalog->add({ids[index],address->instance,1,definition,true},send);
     }

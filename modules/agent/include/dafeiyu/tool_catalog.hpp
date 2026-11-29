@@ -49,6 +49,21 @@ class ToolSnapshot {
     std::unique_ptr<ToolDriver> prepare(AttemptId attempt, model::ToolCall call, ToolResources resources = {}) const;
   private:
     friend class ToolCatalog;
+    friend class ToolExecutor;
+    struct CheckedCall {
+        model::ToolCall call;
+        std::shared_ptr<const ToolEntry> entry;
+        // 借用已校验注册的只读描述，供执行器预留预算及顺序。
+        const ToolDescription& description() const;
+        // 取得原注册编号，用于同一运行内的效果防重。
+        runtime::DomainId registration() const;
+    };
+    // 校验名称、当前授权和参数，返回固定范围内的原注册。
+    std::shared_ptr<const ToolEntry> resolve_entry(const std::string& name, const std::string& arguments) const;
+    // 将已验证的调用参数与原注册绑定，只供当次接纳使用。
+    CheckedCall check_call(model::ToolCall call) const;
+    // 以同次接纳的原注册准备驱动，在启动时核对动态授权。
+    std::unique_ptr<ToolDriver> prepare_checked(AttemptId attempt, CheckedCall checked, ToolResources resources) const;
     // 保留已完整校验的成员集合，不取得任何原生函数指针。
     explicit ToolSnapshot(std::vector<std::shared_ptr<ToolEntry>> entries) : entries_(std::move(entries)) {}
     std::vector<std::shared_ptr<ToolEntry>> entries_;

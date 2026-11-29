@@ -28,9 +28,18 @@ int wmain(int argc, wchar_t** argv) {
                 throw std::runtime_error("player thinking preference crossed a session boundary");
             const auto& last = input.messages.back();
             if (std::ranges::any_of(input.tools,[](const auto& item) { return item.name == "read_game_receipts"; })) {
-                ++main_calls;
+                const auto step = ++main_calls;
                 if (last.role == Role::tool) {
                     if (last.content.find("queued") == std::string::npos) throw std::runtime_error("mailbox tool omitted its receipt");
+                    if (step == 2) return {{Role::assistant,"",{{"retry-mail","delegate_game_task",
+                        R"({"text":"give a local greeting"})"}}},FinishReason::tool_calls};
+                    if (step == 3) {
+                        const auto first = std::ranges::find_if(input.messages, [](const auto& message) {
+                            return message.role == Role::tool && message.tool_call_id == "mail";
+                        });
+                        if (first == input.messages.end() || first->content != last.content)
+                            throw std::runtime_error("same-turn retry lost the original queued receipt");
+                    }
                     return {{Role::assistant,"request queued"}};
                 }
                 const bool start = last.content == "delegate from the main Agent";
@@ -105,7 +114,7 @@ int wmain(int argc, wchar_t** argv) {
             }
             cursor = delta.latest;
             if (stopping && state->closed) {
-                if (main_calls != 4) throw std::runtime_error("main Agent did not complete both authorized rounds");
+                if (main_calls != 5) throw std::runtime_error("main Agent did not complete both authorized rounds and the retry");
                 host.conversation().close();
                 if (host.close_plugins() != plugins::ShutdownResult::closed) throw std::runtime_error("game plugin failed to close");
                 return 0;

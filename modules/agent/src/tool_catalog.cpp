@@ -204,7 +204,7 @@ ToolSnapshot ToolSnapshot::bind_arguments(const std::string& id, const std::stri
 
 // 仅从本运行的成员中选择目标，并在使用前重新核对授权及参数。
 // 步骤：定位快照内名称 → 检查撤销和禁用 → 校验参数 → 返回原实例和注册身份。
-ToolSelection ToolSnapshot::resolve(const std::string& name, const std::string& arguments) const {
+std::shared_ptr<const ToolEntry> ToolSnapshot::resolve_entry(const std::string& name, const std::string& arguments) const {
     for (const auto& entry : entries_) if (entry->description.model.name == name) {
         const auto grant = entry->effective_grant();
         if (grant == ToolEntry::Grant::revoked) throw ToolRejection(R"({"stage":"scope","reason":"revoked"})");
@@ -212,36 +212,51 @@ ToolSelection ToolSnapshot::resolve(const std::string& name, const std::string& 
         entry->schema.validate(arguments);
         if (fixed_arguments_ && exact_arguments(arguments) != *fixed_arguments_)
             throw ToolRejection(R"({"stage":"scope","reason":"outside_fixed_arguments"})");
-        return {entry->description,entry->registration};
+        return entry;
     }
     throw ToolRejection(R"({"stage":"scope","reason":"not_granted"})");
 }
+// 按请求解析原注册，将独立的描述副本交给计划与审批判定。
+ToolSelection ToolSnapshot::resolve(const std::string& name, const std::string& arguments) const {
+    const auto entry = resolve_entry(name,arguments);
+    return {entry->description,entry->registration};
+}
+// 保留已通过本快照参数约束的原调用及其注册。
+ToolSnapshot::CheckedCall ToolSnapshot::check_call(model::ToolCall call) const {
+    auto entry = resolve_entry(call.name,call.arguments);
+    return {std::move(call),std::move(entry)};
+}
+// 借用同次校验的描述以判定变更和幂等条件。
+const ToolDescription& ToolSnapshot::CheckedCall::description() const { return entry->description; }
+// 返回原注册身份，兼容同名工具的重载与撤销。
+runtime::DomainId ToolSnapshot::CheckedCall::registration() const { return entry->registration; }
 // 先验证选择和参数，再准备不立即执行的驱动，授权撤销仍能阻止首次实际调用。
 // 步骤：解析原实例 → 核对实现 → 捕获原注册并设置调用前校验 → 签发工作身份。
 std::unique_ptr<ToolDriver> ToolSnapshot::prepare(AttemptId attempt, model::ToolCall call, ToolResources resources) const {
-    const auto selection = resolve(call.name,call.arguments);
-    for (const auto& entry : entries_) if (entry->registration == selection.registration) {
-        if (!entry->factory) throw std::invalid_argument("tools: implementation unavailable");
-        // 首次实际调用时复核本工具及其前置原注册，拒绝时回报动作未发生。
-        // 步骤：核对撤销和禁用 → 附加已绑定的宿主上下文 → 调用已选工厂。
-        ToolDriver::CheckedFactory guarded = [entry, context = context_](const ToolInvocation& input,bool& dispatched) {
-            const auto grant = entry->effective_grant();
-            if (grant == ToolEntry::Grant::revoked)
-                return completed_tool({false,ToolEffect::not_applied,R"({"stage":"before_start","reason":"revoked"})",ToolError::unavailable});
-            if (grant == ToolEntry::Grant::disabled)
-                return completed_tool({false,ToolEffect::not_applied,R"({"stage":"before_start","reason":"disabled"})",ToolError::unavailable});
-            if (!context) {
-                dispatched = true;
-                return entry->factory(input);
-            }
-            auto native = input;
-            native.call.arguments = "{\"context\":" + *context + ",\"arguments\":" + input.call.arguments + "}";
+    return prepare_checked(attempt,check_call(std::move(call)),std::move(resources));
+}
+// 从同次校验的注册和参数构造驱动，延迟派发时复核当前授权。
+std::unique_ptr<ToolDriver> ToolSnapshot::prepare_checked(AttemptId attempt, CheckedCall checked, ToolResources resources) const {
+    const auto& entry = checked.entry;
+    if (!entry->factory) throw std::invalid_argument("tools: implementation unavailable");
+    // 首次实际调用时复核本工具及其前置原注册，拒绝时回报动作未发生。
+    // 步骤：核对撤销和禁用 → 附加已绑定的宿主上下文 → 调用已选工厂。
+    ToolDriver::CheckedFactory guarded = [entry, context = context_](const ToolInvocation& input,bool& dispatched) {
+        const auto grant = entry->effective_grant();
+        if (grant == ToolEntry::Grant::revoked)
+            return completed_tool({false,ToolEffect::not_applied,R"({"stage":"before_start","reason":"revoked"})",ToolError::unavailable});
+        if (grant == ToolEntry::Grant::disabled)
+            return completed_tool({false,ToolEffect::not_applied,R"({"stage":"before_start","reason":"disabled"})",ToolError::unavailable});
+        if (!context) {
             dispatched = true;
-            return entry->factory(native);
-        };
-        return std::unique_ptr<ToolDriver>(new ToolDriver(std::move(guarded),
-            ToolInvocation{attempt,runtime::next_domain(),std::move(call)},std::move(resources)));
-    }
-    throw std::logic_error("tools: missing selected registration");
+            return entry->factory(input);
+        }
+        auto native = input;
+        native.call.arguments = "{\"context\":" + *context + ",\"arguments\":" + input.call.arguments + "}";
+        dispatched = true;
+        return entry->factory(native);
+    };
+    return std::unique_ptr<ToolDriver>(new ToolDriver(std::move(guarded),
+        ToolInvocation{attempt,runtime::next_domain(),std::move(checked.call)},std::move(resources)));
 }
 }

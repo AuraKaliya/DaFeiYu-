@@ -82,10 +82,10 @@ flowchart TB
 | 桥接报告发言已执行 | 受控桥接核对 `partner.begin`、角色、正文 `delegated hello`，返回 `sent=true, exited=true`。插件发布带任务号的 `mc.partner.action`，宿主投影为计划板的 `status`。 | 子会话得到原工具结果，用户可沿 T 查动作回执。这个用例的观察位置止于受控桥接。 [桥接断言](../../tests/mc-companion/native-world.cjs#L1193) · [动作断言](../../tests/mc-companion/mc_partner_exchange.cpp#L96) |
 | 委托文字报告已返回 | 子会话的最终文本为 `report from partner`。插件发布 `mc.partner.report`；宿主核对世界和待结算的任务号，记录 `report`。插件若因配对失效或忙碌拒绝接单，会沿原编号回报失败。 | 用户可用 `/companion board 会话号 T` 查到动作和报告。获准的后续主回合也可用 `read_game_receipts` 读取已有回执。 [插件报告](../../plugins/mc/src/partner_loop.cpp#L293) · [宿主关联到计划板](../../apps/host/src/companion_partner.cpp#L203) · [命令用法](../使用说明/MC伙伴使用说明.md#本体委托与确认) |
 
-**两处职责重叠**（图中橙色）。
+**工具接纳与投递边界**（图中绿色）。
 
-- **工具解析跨了三个阶段。** `ToolBatch::review`、`ToolExecutor::submit`、`ToolSnapshot::prepare` 都调用 `resolve` 定位工具并校验参数。尤其在执行器接纳后立即准备驱动时，同一执行快照会紧接着解析同一名称和参数。可评审在这两个相邻调用间传递已解析的注册身份。批次策略、调用预算、首次真正派发前的撤权检查各有自己的时机。 [批次审查](../../modules/agent/src/tool_batch.cpp#L125) · [执行器接纳](../../modules/agent/src/tool_executor.cpp#L46) · [准备驱动与启动守卫](../../modules/agent/src/tool_catalog.cpp#L221)
-- **首次发送连续检查同一配对。** 主侧发送闭包先调用 `accepts_partner_messages(address)`，首次发送再进入 `send_partner`，立即检查一次相同条件。检视这一处时要覆盖精确重试直接返回旧编号的路径。相隔一次排队后，插件收信时需要用当时的世界和玩家重新核验，原配对已经可能失效。 [发送闭包与重试缓存](../../apps/host/src/companion_exchange.cpp#L22) · [实际发送入口](../../apps/host/src/companion_partner.cpp#L51) · [收件时重新核验](../../plugins/mc/src/partner_mailbox.cpp#L42)
+- 工具批次按当步计划和审批范围检查候选。执行器用自身快照校验一次，把原调用和已选注册一起交给驱动；首次实际派发仍复核该注册及前置授权。精确重试复用原工作，同编号异参拒绝。[批次审查](../../modules/agent/src/tool_batch.cpp) · [执行器接纳](../../modules/agent/src/tool_executor.cpp) · [驱动与启动守卫](../../modules/agent/src/tool_catalog.cpp)
+- 主会话传入原配对地址、正文及本轮同类发送的回执。陪伴会话校验后入队；精确重试先核对配对，再返回原编号。插件在出队时用当时的世界和玩家做现场复核。[主会话](../../apps/host/src/companion_exchange.cpp) · [发送入口](../../apps/host/src/companion_partner.cpp) · [插件取件](../../plugins/mc/src/partner_mailbox.cpp)
 
 回归入口为 `app.mc_partner_exchange`。该用例还在子回合运行期间从另一主回合询问进度，核对回复仍指向原任务，并验证重复委托复用旧编号。 [跨会话回归](../../tests/mc-companion/mc_partner_exchange.cpp#L73)
 
