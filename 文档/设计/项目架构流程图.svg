@@ -1,10 +1,138 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="875" viewBox="0 0 1200 875" role="img" aria-labelledby="atlas-title atlas-desc">
-<title id="atlas-title">大肥鱼 · 用户操作与数据流</title><desc id="atlas-desc">从桌面聊天、知识读取、游戏陪伴或后台管理进入十九条完整流程。每个操作可打开独立视图，节点有源码入口，风险和共享职责标在发生处。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1320" height="1000" viewBox="-4800 0 1320 1000" role="document" aria-labelledby="atlas-title atlas-desc">
+<title id="atlas-title">大肥鱼运行时架构、接口时序与业务流程</title><desc id="atlas-desc">桌面、常驻本体、专用 MC 宿主、可信插件、游戏桥接、模型服务和存储按运行边界排列。桌面发言和 MC 进食另有接口时序，业务目录可定位十九条流程。</desc>
 <defs><marker id="arrow" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#53727b"/></marker></defs>
 <style>text{font:16px "Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#203942}.top{font-weight:700;font-size:32px}.heading{font-weight:700;font-size:24px}.sub{fill:#47616b;font-size:16px}.base{font-size:17px}.group{font-size:19px;font-weight:700;fill:#334f58}.entry{font-size:17px;fill:#135f73}.link{font-size:15px;fill:#12677a}.soft{fill:#f2f6f5;stroke:#91a5a6}.wire{fill:none;stroke:#53727b;stroke-width:1.45;marker-end:url(#arrow)}.box{fill:#f4f7f7;stroke:#768f94;stroke-width:1.35}.end{fill:#e9f0ef}.risk{fill:#ffebea;stroke:#a53d36}.wait{fill:#fff0d8;stroke:#a46019}.improved{fill:#e3f2e8;stroke:#3b7d51}.risktext{fill:#8c332f}.waittext{fill:#81520e}.improvedtext{fill:#316844}.divider{stroke:#d3dedd}.paper{fill:#fff}a:hover text{fill:#156a81;text-decoration:underline}</style>
-<view id="overview" viewBox="0 0 1200 875"/>
+<style>.ar text{font-family:"Microsoft YaHei","Noto Sans CJK SC",sans-serif;fill:#182f45}.ar .ar-title{font-size:34px;font-weight:700;letter-spacing:-.4px}.ar .ar-section{font-size:21px;font-weight:700}.ar .ar-strong{font-size:18px;font-weight:700}.ar .ar-copy{font-size:16px}.ar .ar-small{font-size:14px;fill:#40566b}.ar .ar-tag{font:600 13px Consolas,"Microsoft YaHei",monospace;fill:#3e596e}.ar .ar-code{font:14px Consolas,"Microsoft YaHei",monospace;fill:#385268}.ar .ar-nav{font-size:16px;fill:#20587a;font-weight:600}.ar .ar-on{font-size:16px;fill:#fff;font-weight:600}.ar .ar-rule{stroke:#bdccd5;stroke-width:1}.ar .ar-call,.ar .ar-back{fill:none;stroke:#3c566a;stroke-width:1.6;marker-end:url(#ar-solid)}.ar .ar-back{stroke-dasharray:5 4;marker-end:url(#ar-open)}.ar .ar-event{fill:none;stroke:#3c566a;stroke-width:1.6;marker-end:url(#ar-open)}.ar .ar-life{stroke:#aabac7;stroke-width:1.2;stroke-dasharray:4 5}.ar .ar-edge{font-size:14px;fill:#223e50;paint-order:stroke;stroke:#fff;stroke-width:4;stroke-linejoin:round}.ar .ar-flag{font-size:13px;font-weight:700}.ar .warn{fill:#794506}.ar .risk{fill:#922d36;stroke:none}.ar .good{fill:#215e44}.ar a:hover text{text-decoration:underline}.ar a:hover .ar-on{fill:#fff}</style>
+<defs><marker id="ar-solid" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 5L0 10Z" fill="#3c566a"/></marker><marker id="ar-open" viewBox="0 0 11 12" refX="10" refY="6" markerWidth="10" markerHeight="11" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1L10 6L1 11" fill="none" stroke="#3c566a" stroke-width="1.4"/></marker></defs>
+<view id="overview" viewBox="-4800 0 1320 1000"/>
+<g class="ar" id="architecture-overview" transform="translate(-4800 0)">
+<rect x="0" y="0" width="1320" height="1000" rx="0" fill="#fff" stroke="none" /><text x="32" y="52" class="ar-title" text-anchor="start">大肥鱼 · 运行时架构</text><text x="34" y="84" class="ar-copy" text-anchor="start">部署边界、跨进程接口与持久状态　／　实现基线 89277dc</text><a href="#overview" xlink:href="#overview"><rect x="826" y="27" width="104" height="37" rx="5" fill="#203d54" stroke="none" /><text x="878" y="51" class="ar-on" text-anchor="middle">运行拓扑</text></a><a href="#sequence-chat" xlink:href="#sequence-chat"><rect x="942" y="27" width="104" height="37" rx="5" fill="#f0f4f7" stroke="none" /><text x="994" y="51" class="ar-nav" text-anchor="middle">桌面时序</text></a><a href="#sequence-meal" xlink:href="#sequence-meal"><rect x="1058" y="27" width="104" height="37" rx="5" fill="#f0f4f7" stroke="none" /><text x="1110" y="51" class="ar-nav" text-anchor="middle">MC 时序</text></a><a href="#catalog" xlink:href="#catalog"><rect x="1174" y="27" width="104" height="37" rx="5" fill="#f0f4f7" stroke="none" /><text x="1226" y="51" class="ar-nav" text-anchor="middle">业务目录</text></a><path class="ar-rule" d="M32 105H1288"/>
+<text x="34" y="142" class="ar-section" text-anchor="start">桌面用户发消息、翻历史</text>
+<text x="364" y="142" class="ar-tag" text-anchor="start">常驻聊天</text>
+<text x="1095" y="142" class="ar-tag" text-anchor="start">服务与存储</text>
+<rect x="360" y="157" width="550" height="261" rx="7" fill="#f5f8fa" stroke="#849aaa" stroke-dasharray="7 4" stroke-width="1.4"/><text x="375" y="185" class="ar-strong" text-anchor="start">常驻本体   dafeiyu-host.exe</text><text x="375" y="206" class="ar-small" text-anchor="start">同一用户数据目录共用一个后台；业务线程推进主会话。</text>
+<a href="#detail-chat" xlink:href="#detail-chat"><title>管理中心 · dafeiyu.exe</title><rect x="32" y="209" width="170" height="65" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="44" y="235" class="ar-strong" text-anchor="start">管理中心</text><text x="44" y="258" class="ar-small" text-anchor="start">dafeiyu.exe</text></a>
+<a href="#detail-entry" xlink:href="#detail-entry"><title>普通聊天终端 · dafeiyu-cli.exe</title><rect x="32" y="306" width="170" height="65" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="44" y="332" class="ar-strong" text-anchor="start">普通聊天终端</text><text x="44" y="355" class="ar-small" text-anchor="start">dafeiyu-cli.exe</text></a>
+<a href="#detail-chat" xlink:href="#detail-chat"><title>管理读写接口 · 命令接纳与只读查询</title><rect x="380" y="221" width="193" height="60" rx="4" fill="#fff" stroke="#8ea4b3" /><rect x="380" y="221" width="5" height="60" rx="1" fill="#a25e0a" stroke="none" /><text x="392" y="247" class="ar-strong" text-anchor="start">管理读写接口</text><text x="392" y="270" class="ar-small" text-anchor="start">命令接纳与只读查询</text><text x="565" y="243" class="ar-flag warn" text-anchor="end">A</text></a>
+<a href="#detail-dispatch" xlink:href="#detail-dispatch"><title>主 Agent · RunLoop · 模型客户端</title><rect x="694" y="221" width="195" height="60" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="706" y="247" class="ar-strong" text-anchor="start">主 Agent</text><text x="706" y="270" class="ar-small" text-anchor="start">RunLoop · 模型客户端</text></a>
+<a href="#detail-clarify" xlink:href="#detail-clarify"><title>比较检索 · 按已送模补充校验查词</title><rect x="380" y="317" width="193" height="60" rx="4" fill="#fff" stroke="#8ea4b3" /><rect x="380" y="317" width="5" height="60" rx="1" fill="#a33943" stroke="none" /><text x="392" y="343" class="ar-strong" text-anchor="start">比较检索</text><text x="392" y="366" class="ar-small" text-anchor="start">按已送模补充校验查词</text><text x="565" y="339" class="ar-flag risk" text-anchor="end">E</text></a>
+<a href="#detail-archive" xlink:href="#detail-archive"><title>消息与任务存储 · MessageStore · 同库事务</title><rect x="694" y="317" width="195" height="60" rx="4" fill="#fff" stroke="#8ea4b3" /><rect x="694" y="317" width="5" height="60" rx="1" fill="#a25e0a" stroke="none" /><text x="706" y="343" class="ar-strong" text-anchor="start">消息与任务存储</text><text x="706" y="366" class="ar-small" text-anchor="start">MessageStore · 同库事务</text><text x="881" y="339" class="ar-flag warn" text-anchor="end">D</text></a>
+<a href="../../modules/model/src/client.cpp#L15" xlink:href="../../modules/model/src/client.cpp#L15"><title>模型服务 · 已配置的供应商端点</title><rect x="1095" y="216" width="190" height="65" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="1107" y="242" class="ar-strong" text-anchor="start">模型服务</text><text x="1107" y="265" class="ar-small" text-anchor="start">已配置的供应商端点</text></a>
+<a href="../../apps/host/src/management/resident.cpp#L97" xlink:href="../../apps/host/src/management/resident.cpp#L97"><path d="M1095 318a95 10 0 0 1 190 0v55a95 10 0 0 1 -190 0z" fill="#edf2f5" stroke="#7d93a3"/><path d="M1095 318a95 10 0 0 0 190 0" fill="none" stroke="#7d93a3"/><text x="1190" y="347" class="ar-strong" text-anchor="middle">主聊天数据库</text><text x="1190" y="366" class="ar-small" text-anchor="middle">SQLite · 用户数据目录</text></a>
+<path d="M202 232H380" class="ar-call"/><text x="291" y="226" class="ar-edge" text-anchor="middle">管理管道 · 提交号、原话</text>
+<path d="M380 259H202" class="ar-back"/><text x="291" y="254" class="ar-edge" text-anchor="middle">原件号、命令回执</text>
+<path d="M202 335H244V276H380" class="ar-call"/><text x="308" y="293" class="ar-edge" text-anchor="middle">终端命令</text>
+<path d="M573 236H694" class="ar-call"/><text x="633" y="229" class="ar-edge" text-anchor="middle">原话、回合号</text>
+<path d="M694 263H626V335H573" class="ar-call"/><text x="598" y="325" class="ar-edge" text-anchor="middle">查词</text>
+<path d="M573 357H654V275H694" class="ar-back"/><text x="617" y="374" class="ar-edge" text-anchor="middle">材料或拒绝</text>
+<path d="M790 281V317" class="ar-call"/><text x="835" y="305" class="ar-edge" text-anchor="middle">答复与投递号</text>
+<path d="M889 232H1095" class="ar-call"/><text x="992" y="226" class="ar-edge" text-anchor="middle">HTTPS · 消息与工具定义</text>
+<path d="M1095 260H889" class="ar-back"/><text x="992" y="255" class="ar-edge" text-anchor="middle">文本或工具候选</text>
+<path d="M889 346H1095" class="ar-call"/><text x="990" y="340" class="ar-edge" text-anchor="middle">正文、回执、知识修订</text>
+<path d="M402 281V296H370V404H760V377" class="ar-call"/><text x="584" y="399" class="ar-edge" text-anchor="middle">MessageStore::page · 消息号或修订号</text>
+<text x="34" y="446" class="ar-section" text-anchor="start">游戏玩家与伙伴对话、委托行动</text>
+<text x="364" y="446" class="ar-tag" text-anchor="start">专用 MC 入口</text>
+<text x="1095" y="446" class="ar-tag" text-anchor="start">服务与运行记录</text>
+<rect x="360" y="462" width="550" height="244" rx="7" fill="#f5f8fa" stroke="#849aaa" stroke-dasharray="7 4" stroke-width="1.4"/><text x="375" y="490" class="ar-strong" text-anchor="start">专用 MC 宿主   dafeiyu-cli.exe --mc-partner</text><text x="375" y="511" class="ar-small" text-anchor="start">独立 Application 与本局目录；主、子会话复用 Agent 实现，各自持有上下文。</text>
+<a href="../../plugins/mc/bridge/start.cjs" xlink:href="../../plugins/mc/bridge/start.cjs"><title>游戏桥接进程 · Node.js / Mineflayer</title><rect x="32" y="531" width="170" height="65" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="44" y="557" class="ar-strong" text-anchor="start">游戏桥接进程</text><text x="44" y="580" class="ar-small" text-anchor="start">Node.js / Mineflayer</text></a>
+<a href="#detail-support" xlink:href="#detail-support"><title>Minecraft 服务端 · 玩家原话与世界状态</title><rect x="32" y="660" width="170" height="65" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="44" y="686" class="ar-strong" text-anchor="start">Minecraft 服务端</text><text x="44" y="709" class="ar-small" text-anchor="start">玩家原话与世界状态</text></a>
+<a href="#detail-partner" xlink:href="#detail-partner"><title>MC 伙伴插件 · 可信 DLL · 持有局内任务</title><rect x="380" y="531" width="193" height="62" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="392" y="557" class="ar-strong" text-anchor="start">MC 伙伴插件</text><text x="392" y="580" class="ar-small" text-anchor="start">可信 DLL · 持有局内任务</text></a>
+<a href="../../apps/host/src/subagents.cpp" xlink:href="../../apps/host/src/subagents.cpp"><title>插件子会话 · 宿主限定本轮工具范围</title><rect x="694" y="531" width="195" height="62" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="706" y="557" class="ar-strong" text-anchor="start">插件子会话</text><text x="706" y="580" class="ar-small" text-anchor="start">宿主限定本轮工具范围</text></a>
+<a href="#detail-ask" xlink:href="#detail-ask"><title>定向信箱与回信 · 按地址入队、按原件确认</title><rect x="380" y="630" width="193" height="62" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="392" y="656" class="ar-strong" text-anchor="start">定向信箱与回信</text><text x="392" y="679" class="ar-small" text-anchor="start">按地址入队、按原件确认</text></a>
+<a href="#detail-partner" xlink:href="#detail-partner"><title>陪伴会话 · 角色绑定、状态、停机</title><rect x="694" y="630" width="195" height="62" rx="4" fill="#fff" stroke="#8ea4b3" /><rect x="694" y="630" width="5" height="62" rx="1" fill="#a25e0a" stroke="none" /><text x="706" y="656" class="ar-strong" text-anchor="start">陪伴会话</text><text x="706" y="679" class="ar-small" text-anchor="start">角色绑定、状态、停机</text><text x="881" y="652" class="ar-flag warn" text-anchor="end">C</text></a>
+<a href="../../modules/model/src/client.cpp#L29" xlink:href="../../modules/model/src/client.cpp#L29"><title>模型服务 · 与上栏相同的接口角色</title><rect x="1095" y="528" width="190" height="65" rx="4" fill="#fff" stroke="#8ea4b3" /><text x="1107" y="554" class="ar-strong" text-anchor="start">模型服务</text><text x="1107" y="577" class="ar-small" text-anchor="start">与上栏相同的接口角色</text></a>
+<a href="../../apps/terminal/src/main.cpp#L86" xlink:href="../../apps/terminal/src/main.cpp#L86"><path d="M1095 634a95 10 0 0 1 190 0v56a95 10 0 0 1 -190 0z" fill="#edf2f5" stroke="#7d93a3"/><path d="M1095 634a95 10 0 0 0 190 0" fill="none" stroke="#7d93a3"/><text x="1190" y="663" class="ar-strong" text-anchor="middle">宿主 Trace</text><text x="1190" y="682" class="ar-small" text-anchor="middle">events.jsonl · 本局目录</text></a>
+<path d="M380 551H202" class="ar-call"/><text x="291" y="545" class="ar-edge" text-anchor="middle">桥接管道 · 工作请求</text>
+<path d="M202 577H380" class="ar-back"/><text x="290" y="572" class="ar-edge" text-anchor="middle">原话、现场读数、回执</text>
+<path d="M573 551H694" class="ar-call"/><text x="633" y="543" class="ar-edge" text-anchor="middle">C ABI · 子回合</text>
+<path d="M694 580H573" class="ar-back"/><text x="633" y="575" class="ar-edge" text-anchor="middle">子回合结果</text>
+<path d="M889 546H1095" class="ar-call"/><text x="991" y="540" class="ar-edge" text-anchor="middle">HTTPS · 消息与工具定义</text>
+<path d="M1095 576H889" class="ar-back"/><text x="991" y="570" class="ar-edge" text-anchor="middle">文本或工具候选</text>
+<path d="M444 593V630" class="ar-call"/><text x="410" y="618" class="ar-edge" text-anchor="middle">提问事件</text>
+<path d="M510 630V593" class="ar-back"/><text x="551" y="618" class="ar-edge" text-anchor="middle">结果信件</text>
+<path d="M694 658H573" class="ar-call"/><text x="633" y="650" class="ar-edge" text-anchor="middle">角色与收件地址</text>
+<path d="M872 593V609H1000V660H1095" class="ar-call"/><text x="1055" y="649" class="ar-edge" text-anchor="middle">回合事件</text>
+<path d="M80 596V660" class="ar-call"/>
+<path class="ar-event" d="M147 660V596"/>
+<text x="66" y="631" class="ar-edge" text-anchor="end">动作包</text>
+<text x="158" y="632" class="ar-edge" text-anchor="start">本人状态回包</text>
+<text x="363" y="731" class="ar-small" text-anchor="start">普通终端也可在常驻本体打开已加载的伙伴。专用入口使用本局目录，未绑定上栏的主聊天数据库。</text>
+<path class="ar-rule" d="M32 754H1288"/>
+<text x="33" y="787" class="ar-section" text-anchor="start">架构评审</text>
+<text x="213" y="785" class="ar-small" text-anchor="start">红标定位已复现的行为偏差；橙标定位实测等待或需要共同维护的职责。</text>
+<a href="#detail-chat" xlink:href="#detail-chat"><title>A</title><rect x="35" y="803" width="4" height="44" rx="0" fill="#a25e0a" stroke="none" /><text x="48" y="820" class="ar-strong warn" text-anchor="start">A　管理管道串行等待</text><text x="48" y="844" class="ar-copy" text-anchor="start">慢历史页使另一窗口的房间查询从 12–15 ms 延至 92–123 ms。</text></a>
+<a href="#detail-clarify" xlink:href="#detail-clarify"><title>E</title><rect x="690" y="803" width="4" height="44" rx="0" fill="#a33943" stroke="none" /><text x="703" y="820" class="ar-strong risk" text-anchor="start">E　否定补充仍能通过字面检查</text><text x="703" y="844" class="ar-copy" text-anchor="start">固定回放中，模型选中被排除的词后，检索器仍交回其可读资料。</text></a>
+<a href="#detail-partner" xlink:href="#detail-partner"><title>C</title><rect x="35" y="874" width="4" height="44" rx="0" fill="#a25e0a" stroke="none" /><text x="48" y="891" class="ar-strong warn" text-anchor="start">C　两种陪伴驱动共享生命周期</text><text x="48" y="915" class="ar-copy" text-anchor="start">固定场景由宿主推进，真实伙伴由 DLL 推进；绑定和停机要双路验证。</text></a>
+<a href="#detail-archive" xlink:href="#detail-archive"><title>D</title><rect x="690" y="874" width="4" height="44" rx="0" fill="#a25e0a" stroke="none" /><text x="703" y="891" class="ar-strong warn" text-anchor="start">D　消息、任务和知识共用存储接口</text><text x="703" y="915" class="ar-copy" text-anchor="start">记录新观察与撤下旧知识须一起提交，调整存储要保留这项一致性。</text></a>
+<path class="ar-rule" d="M32 944H1288"/>
+<text x="34" y="976" class="ar-small" text-anchor="start">虚框　宿主进程</text>
+<text x="200" y="976" class="ar-small" text-anchor="start">圆柱　持久存储</text>
+<path d="M405 971H456" class="ar-call"/>
+<text x="468" y="976" class="ar-small" text-anchor="start">调用或写入</text>
+<path d="M607 971H659" class="ar-back"/>
+<text x="672" y="976" class="ar-small" text-anchor="start">响应或读回</text>
+<path class="ar-event" d="M805 971H850"/>
+<text x="863" y="976" class="ar-small" text-anchor="start">异步通知</text>
+<a href="项目架构设计.md#架构冗杂与维护取舍" xlink:href="项目架构设计.md#架构冗杂与维护取舍"><text x="1082" y="976" class="ar-nav" text-anchor="start">评审依据与源码 ↗</text></a>
+</g>
+<view id="sequence-chat" viewBox="-3250 0 1320 1000"/>
+<g class="ar" id="architecture-sequence-chat" transform="translate(-3250 0)">
+<rect x="0" y="0" width="1320" height="1000" rx="0" fill="#fff" stroke="none" /><text x="32" y="52" class="ar-title" text-anchor="start">桌面发言 · 接口时序</text><text x="34" y="84" class="ar-copy" text-anchor="start">用户在管理中心发出一句话，窗口最终按原消息显示答复。时间从上向下。</text><a href="#overview" xlink:href="#overview"><rect x="826" y="27" width="104" height="37" rx="5" fill="#f0f4f7" stroke="none" /><text x="878" y="51" class="ar-nav" text-anchor="middle">运行拓扑</text></a><a href="#sequence-chat" xlink:href="#sequence-chat"><rect x="942" y="27" width="104" height="37" rx="5" fill="#203d54" stroke="none" /><text x="994" y="51" class="ar-on" text-anchor="middle">桌面时序</text></a><a href="#sequence-meal" xlink:href="#sequence-meal"><rect x="1058" y="27" width="104" height="37" rx="5" fill="#f0f4f7" stroke="none" /><text x="1110" y="51" class="ar-nav" text-anchor="middle">MC 时序</text></a><a href="#catalog" xlink:href="#catalog"><rect x="1174" y="27" width="104" height="37" rx="5" fill="#f0f4f7" stroke="none" /><text x="1226" y="51" class="ar-nav" text-anchor="middle">业务目录</text></a><path class="ar-rule" d="M32 105H1288"/>
+<rect x="28" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="133" y="160" class="ar-strong" text-anchor="middle">聊天窗口</text><text x="133" y="182" class="ar-code" text-anchor="middle">WebView2</text><path class="ar-life" d="M133 194V803"/><rect x="291" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="396" y="160" class="ar-strong" text-anchor="middle">本体管理接口</text><text x="396" y="182" class="ar-code" text-anchor="middle">management::Host</text><path class="ar-life" d="M396 194V803"/><rect x="552" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="657" y="160" class="ar-strong" text-anchor="middle">主聊天与主 Agent</text><text x="657" y="182" class="ar-code" text-anchor="middle">MainMessages / RunLoop</text><path class="ar-life" d="M657 194V803"/><rect x="818" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="923" y="160" class="ar-strong" text-anchor="middle">模型客户端</text><text x="923" y="182" class="ar-code" text-anchor="middle">模型适配与传输</text><path class="ar-life" d="M923 194V803"/><rect x="1078" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="1183" y="160" class="ar-strong" text-anchor="middle">本体消息存储</text><text x="1183" y="182" class="ar-code" text-anchor="middle">MessageStore / SQLite</text><path class="ar-life" d="M1183 194V803"/>
+<path d="M133 229H396" class="ar-call"/><text x="264.5" y="221" class="ar-edge" text-anchor="middle">dialogue.submit · submission、原话</text>
+<path d="M396 269H1183" class="ar-call"/><text x="789.5" y="261" class="ar-edge" text-anchor="middle">find(source, submission)；新提交写入原信封和 pending 回执</text>
+<path d="M1183 307H396" class="ar-back"/><text x="789.5" y="299" class="ar-edge" text-anchor="middle">持久消息编号及当前回执</text>
+<rect x="164" y="325" width="976" height="40" rx="3" fill="#eff4f7" stroke="#97aab7" /><text x="176" y="350" class="ar-flag " text-anchor="start">同号重试</text><text x="285" y="351" class="ar-copy" text-anchor="start">同信封复用原件与回执；同号换正文返回 conflict。以下继续走新提交。</text>
+<path d="M396 402H133" class="ar-back"/><text x="264.5" y="394" class="ar-edge" text-anchor="middle">已登记 queued · 命令号、原件号</text>
+<path d="M396 444H657" class="ar-call"/><text x="526.5" y="436" class="ar-edge" text-anchor="middle">业务线程交付原件号和原话</text>
+<path d="M657 486H923" class="ar-call"/><text x="790" y="478" class="ar-edge" text-anchor="middle">本步消息与工具定义 · step / attempt</text>
+<path d="M923 527H657" class="ar-back"/><text x="790" y="519" class="ar-edge" text-anchor="middle">本次模型调用的最终文本</text>
+<path d="M657 569H1183" class="ar-call"/><text x="920" y="561" class="ar-edge" text-anchor="middle">按 delivery 写入答复正文，replyTo 关联来信</text>
+<path d="M1183 608H657" class="ar-back"/><text x="920" y="600" class="ar-edge" text-anchor="middle">持久答复编号；渠道写入成立</text>
+<path d="M133 653H396" class="ar-call"/><text x="264.5" y="645" class="ar-edge" text-anchor="middle">messages.read · changes、已读修订号</text>
+<path d="M396 693H1183" class="ar-call"/><text x="789.5" y="685" class="ar-edge" text-anchor="middle">按修订号取变化页 page(history=false, …)</text>
+<path d="M1183 733H396" class="ar-back"/><text x="789.5" y="725" class="ar-edge" text-anchor="middle">消息号、修订号、正文、投递回执</text>
+<path d="M396 775H133" class="ar-back"/><text x="264.5" y="767" class="ar-edge" text-anchor="middle">messages.page · 窗口按编号合并并显示</text>
+<path class="ar-rule" d="M32 817H1288"/>
+<text x="36" y="850" class="ar-section" text-anchor="start">这条链上有三个可分别核对的结果</text>
+<a href="../../apps/host/src/management/host.cpp#L333" xlink:href="../../apps/host/src/management/host.cpp#L333"><text x="37" y="881" class="ar-nav" text-anchor="start">提交登记 ↗</text><text x="311" y="881" class="ar-copy" text-anchor="start">按渠道和 submission 查原件并比较信封；命令登记和业务线程接手各有回执。</text></a>
+<a href="../../apps/host/src/main_output.cpp#L104" xlink:href="../../apps/host/src/main_output.cpp#L104"><text x="37" y="916" class="ar-nav" text-anchor="start">渠道写入 ↗</text><text x="311" y="916" class="ar-copy" text-anchor="start">同回合的显式发言和重复最终文本按投递身份防重。</text></a>
+<a href="../../apps/desktop/tests/ui_main_panel.cpp#L171" xlink:href="../../apps/desktop/tests/ui_main_panel.cpp#L171"><text x="37" y="951" class="ar-nav" text-anchor="start">窗口显示 ↗</text><text x="311" y="951" class="ar-copy" text-anchor="start">用窗口中读到的答复正文验证可见性；历史读取还可核对同一条记录的新修订。</text></a>
+<a href="#detail-chat" xlink:href="#detail-chat"><text x="1095" y="982" class="ar-nav" text-anchor="start">打开业务分支 →</text></a>
+</g>
+<view id="sequence-meal" viewBox="-1700 0 1320 1000"/>
+<g class="ar" id="architecture-sequence-meal" transform="translate(-1700 0)">
+<rect x="0" y="0" width="1320" height="1000" rx="0" fill="#fff" stroke="none" /><text x="32" y="52" class="ar-title" text-anchor="start">MC 进食 · 跨进程时序</text><text x="34" y="84" class="ar-copy" text-anchor="start">已绑定玩家明确委托伙伴吃面包。图中动作由游戏桥接执行，实效沿原工作复查。</text><a href="#overview" xlink:href="#overview"><rect x="826" y="27" width="104" height="37" rx="5" fill="#f0f4f7" stroke="none" /><text x="878" y="51" class="ar-nav" text-anchor="middle">运行拓扑</text></a><a href="#sequence-chat" xlink:href="#sequence-chat"><rect x="942" y="27" width="104" height="37" rx="5" fill="#f0f4f7" stroke="none" /><text x="994" y="51" class="ar-nav" text-anchor="middle">桌面时序</text></a><a href="#sequence-meal" xlink:href="#sequence-meal"><rect x="1058" y="27" width="104" height="37" rx="5" fill="#203d54" stroke="none" /><text x="1110" y="51" class="ar-on" text-anchor="middle">MC 时序</text></a><a href="#catalog" xlink:href="#catalog"><rect x="1174" y="27" width="104" height="37" rx="5" fill="#f0f4f7" stroke="none" /><text x="1226" y="51" class="ar-nav" text-anchor="middle">业务目录</text></a><path class="ar-rule" d="M32 105H1288"/>
+<rect x="28" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="133" y="160" class="ar-strong" text-anchor="middle">玩家客户端</text><text x="133" y="182" class="ar-code" text-anchor="middle">Minecraft</text><path class="ar-life" d="M133 194V791"/><rect x="290" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="395" y="160" class="ar-strong" text-anchor="middle">游戏服务端</text><text x="395" y="182" class="ar-code" text-anchor="middle">Minecraft</text><path class="ar-life" d="M395 194V791"/><rect x="550" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="655" y="160" class="ar-strong" text-anchor="middle">游戏桥接</text><text x="655" y="182" class="ar-code" text-anchor="middle">Node.js / Mineflayer</text><path class="ar-life" d="M655 194V791"/><rect x="815" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="920" y="160" class="ar-strong" text-anchor="middle">MC 伙伴插件</text><text x="920" y="182" class="ar-code" text-anchor="middle">mc.companion DLL</text><path class="ar-life" d="M920 194V791"/><rect x="1075" y="137" width="210" height="57" rx="4" fill="#edf2f6" stroke="#a9b9c4" /><text x="1180" y="160" class="ar-strong" text-anchor="middle">插件子会话</text><text x="1180" y="182" class="ar-code" text-anchor="middle">宿主 Agent 运行时</text><path class="ar-life" d="M1180 194V791"/>
+<path d="M133 225H395" class="ar-call"/><text x="264" y="217" class="ar-edge" text-anchor="middle">玩家发出进食委托</text>
+<path class="ar-event" d="M395 258H655"/><text x="525" y="250" class="ar-edge" text-anchor="middle">本局玩家身份与聊天正文</text>
+<path d="M920 286H655" class="ar-call"/><text x="787.5" y="278" class="ar-edge" text-anchor="middle">partner.listen · 本局身份与读取位置</text>
+<path d="M655 315H920" class="ar-back"/><text x="787.5" y="307" class="ar-edge" text-anchor="middle">玩家原话、局内原话号</text>
+<path d="M920 348H1180" class="ar-call"/><text x="1050" y="340" class="ar-edge" text-anchor="middle">当轮原话、观察与获准工具</text>
+<path d="M1180 378H920" class="ar-call"/><text x="1050" y="370" class="ar-edge" text-anchor="middle">申请调用 partner.eat_bread</text>
+<path d="M920 409H655" class="ar-call"/><text x="787.5" y="401" class="ar-edge" text-anchor="middle">meal.policy · 查询桥接能力</text>
+<path d="M655 438H920" class="ar-back"/><text x="787.5" y="430" class="ar-edge" text-anchor="middle">survival_meal_v1 · 支持生存进食复核</text>
+<path d="M920 468H655" class="ar-call"/><text x="787.5" y="460" class="ar-edge" text-anchor="middle">partner.begin · controller、工作号、sourceMessage</text>
+<rect x="167" y="483" width="981" height="40" rx="3" fill="#e2f2e9" stroke="#327653" /><text x="179" y="508" class="ar-flag good" text-anchor="start">已改进 · 模式复核</text><text x="288" y="509" class="ar-copy" text-anchor="start">原话已认领则查原工作；本人生存模式未知或不符时拒绝发包。</text>
+<path d="M655 550H395" class="ar-call"/><text x="525" y="542" class="ar-edge" text-anchor="middle">本人的一次 use_item</text>
+<path class="ar-event" d="M395 581H655"/><text x="525" y="573" class="ar-edge" text-anchor="middle">使用完成、库存与饥饿更新；可有缺项</text>
+<path d="M920 611H655" class="ar-call"/><text x="787.5" y="603" class="ar-edge" text-anchor="middle">partner.read · 轮询原工作</text>
+<path d="M655 640H920" class="ar-back"/><text x="787.5" y="632" class="ar-edge" text-anchor="middle">工作状态、本人观察与实效证据</text>
+<path d="M920 668H1180" class="ar-back"/><text x="1050" y="660" class="ar-edge" text-anchor="middle">本轮工具结果 · 已知变化与缺项</text>
+<path d="M1180 698H920" class="ar-call"/><text x="1050" y="690" class="ar-edge" text-anchor="middle">请求向玩家回复核验结果</text>
+<path d="M920 729H655" class="ar-call"/><text x="787.5" y="721" class="ar-edge" text-anchor="middle">按本轮结论投递给提问玩家的私聊</text>
+<path d="M655 754H395" class="ar-call"/><text x="525" y="746" class="ar-edge" text-anchor="middle">发送游戏私聊</text>
+<path class="ar-event" d="M395 791H133"/><text x="264" y="783" class="ar-edge" text-anchor="middle">玩家客户端收到答复</text>
+<path class="ar-rule" d="M32 817H1288"/>
+<text x="36" y="850" class="ar-section" text-anchor="start">服务端收到使用包后，能向玩家确认什么？</text>
+<a href="../../plugins/mc/src/meal_evidence.hpp#L53" xlink:href="../../plugins/mc/src/meal_evidence.hpp#L53"><text x="37" y="881" class="ar-nav" text-anchor="start">进食已确认 ↗</text><text x="311" y="881" class="ar-copy" text-anchor="start">受控回包中，本人完成使用，主手和总库存各少一份，饥饿值从 13 升至 18。</text></a>
+<a href="../../tests/mc-companion/loopback-meal.cjs#L75" xlink:href="../../tests/mc-companion/loopback-meal.cjs#L75"><text x="37" y="916" class="ar-nav" text-anchor="start">部分实效或未知 ↗</text><text x="311" y="916" class="ar-copy" text-anchor="start">只收到库存减少时只报扣材；普通 Flying Squid 样本中读数未变，报告实效未知。</text></a>
+<a href="../../tests/mc-companion/loopback-meal.cjs#L57" xlink:href="../../tests/mc-companion/loopback-meal.cjs#L57"><text x="37" y="951" class="ar-nav" text-anchor="start">重复请求 ↗</text><text x="311" y="951" class="ar-copy" text-anchor="start">同一原话换号重试返回原工作号；partner.receipt 查原结果，服务端使用包计数保持原值。</text></a>
+<a href="#detail-meal" xlink:href="#detail-meal"><text x="1095" y="982" class="ar-nav" text-anchor="start">打开业务分支 →</text></a>
+</g>
+<view id="catalog" viewBox="0 0 1200 875"/>
 <g id="map"><rect class="paper" width="1200" height="875"/>
-<text class="top" x="35" y="51">大肥鱼 · 用户操作与数据流</text>
+<text class="top" x="35" y="51">业务流程目录</text><a href="#overview" xlink:href="#overview"><text x="937" y="49" class="link" text-anchor="start">← 返回运行拓扑</text></a>
 <text class="sub" x="36" y="83">点选下方的一件事，沿箭头看交给谁、交什么，以及哪一方能确认结果。</text>
 <a href="#detail-chat" xlink:href="#detail-chat"><g><rect class="soft" x="36" y="115" width="176" height="38" rx="19"/><text class="base" x="56" y="140">桌面发言</text><path class="wire" d="M216 142H409"/><text class="sub" x="221" y="131">原话与提交号</text><rect class="soft" x="414" y="115" width="260" height="38"/><text class="base" x="430" y="140">常驻本体 / 主 Agent</text><path class="wire" d="M678 142H902"/><text class="sub" x="688" y="131">带投递号的答复</text><rect class="soft" x="907" y="115" width="248" height="38" rx="19"/><text class="base" x="924" y="140">管理中心显示正文</text></g></a>
 <a href="#detail-meal" xlink:href="#detail-meal"><g><rect class="soft" x="36" y="170" width="176" height="38" rx="19"/><text class="base" x="56" y="195">玩家委托</text><path class="wire" d="M216 197H409"/><text class="sub" x="221" y="186">玩家原话与本局身份</text><rect class="soft" x="414" y="170" width="260" height="38"/><text class="base" x="430" y="195">MC 伙伴插件 / 游戏桥接</text><path class="wire" d="M678 197H902"/><text class="sub" x="688" y="186">现场读数与工作回执</text><rect class="soft" x="907" y="170" width="248" height="38" rx="19"/><text class="base" x="924" y="195">玩家收到结果私聊</text></g></a>
@@ -49,7 +177,7 @@
 <g id="page-chat" transform="translate(0 920)"><rect class="paper" width="889" height="2172"/>
 <text class="heading" x="26" y="43">A　桌面发一句话，在哪里看到答复？</text>
 <text class="base" x="27" y="74">管理中心显示答复；重试者取得原提交回执或冲突原因。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-chat" xlink:href="架构流程明细.md#flow-chat"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../开发计划/架构与陪伴隔离审查记录.md" xlink:href="../开发计划/架构与陪伴隔离审查记录.md"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H865"/>
@@ -101,7 +229,7 @@
 <g id="page-knowledge" transform="translate(0 3162)"><rect class="paper" width="770" height="1666"/>
 <text class="heading" x="26" y="43">B　让大肥鱼接着读完《总部手册》</text>
 <text class="base" x="27" y="74">主人取得有来源的原文片段，权限变化时停止续读。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-knowledge" xlink:href="架构流程明细.md#flow-knowledge"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../tests/application/knowledge_probe.cpp#L115" xlink:href="../../tests/application/knowledge_probe.cpp#L115"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -136,7 +264,7 @@
 <g id="page-partner" transform="translate(0 4898)"><rect class="paper" width="770" height="1503"/>
 <text class="heading" x="26" y="43">C　打开伙伴后，谁在处理我的话？</text>
 <text class="base" x="27" y="74">游戏伙伴按玩家原话回信；固定场景按当前阶段交付结果。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-partner" xlink:href="架构流程明细.md#flow-partner"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../tests/mc-companion/batch-replies.cjs#L45" xlink:href="../../tests/mc-companion/batch-replies.cjs#L45"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -173,7 +301,7 @@
 <g id="page-archive" transform="translate(0 6471)"><rect class="paper" width="770" height="1556"/>
 <text class="heading" x="26" y="43">D　一项任务做完后，旧经验还可信吗？</text>
 <text class="base" x="27" y="74">本体记下可追查的任务结果；新证据与已发布知识冲突时撤下对应条目。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-archive" xlink:href="架构流程明细.md#flow-archive"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../apps/host/src/task_store.cpp#L144" xlink:href="../../apps/host/src/task_store.cpp#L144"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -207,7 +335,7 @@
 <g id="page-clarify" transform="translate(0 8097)"><rect class="paper" width="770" height="1615"/>
 <text class="heading" x="26" y="43">E　我说「别查西馆」，系统会怎么做？</text>
 <text class="base" x="27" y="74">主人可沿本轮找回更正原话和实际查过的对象。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-clarify" xlink:href="架构流程明细.md#flow-clarify"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../tests/application/comparison_clarification.cpp#L66" xlink:href="../../tests/application/comparison_clarification.cpp#L66"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -241,7 +369,7 @@
 <g id="page-support" transform="translate(0 9782)"><rect class="paper" width="770" height="1443"/>
 <text class="heading" x="26" y="43">F　在游戏里问伙伴「你踩着什么？」</text>
 <text class="base" x="27" y="74">玩家收到有现场依据的脚底描述，或收到无法确认的原因。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-support" xlink:href="架构流程明细.md#flow-support"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../tests/mc-companion/loopback-support.cjs#L100" xlink:href="../../tests/mc-companion/loopback-support.cjs#L100"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -274,7 +402,7 @@
 <g id="page-revoke" transform="translate(0 11295)"><rect class="paper" width="1022" height="1293"/>
 <text class="heading" x="26" y="43">G　我撤回一条记忆，什么时候生效？</text>
 <text class="base" x="27" y="74">主人能查到撤权实效；取消回合后，原命令的权限回执仍可读。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-revoke" xlink:href="架构流程明细.md#flow-revoke"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../apps/host/src/message_store.cpp#L57" xlink:href="../../apps/host/src/message_store.cpp#L57"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H998"/>
@@ -312,7 +440,7 @@
 <g id="page-meal" transform="translate(0 12658)"><rect class="paper" width="914" height="2270"/>
 <text class="heading" x="26" y="43">H　请游戏伙伴吃一块面包</text>
 <text class="base" x="27" y="74">玩家收到已吃、只确认库存减少或尚无法确认的私聊。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-meal" xlink:href="架构流程明细.md#flow-meal"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../tests/mc-companion/loopback-meal.cjs#L75" xlink:href="../../tests/mc-companion/loopback-meal.cjs#L75"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H890"/>
@@ -360,7 +488,7 @@
 <g id="page-dispatch" transform="translate(0 14998)"><rect class="paper" width="770" height="1433"/>
 <text class="heading" x="26" y="43">I　我补充一句又按取消，模型看到它了吗？</text>
 <text class="base" x="27" y="74">能查到补充随哪一步提交，或为何只装配而未交给模型。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-dispatch" xlink:href="架构流程明细.md#flow-dispatch"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../modules/agent/tests/turn_input.cpp#L140" xlink:href="../../modules/agent/tests/turn_input.cpp#L140"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -392,7 +520,7 @@
 <g id="page-place" transform="translate(0 16501)"><rect class="paper" width="770" height="1962"/>
 <text class="heading" x="26" y="43">J　请伙伴在游戏里放三格泥土</text>
 <text class="base" x="27" y="74">按已改变的方块和实扣材料报告三格全成、部分完成或未动手。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-place" xlink:href="架构流程明细.md#flow-place"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../tests/mc-companion/loopback-placement.cjs#L122" xlink:href="../../tests/mc-companion/loopback-placement.cjs#L122"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -430,7 +558,7 @@
 <g id="page-history" transform="translate(0 18533)"><rect class="paper" width="770" height="1567"/>
 <text class="heading" x="26" y="43">K　向上翻旧聊天，或等窗口显示新答复</text>
 <text class="base" x="27" y="74">旧消息补在上方，新答复出现；同一条消息只显示一次并保留较新状态。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-history" xlink:href="架构流程明细.md#flow-history"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../apps/desktop/web/tests/message-history.test.mjs#L34" xlink:href="../../apps/desktop/web/tests/message-history.test.mjs#L34"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -467,7 +595,7 @@
 <g id="page-ask" transform="translate(0 20170)"><rect class="paper" width="863" height="2185"/>
 <text class="heading" x="26" y="43">L　回答伙伴的追问后，答案到了哪里？</text>
 <text class="base" x="27" y="74">能从原问题查到答复是否已接纳、是否入箱以及原插件是否确认收件。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-ask" xlink:href="架构流程明细.md#flow-ask"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../apps/host/src/reply_delivery.cpp#L25" xlink:href="../../apps/host/src/reply_delivery.cpp#L25"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H839"/>
@@ -509,7 +637,7 @@
 <g id="page-plugins" transform="translate(0 22425)"><rect class="paper" width="1151" height="1633"/>
 <text class="heading" x="26" y="43">M　在管理中心加载或卸载一个插件</text>
 <text class="base" x="27" y="74">窗口能区分新实例已载入、原实例仍在工作，以及原实例已经退出。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-plugins" xlink:href="架构流程明细.md#flow-plugins"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../tests/plugins/management_plugins.cpp" xlink:href="../../tests/plugins/management_plugins.cpp"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H1127"/>
@@ -549,7 +677,7 @@
 <g id="page-trace" transform="translate(0 24128)"><rect class="paper" width="770" height="1490"/>
 <text class="heading" x="26" y="43">N　查清伙伴这一轮收到了什么、做了什么</text>
 <text class="base" x="27" y="74">开发者能看到同一次模型尝试的实际输入、工具回执和可关联的游戏现场记录。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-trace" xlink:href="架构流程明细.md#flow-trace"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../apps/desktop/web/mc-trace/TraceViewer.vue#L48" xlink:href="../../apps/desktop/web/mc-trace/TraceViewer.vue#L48"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -580,7 +708,7 @@
 <g id="page-room" transform="translate(0 25688)"><rect class="paper" width="770" height="1283"/>
 <text class="heading" x="26" y="43">O　打开书房，看伙伴现在站在哪里</text>
 <text class="base" x="27" y="74">窗口显示最近取得的身体位置；断开时能识别旧样本。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-room" xlink:href="架构流程明细.md#flow-room"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../apps/host/tests/room_motion.cpp" xlink:href="../../apps/host/tests/room_motion.cpp"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -609,7 +737,7 @@
 <g id="page-entry" transform="translate(0 27041)"><rect class="paper" width="784" height="1478"/>
 <text class="heading" x="26" y="43">P　从桌面、普通终端或专用游戏入口启动</text>
 <text class="base" x="27" y="74">桌面和普通终端可到同一主会话；专用 MC 宿主在本局目录启动自己的应用服务。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-entry" xlink:href="架构流程明细.md#flow-entry"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../开发计划/架构与陪伴隔离审查记录.md" xlink:href="../开发计划/架构与陪伴隔离审查记录.md"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H760"/>
@@ -643,7 +771,7 @@
 <g id="page-settings" transform="translate(0 28589)"><rect class="paper" width="770" height="1456"/>
 <text class="heading" x="26" y="43">Q　改了模型超时，什么时候用新值？</text>
 <text class="base" x="27" y="74">窗口可区分已经保存的值和本体当前使用的值；正式重启后能核对两者。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-settings" xlink:href="架构流程明细.md#flow-settings"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../apps/host/tests/resident_settings.cpp" xlink:href="../../apps/host/tests/resident_settings.cpp"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -674,7 +802,7 @@
 <g id="page-approve" transform="translate(0 30115)"><rect class="paper" width="770" height="2055"/>
 <text class="heading" x="26" y="43">R　我批准了工具，怎么知道它有没有执行？</text>
 <text class="base" x="27" y="74">终端用户能区分批准、真正派发以及工具实际退出。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-approve" xlink:href="架构流程明细.md#flow-approve"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../modules/agent/tests/tool_confirmation.cpp" xlink:href="../../modules/agent/tests/tool_confirmation.cpp"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
@@ -714,7 +842,7 @@
 <g id="page-mailbox" transform="translate(0 32240)"><rect class="paper" width="770" height="1317"/>
 <text class="heading" x="26" y="43">S　打开房间信箱，看一封信有没有被取走</text>
 <text class="base" x="27" y="74">管理窗口可按同一封信分别看到入箱和取件回执；查看详情不会取走这封信。</text>
-<a href="#overview" xlink:href="#overview"><text class="link" x="28" y="108">← 全部操作</text></a>
+<a href="#catalog" xlink:href="#catalog"><text class="link" x="28" y="108">← 全部操作</text></a>
 <a href="架构流程明细.md#flow-mailbox" xlink:href="架构流程明细.md#flow-mailbox"><text class="link" x="195" y="108">逐条阅读与源码 ↗</text></a>
 <a href="../../apps/desktop/tests/ui_mailbox_panel.cpp" xlink:href="../../apps/desktop/tests/ui_mailbox_panel.cpp"><text class="link" x="432" y="108">核对结果的出处 ↗</text></a>
 <path class="divider" d="M24 125H746"/>
