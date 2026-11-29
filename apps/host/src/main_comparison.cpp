@@ -1,31 +1,9 @@
 #include "main_messages.hpp"
 #include "task_reflection.hpp"
 #include "application.hpp"
-#include <algorithm>
 
 namespace dfy::app {
 using Json=nlohmann::json;
-// 只凭当前回合上次未定位的比较词和主人最新送达模型的补充，允许一次新定位。
-// 步骤：核实回合与送模步骤 → 保留原查询范围中的词 → 逐一核实补充原话中的新词。
-bool MainMessages::can_clarify_comparison(agent::StepId step,const std::vector<std::string>& topics) const {
-    const auto& turn=app_.conversation().current_;
-    if (!turn || turn->run_id()!=step.run || unresolved_comparison_topics_.empty() || topics.empty() || topics.size()>3) return false;
-
-    const auto& inputs=turn->inputs();
-    const auto latest=std::find_if(inputs.rbegin(),inputs.rend(),[&](const auto& input) {
-        return input.state==agent::InputState::submitted && input.model_step>search_step_ && input.model_step<=step.sequence;
-    });
-    if (latest==inputs.rend()) return false;
-
-    bool has_new_term=false;
-    for (const auto& term:topics) {
-        if (std::ranges::find(unresolved_comparison_topics_,term)!=unresolved_comparison_topics_.end()) continue;
-        if (term.empty() || latest->text.find(term)==std::string::npos) return false;
-        has_new_term=true;
-    }
-    return has_new_term;
-}
-
 // 以本轮状态样本交付两份渠道读回、精确换算及判断依据。
 agent::DecisionStatusSource MainMessages::observation_source(std::uint64_t turn,const Json& result) const {
     static const auto schema=[] {

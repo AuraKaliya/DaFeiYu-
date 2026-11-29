@@ -3,6 +3,7 @@
 #include "knowledge.hpp"
 #include "application.hpp"
 #include <algorithm>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -83,6 +84,16 @@ bool can_open_library(const Json& sample,const std::vector<std::string>& topics)
         std::ranges::any_of(sample.at("value").at("items"),[&](const auto& item){return item.at("library")==topics.front();});
 }
 
+// 让模型读到当前查、停、问的范围裁定，只有在原话明确约束检索时才装配。
+agent::DecisionStatusSource lookup_source(std::string_view next,const std::string& subject,std::uint64_t revision) {
+    static const auto schema=Json::array({{{"key","memory.lookup_scope"},{"version",1},{"description",
+        "主人本轮的检索要求。search_target 只查当前正向目标；stop 停止调查，不必追问；ask_target 只澄清需要继续查的对象。"},
+        {"defaultAttention",{{"mode","explicit"}}},{"snapshotRead",false},{"valueSchema",{{"type","object"},
+        {"properties",{{"next",{{"type","string"}}}}},{"required",{"next"}},{"additionalProperties",false}}}}}).dump();
+    return {"memory",schema,Json::array({{{"key","memory.lookup_scope"},{"version",1},{"subject",subject},{"fact",revision},
+        {"value",{{"next",next}}}}}).dump()};
+}
+
 // 私有语气材料只能用于本步决策，历史状态查阅不再展开。
 agent::DecisionStatusSource tone_source(std::string_view key,std::string_view description,Json value,
     std::initializer_list<const char*> text_fields) {
@@ -129,7 +140,7 @@ void MainMessages::register_memory_tools() {
         "knowledge_source 单填外部资料完整原件号。同轮从发布版展开时选其 sources 所列原件，可沿号续页，正文仅作引文。\n"
         "comparisons 查跨工具对照，首词填对象或常用别称，按需加度量、条件或检查点，同组须全匹配。也可单填比较键或版本号。"
         "no_match 或 ambiguous 时问对象或条件。主人明确要查，可沿用上次的词，摘取最新补充中的新词重查一次，限本轮定位。"
-        "跳过主人排除的对象，要求停止时结束检索，指代不清先问。交代对象、量和检查点，区分独立读回、来信报告与自己的解释。"
+        "跳过主人排除的对象。只排除就停止，不必追问。有明确目标直接查，用原话中的完整对象、登记别称和限定词；确实需要继续但目标不清才追问。交代对象、量和检查点，区分独立读回、来信报告与自己的解释。"
         "同检查点独立读数冲突时保留疑问并引用两份原件，仅有报告时归于发信人。\n"
         "observations 比较两次渠道采样，topics 填两个完整任务名或读回回执号。按返回的理由说明可比性，转发追溯原件。",
         R"({"type":"object","properties":{"topics":{"type":"array","items":{"type":"string"}},"count":{"type":"integer"},"need":{"type":"string","enum":["single","multiple","context_sufficient","general"]},"view":{"type":"string","enum":["current","history","originals","themes","episodes","why","change","tasks","understanding","letters","knowledge","knowledge_catalog","knowledge_source","comparisons","observations","tone_pending"]},"offset":{"type":"integer"}},"required":["topics","count","need"],"additionalProperties":false})"},
@@ -186,6 +197,23 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
     try {
         const auto topics = args.at("topics").get<std::vector<std::string>>();
         const auto view = args.value("view",std::string{"current"});
+        // 已接纳的修订可以制止尚未执行的旧请求，扩大范围须等新原话实际进入下一次模型装配。
+        const auto& active=app_.conversation().current_;
+        if (active && active->run_id()==call.attempt.step.run) {
+            for (const auto& input:std::views::reverse(active->inputs())) {
+                if (input.message<=lookup_input_) break;
+                if (input.state!=agent::InputState::waiting) continue;
+                const auto pending=LookupScope::read(input.text,true);
+                if (pending.mode==LookupScope::stop)
+                    return memory_receipt({{"state","stopped"}},agent::ToolEffect::not_applied);
+                if (pending.mode==LookupScope::clarify && !pending.continue_previous)
+                    return memory_receipt({{"state","needs_target"}},agent::ToolEffect::not_applied);
+                if (pending.revises)
+                    return memory_receipt({{"state","input_updated"}},agent::ToolEffect::not_applied);
+            }
+        }
+        if (lookup_.mode==LookupScope::stop || lookup_.mode==LookupScope::clarify)
+            return memory_receipt({{"state",lookup_.mode==LookupScope::stop ? "stopped" : "needs_target"}},agent::ToolEffect::not_applied);
         const bool document=view=="knowledge_source";
         const bool exact_text=view=="originals" && topics.size()==1 && topics.front().find('/')!=std::string::npos;
         const bool page_text=exact_text && args.contains("offset");
@@ -193,17 +221,22 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
             throw std::invalid_argument("knowledge: one original reference and a nonnegative offset required");
         const auto offset = args.value("offset",std::size_t{});
         std::string_view library="";
+        bool disclosed=lookup_themes_ && view=="originals" && !args.contains("offset") &&
+            can_open_theme(Json::parse(lookup_themes_->samples).at(0),topics);
         if (search_result_) {
             const auto prior=Json::parse(search_result_->samples).at(0);
             const bool catalog_selection=view=="knowledge" && can_open_library(prior,topics);
-            const bool linked=catalog_selection || (view=="comparisons" && !offset && can_clarify_comparison(call.attempt.step,topics)) ||
+            const bool linked=catalog_selection ||
                 (document && can_open_document(prior,topics.front(),offset)) ||
                 (page_text && next_source_page(prior,"memory.matches",topics.front(),offset)) ||
                 (view=="originals" && !args.contains("offset") && can_open_theme(prior,topics));
             if (!linked || call.attempt.step.sequence<=search_step_)
                 return memory_receipt({{"state","unavailable"}},agent::ToolEffect::not_applied,false);
             if (catalog_selection) library=topics.front();
+            disclosed=linked && view!="comparisons";
         }
+        if (!disclosed && (!lookup_.allows(topics) || (lookup_.mode==LookupScope::target && topics.size()>1 && view!="comparisons")))
+            return memory_receipt({{"state","outside_scope"}},agent::ToolEffect::not_applied,false);
         const auto& need = args.at("need");
         if (need=="context_sufficient" || need=="general")
             return memory_receipt({{"state","skipped"}},agent::ToolEffect::not_applied);
@@ -271,8 +304,20 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
             source = matches_source(profile,turn,result);
         }
 
+        // 登记别称可能指回已排除的真实对象；投影前再复核档案返回的主对象，保留原话与既有历史。
+        if (!lookup_.excluded.empty()) for (const auto& item:result.at("items")) {
+            const auto name=view=="comparisons" ? item.at("scope").at("object").get<std::string>() : item.value("topic",std::string{});
+            if (std::ranges::any_of(lookup_.excluded,[&](const auto& denied){return !denied.empty() && name.find(denied)!=name.npos;})) {
+                lookup_.mode=LookupScope::stop;
+                ++lookup_revision_;
+                search_result_.reset();
+                lookup_themes_.reset();
+                return memory_receipt({{"state","stopped"}},agent::ToolEffect::not_applied);
+            }
+        }
         const auto size = result.at("items").size();
         unresolved_comparison_topics_.clear();
+        comparison_ambiguous_=view=="comparisons" && result.value("ambiguous",false);
         if (view=="comparisons" && !offset && !size && result.at("limited")==false) unresolved_comparison_topics_=topics;
         search_result_ = std::move(source);
         search_step_ = call.attempt.step.sequence;
@@ -370,6 +415,11 @@ void MainMessages::prepare_memory(agent::RunOptions& options, DialogueAudience a
     tone_context_current_=true;
     resume_context_current_=true;
     owner_memory_turn_ = audience==DialogueAudience::owner;
+    lookup_=owner_memory_turn_ ? LookupScope::read(prompt) : LookupScope{};
+    lookup_revised_=false;
+    lookup_input_=0;
+    ++lookup_revision_;
+    lookup_themes_.reset();
     if (owner_memory_turn_) settle_tone();
     memory_revision_ = store_->memory_revision();
     if (!memory_revision_ && !reply_tools_ && audience!=DialogueAudience::private_task && memory_binding_=="main") return;
@@ -397,25 +447,36 @@ void MainMessages::prepare_memory(agent::RunOptions& options, DialogueAudience a
         auto sources = other ? other() : std::vector<agent::DecisionStatusSource>{};
         const auto current = channel.lock();
         if (!current) return sources;
+        current->update_lookup();
+        const auto mode=current->lookup_.mode;
+        if (mode!=LookupScope::ordinary) {
+            const auto next=mode==LookupScope::target ? "search_target" : mode==LookupScope::stop ? "stop" : "ask_target";
+            sources.push_back(lookup_source(next,current->store_->conversation(),current->lookup_revision_));
+        }
         if (auto notice=current->inbox_notice()) sources.push_back(std::move(*notice));
         if (current->search_result_) sources.push_back(*current->search_result_);
         else if (task && current->resume_context_current_) {
             if (auto selected=current->resumed_task_source(task->reference,task->message)) sources.push_back(std::move(*selected));
         }
-        if (check) if (auto reading=check()) sources.push_back(std::move(*reading));
+        if (check && current->resume_context_current_) if (auto reading=check()) sources.push_back(std::move(*reading));
         if (first_decision && recent)
             if (auto restored=current->restored_recent_context()) sources.push_back(std::move(*restored));
-        if (first_decision && theme_lookup) {
-            const auto themes=current->store_->search_memory_themes({},1,prompt);
-            if (!themes.at("items").empty()) sources.push_back(theme_source(current->store_->conversation(),current->store_->watermark(),themes));
+        if (first_decision && theme_lookup && (mode==LookupScope::ordinary || mode==LookupScope::target)) {
+            const auto& positive=mode==LookupScope::target ? current->lookup_.positive : prompt;
+            const auto themes=current->store_->search_memory_themes({},1,positive);
+            if (!themes.at("items").empty() && current->lookup_.allows({themes.at("items").front().at("topic").get<std::string>()})) {
+                current->lookup_themes_=theme_source(current->store_->conversation(),current->store_->watermark(),themes);
+                sources.push_back(*current->lookup_themes_);
+            }
         }
         if (auto tone=current->tone_projection(prompt,std::exchange(first_decision,false))) sources.push_back(std::move(*tone));
         return sources;
     };
     std::string selector;
     if (incoming_memory_) selector = store_->conversation()+"/"+std::to_string(*incoming_memory_);
-    else if (prompt.starts_with(prefix) && prompt.size()<=prefix.size()+128) selector = prompt.substr(prefix.size());
+    else if (prompt.starts_with(prefix) && prompt.size()<=prefix.size()+128) selector = lookup_.mode==LookupScope::target ? lookup_.positive : prompt.substr(prefix.size());
     else return;
+    if (lookup_.mode!=LookupScope::ordinary && !lookup_.allows({selector})) return;
     const auto original = store_->recall_memory(selector);
     if (!original) return;
 
@@ -423,7 +484,7 @@ void MainMessages::prepare_memory(agent::RunOptions& options, DialogueAudience a
         Json properties = Json::object();
         for (const auto key : {"conversation","message","reference","source","submission","quote"})
             properties[key] = {{"type","string"}};
-        return Json::array({{{"key","memory.original"},{"version",1},{"description","已收录并获准在主人私聊引用的原话；reference 可查回或撤权"},
+        return Json::array({{{"key","memory.original"},{"version",2},{"description","已收录并获准在主人私聊引用的原话；reference 可查回或撤权"},{"snapshotRead",false},
             {"defaultAttention",{{"mode","explicit"}}},{"valueSchema",{{"type","object"},{"properties",properties},
             {"required",{"conversation","message","reference","source","submission","quote"}},{"additionalProperties",false}}}}}).dump();
     }();
@@ -431,14 +492,14 @@ void MainMessages::prepare_memory(agent::RunOptions& options, DialogueAudience a
     const auto identity = store_->conversation()+"/"+std::to_string(original->id);
     const Json value{{"conversation",store_->conversation()},{"message",std::to_string(original->id)},
         {"reference",identity},{"source",original->source},{"submission",original->submission},{"quote",original->envelope.at("text")}};
-    agent::DecisionStatusSource memory{"memory",schema,Json::array({{{"key","memory.original"},{"version",1},
+    agent::DecisionStatusSource memory{"memory",schema,Json::array({{{"key","memory.original"},{"version",2},
         {"subject",store_->conversation()},{"fact",original->id},{"sampledUtcMs",utc},{"value",value}}}).dump()};
     status.sample = [channel=weak_from_this(),revision=memory_revision_,identity,other=std::move(status.sample),memory=std::move(memory)] {
         const auto current = channel.lock();
         if (!current || (current->memory_revision_!=revision && !current->store_->recall_memory(identity)))
             throw std::logic_error("memory: access changed");
         auto sources = other ? other() : std::vector<agent::DecisionStatusSource>{};
-        sources.push_back(memory);
+        if (!current->lookup_revised_) sources.push_back(memory);
         return sources;
     };
 }

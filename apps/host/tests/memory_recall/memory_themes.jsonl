@@ -7,4 +7,8 @@
 {"id":"wolf_paraphrase","text":"他又火急火燎地叫我过去。他以前是不是有好几回把小事讲得很严重？","themeSteps":[1],"theme":{"topic":"狼来了","mentions":3,"ids":["wolf_c","wolf_b","wolf_a"]},"steps":[{"memory_search":{"topics":["狼来了"],"need":"single","count":1,"view":"themes"}},{"memory_search":{"topics":["$wolf_c","$wolf_b","$wolf_a"],"need":"multiple","count":3,"view":"originals"}}],"states":["ready","ready"],"searchStep":2,"hits":["wolf_c","wolf_b","wolf_a"],"limited":false}
 {"id":"wolf_wrong_number","text":"我想查那几次虚报的经历。","themeSteps":[1,2],"theme":{"topic":"狼来了","mentions":3,"ids":["wolf_c","wolf_b","wolf_a"]},"steps":[{"memory_search":{"topics":["狼来了"],"need":"single","count":1,"view":"themes"}},{"memory_search":{"topics":["$other"],"need":"single","count":1,"view":"originals"}}],"states":["ready","unavailable"]}
 {"id":"wolf_room","text":"狼来了那件事是什么样的？","audience":"room","themeSteps":[]}
+{"id":"skip-excluded-theme","text":"不是狼来了，别查狼来了。","themeSteps":[],"steps":[{"memory_search":{"topics":["狼来了"],"need":"single","count":1,"view":"themes"}}],"states":["stopped"]}
+{"id":"only-requested-theme","text":"查狼来了的记录，实报故障不用查。","themeSteps":[0],"theme":{"topic":"狼来了","mentions":3,"ids":["wolf_c","wolf_b","wolf_a"]},"steps":[{"memory_search":{"topics":["$wolf_a"],"need":"single","count":1,"view":"originals"}}],"states":["ready"],"searchStep":1,"hits":["wolf_a"],"limited":false}
+{"id":"positive-natural-theme","text":"实报故障不用查，狼来了的记录呢？","themeSteps":[0],"theme":{"topic":"狼来了","mentions":3,"ids":["wolf_c","wolf_b","wolf_a"]}}
+{"id":"only-exclusion-and-aside","text":"别查狼来了，今天下雨了。","themeSteps":[]}
 {"id":"wolf_revoke","text":"狼来了这组还剩哪几回？","revoke":"wolf_b","themeSteps":[0],"theme":{"topic":"狼来了","mentions":2,"ids":["wolf_c","wolf_a"]}}

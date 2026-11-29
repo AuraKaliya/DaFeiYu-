@@ -130,8 +130,6 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     agent::DecisionStatusSource understanding_source(std::uint64_t turn, const nlohmann::json& selection) const;
     // 把跨渠道证据与本体解释按不同字段装配到私聊。
     agent::DecisionStatusSource case_source(agent::StepId step,const nlohmann::json& result) const;
-    // 核对同轮未定位的比较词与上次查询后实际送模的主人补充。
-    bool can_clarify_comparison(agent::StepId step,const std::vector<std::string>& topics) const;
     // 仅在当前私人回合交付跨渠道判断及其两份原件。
     agent::DecisionStatusSource observation_source(std::uint64_t turn,const nlohmann::json& result) const;
     // 封装记忆工具的确定回执及效果。
@@ -170,6 +168,22 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     struct TaskResume { std::uint64_t message; std::string reference; bool owner_only,check_live; };
     std::optional<TaskResume> incoming_task_;
     bool resume_context_current_=true;
+    // 主人明确约束当前检索时，共用同一份正向原话、排除对象及下一步。
+    struct LookupScope {
+        enum Mode { ordinary, target, stop, clarify } mode=ordinary;
+        bool revises=false,continue_previous=false;
+        std::string positive;
+        std::vector<std::string> excluded;
+        // 从本次主人原话提取可核实的直接检索约束。
+        static LookupScope read(std::string_view text,bool supplement=false);
+        // 有目标的检索须能用原话定位，已签发的原件与分页由调用方复核。
+        bool allows(const std::vector<std::string>& topics) const;
+    } lookup_;
+    // 装配下一步时逐条采用本回合的新补充，归还被取代的原件与续读资格。
+    void update_lookup();
+    std::uint64_t lookup_input_=0,lookup_revision_=0;
+    bool lookup_revised_=false,comparison_ambiguous_=false;
+    std::optional<agent::DecisionStatusSource> lookup_themes_;
     std::optional<agent::DecisionStatusSource> search_result_;
     std::vector<std::string> unresolved_comparison_topics_;
     std::optional<std::string> tone_read_,tone_pending_;
