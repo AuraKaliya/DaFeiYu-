@@ -37,7 +37,7 @@ nlohmann::json PartnerLoop::queue_actions(std::uint64_t invocation, const Json& 
         if (const auto reason = front_barrier(session_); !reason.empty())
             return {{"status","blocked"},{"reason",reason}};
     }
-    if (operation == "plan") return submit_plan(invocation,args);
+    if (operation == "plan") return submit_plan(invocation,args,origin);
     if (operation == "clear") {
         cancel_plan("cleared");
         clear_queue("cleared");
@@ -104,7 +104,7 @@ nlohmann::json PartnerLoop::queue_actions(std::uint64_t invocation, const Json& 
 // 保存直接动作并请求跟随释放角色，原任务与普通排队项继续保留。
 // 步骤：检查在途行为和回合 → 验证收件身份 → 登记优先动作并暂停。
 bool PartnerLoop::interrupt_follow(std::uint64_t session, std::uint64_t invocation, const std::string& work,
-    std::string_view skill, std::string_view envelope, bool wait, bool pointed) {
+    std::string_view skill, std::string_view envelope, bool wait, bool pointed, const ActionOrigin& origin) {
     if ((plan_ && plan_->active) || !follow_ || session != session_ || !request_ || delegated(session) || !permits(session) ||
         !feed_.ready() || feed_.departed() || queued_.size() >= queue_limit ||
         (motion_ && motion_->skill == "follow" && motion_->stopping && !follow_->pausing)) return false;
@@ -114,6 +114,7 @@ bool PartnerLoop::interrupt_follow(std::uint64_t session, std::uint64_t invocati
     const auto position = std::ranges::find(queued_,false,&QueuedAction::interrupt);
     QueuedAction action{order_,request_,invocation,task_.revision(),work,skill,input.at("arguments"),{},true,wait};
     action.pointed = pointed;
+    action.origin = origin;
     queued_.insert(position,std::move(action));
     pause_follow();
     wait_for_work_ = wait_for_work_ || wait;
@@ -196,6 +197,7 @@ void PartnerLoop::advance_queue(const BridgeConfig& config, bool closing, bool b
     const auto envelope = Json{{"context",{{"generation",session_world_},{"order",feed_.cursor()}}},
         {"arguments",std::move(args)}}.dump();
     auto action = std::make_unique<GameWork>(GameAction::partner,config,step.work,envelope,std::string(step.skill));
+    watch_transfer(*action,step.origin);
     if (step.skill == "follow") follow_ = Follow{step.order,step.request,step.invocation,1,step.work,step.arguments};
     motion_.emplace(Motion{step.order,session_,step.request,step.invocation,session_world_,step.work,step.skill,std::move(action)});
     motion_->accepted = false;

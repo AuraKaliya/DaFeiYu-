@@ -324,7 +324,7 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
             (raw->partner.has_motion() || raw->partner.has_queued_action() || body_job(*raw));
         if (busy) {
             if (!partner_turn || confirmed || skill->name == "follow" || body_job(*raw) ||
-                !raw->partner.interrupt_follow(call->session,call->invocation,job.id,game_skill,job.arguments,wait_for_work,*pointed))
+                !raw->partner.interrupt_follow(call->session,call->invocation,job.id,game_skill,job.arguments,wait_for_work,*pointed,job.origin))
                 return report(DFY_V2_BUSY,error);
             job.output = nlohmann::json{{"status","queued"},{"work",job.id}}.dump();
             job.ready = job.success = true;
@@ -363,6 +363,7 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
                 reply_args = std::move(args);
             }
             auto work = std::make_unique<dfy::mc::GameWork>(dfy::mc::GameAction::partner,raw->config,job.id,job.arguments,std::string(game_skill));
+            raw->partner.watch_transfer(*work,job.origin);
             const auto original = game_skill == "reply" ? raw->partner.reserve_reply(call->session,job.id,finish,reply_args) : std::string{};
             if (original.empty()) job.action = std::move(work);
             else {

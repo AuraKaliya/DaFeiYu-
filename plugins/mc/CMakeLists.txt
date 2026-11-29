@@ -9,7 +9,7 @@ target_compile_definitions(dfy_mc_bridge PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 set_target_properties(dfy_mc_bridge PROPERTIES FOLDER "Plugins")
 
 # 生成独立可安装的可信原生包，保持宿主默认插件目录为空。
-add_library(dfy_mc_companion SHARED src/native.cpp src/action_log.cpp src/partner_loop.cpp src/partner_loop.hpp src/action_origin.hpp src/partner_confirm.cpp src/partner_mailbox.cpp)
+add_library(dfy_mc_companion SHARED src/native.cpp src/action_log.cpp src/transfer_log.cpp src/transfer_log.hpp src/partner_loop.cpp src/partner_loop.hpp src/action_origin.hpp src/partner_confirm.cpp src/partner_mailbox.cpp)
 target_sources(dfy_mc_companion PRIVATE src/partner_task.cpp src/partner_task.hpp src/partner_queue.cpp src/partner_plan.cpp)
 target_sources(dfy_mc_companion PRIVATE src/partner_question.cpp src/follow_attention.hpp)
 target_sources(dfy_mc_companion PRIVATE src/partner_model_view.cpp src/partner_model_view.hpp)

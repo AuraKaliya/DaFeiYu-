@@ -12,6 +12,12 @@ inline std::string_view item_name(std::string_view name) noexcept {
         name : std::string_view{};
 }
 
+// 保留箱内转移的原委托、方向、对象和实读基线，供迟到回执对照。
+inline nlohmann::json chest_transfer_basis(nlohmann::json proof) {
+    for (const auto field : {"state","after","stored","withdrawn","remaining"}) proof.erase(field);
+    return proof;
+}
+
 // 核对维度、物品与方块回执使用的 Minecraft 资源名称。
 inline bool game_resource_name(const nlohmann::json& value) {
     if (!value.is_string()) return false;

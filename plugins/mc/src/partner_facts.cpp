@@ -1,4 +1,5 @@
 #include "partner_facts.hpp"
+#include "partner_effect.hpp"
 #include <dafeiyu/tool_abi_v2.h>
 #include <algorithm>
 #include <limits>
@@ -60,11 +61,6 @@ bool verified_pickup(const Json& value) {
     if (value.at("remainingState")=="unknown") return pending==value.end();
     if (pending==value.end() || !pending->is_number_integer() || *pending<0 || *pending>total-received) return false;
     return value.at("remainingState")=="observed" ? *pending>0 : value.at("remainingState")=="accounted" && *pending==0;
-}
-// 保留原箱内转移工作的方向、对象、委托、提交范围和实读基线，供迟到回执逐项对照。
-Json chest_transfer_basis(Json proof) {
-    for (const auto field : {"state","after","stored","withdrawn","remaining"}) proof.erase(field);
-    return proof;
 }
 // 判定桥接退出后是否还有待查实效，给物须以服务器记录核清投出和去向。
 bool final_effect(const Json& action) {

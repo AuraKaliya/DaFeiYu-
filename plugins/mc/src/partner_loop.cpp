@@ -206,6 +206,7 @@ void PartnerLoop::stop() noexcept { if (phase_ == DFY_V2_PARTNER_LISTENING) phas
 
 // 在宿主已撤销全部子会话工作后释放插件本地读口。
 void PartnerLoop::reset() noexcept {
+    transfers_.reset();
     feed_.clear();
     task_ = {};
     handoff_.reset();
@@ -1145,6 +1146,7 @@ void PartnerLoop::publish_action(Json& fact, std::unique_ptr<GameWork>& action) 
     }
     if (submitted) fact["bridgeExited"] = action->exited();
     if (exit_unknown) {
+        action->notify_receipt(nullptr);
         if (fact.at("skill") == "give_item") {
             const auto args = Json::parse(action->arguments()).at("arguments");
             if (args.contains("withdrawalWork")) fact["withdrawalWork"] = args.at("withdrawalWork");

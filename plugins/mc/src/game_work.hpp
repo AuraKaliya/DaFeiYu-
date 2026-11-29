@@ -21,6 +21,10 @@ class GameWork {
     void recheck_exit() noexcept;
     // 本地票据收回后只读原伙伴工作的回执，未能核实时等待下次读回。
     std::optional<GameResult> read_exit();
+    // 将已验证的原始回执同步交给本工作订阅者。
+    void on_receipt(std::function<void(const PartnerReply*,std::uint32_t)> observer) { observer_ = std::move(observer); }
+    // 通知原回执或退出未明，诊断失败不影响工作结算。
+    void notify_receipt(const PartnerReply* reply, std::uint32_t blocked_status = 0) const noexcept;
     // 查询是否可能已有动作接纳，用于错误时保守标记效果。
     bool attempted() const noexcept { return attempted_; }
     // 读取原桥接身份和实际技能以便登记宿主工作。
@@ -36,6 +40,7 @@ class GameWork {
     // 读取最近一次已核验的在途进展。
     const std::string& progress() const noexcept { return progress_; }
   private:
+    std::function<void(const PartnerReply*,std::uint32_t)> observer_;
     const BridgeConfig config_;
     GameAction action_;
     std::string id_, arguments_, skill_, progress_;

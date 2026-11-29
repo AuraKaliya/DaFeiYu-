@@ -99,7 +99,7 @@ Json PartnerLoop::report_plan_attempt(std::uint64_t invocation, Json result) {
 
 // 在当前世界验证一到四个节点及全部依赖，再原子替换上次任务图。
 // 步骤：校验槽位和节点参数 → 固定委托来源及前置编号 → 拓扑分层并登记。
-Json PartnerLoop::submit_plan(std::uint64_t invocation, const Json& arguments) {
+Json PartnerLoop::submit_plan(std::uint64_t invocation, const Json& arguments, const ActionOrigin& origin) {
     if (!invocation || (plan_ && plan_->active) || !queued_.empty() || (motion_ && motion_->skill != "follow"))
         return {{"status","busy"}};
     auto steps = arguments.value("steps",Json::array());
@@ -127,6 +127,7 @@ Json PartnerLoop::submit_plan(std::uint64_t invocation, const Json& arguments) {
     }
     const bool replaces = plan_ && (plan_->revision == task_.revision() || plan_->id == settling_plan_);
     Plan plan{invocation,task_.revision(),order_,request_,replaces ? plan_->id : 0};
+    plan.call_origin = origin;
     if (events_.empty() && plan.supersedes) {
         plan.origin = plan_->origin;
         plan.clarification = plan_->clarification;
@@ -305,10 +306,12 @@ void PartnerLoop::advance_plan(const BridgeConfig& config, bool closing) {
                 const auto request = Json{{"context",{{"generation",session_world_},{"order",feed_.cursor()}}},
                     {"arguments",node.arguments}}.dump();
                 node.reading = std::make_unique<GameWork>(GameAction::partner,config,node.work,request,std::string(skill));
+                watch_transfer(*node.reading,plan.call_origin);
             } else {
                 auto args = node.arguments;
                 if (node.skill == "route") task_.accept_route(args);
                 queued_.push_back({plan.order,plan.request,plan.id,plan.revision,node.work,skill,std::move(args),node.pickup,true,false,index});
+                queued_.back().origin = plan.call_origin;
                 pause_follow();
             }
         }

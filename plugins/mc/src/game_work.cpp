@@ -39,6 +39,13 @@ GameWork::GameWork(GameAction action, const BridgeConfig& config, std::string id
     else static_cast<void>(return_request("return.begin", id_, config_.key, arguments_));
 }
 
+// 在宿主线程交付已校验的原件，日志异常不改变桥接状态。
+void GameWork::notify_receipt(const PartnerReply* reply, std::uint32_t blocked_status) const noexcept {
+    if (observer_) {
+        try { observer_(reply,blocked_status); } catch (...) {}
+    }
+}
+
 // 放弃本地旧读口，延长一次查询原动作退出的时间。
 void GameWork::recheck_exit() noexcept {
     pipe_.reset();
@@ -65,6 +72,7 @@ std::optional<GameResult> GameWork::read_exit() {
         pipe_.reset();
         auto value = partner_reply(*wire,id_,config_.controller,skill_,arguments_);
         if (value.exited) {
+            notify_receipt(&value);
             exited_ = true;
             return terminal_result(skill_,std::move(value));
         }
@@ -106,7 +114,10 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
                 : return_request(std::string("return") + verb, id_, config_.key, arguments_);
             if (phase_ == Phase::begin && before_begin) {
                 if (!admission_) admission_ = before_begin();
-                if (admission_->blocked) return admission_->blocked;
+                if (admission_->blocked) {
+                    notify_receipt(nullptr,admission_->status);
+                    return admission_->blocked;
+                }
             }
             pipe_ = std::make_unique<PipeExchange>(config_.channel, frame);
         }
@@ -117,6 +128,7 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
         transport_failures_ = 0;
         if (action_ == GameAction::partner) {
             auto value = partner_reply(*wire, id_, config_.controller, skill_, arguments_);
+            notify_receipt(&value);
             exited_ = value.exited;
             progress_ = std::move(value.progress);
             if (value.exited) return terminal_result(skill_,std::move(value));

@@ -1,6 +1,7 @@
 #pragma once
 #include "follow_attention.hpp"
 #include "action_origin.hpp"
+#include "transfer_log.hpp"
 #include <dafeiyu/log_abi_v2.h>
 #include "partner_feed.hpp"
 #include "game_work.hpp"
@@ -33,8 +34,10 @@ struct PartnerWork { std::uint64_t invocation = 0; std::string_view skill; };
 // Minecraft 插件拥有事件处理、角色规则与游戏技能，模型工具循环借用宿主子会话。
 class PartnerLoop {
   public:
-    // 若宿主支持日志，登记跟随行动接纳；缺少服务时继续伙伴业务。
+    // 向可选宿主日志服务登记跟随、取箱和交物事件。
     void register_action_log(dfy_v2_query_interface_fn host) noexcept;
+    // 在游戏首次轮询前绑定行动日志所需的原工具身份。
+    void watch_transfer(GameWork& work, const ActionOrigin& origin) noexcept { transfers_.watch(work,origin); }
     // 载入时登记求助和游戏渠道反馈的解析器。
     uint32_t register_questions(dfy_v2_query_interface_fn host);
     // 固定当前回合的直接来源和原工具身份，供排队或延后接纳的工作持有。
@@ -86,7 +89,7 @@ class PartnerLoop {
         std::string_view envelope, std::unique_ptr<GameWork>& action, bool wait, bool pointed, const ActionOrigin& origin);
     // 给跟随期间的直接一次性动作登记优先步骤。
     bool interrupt_follow(std::uint64_t session, std::uint64_t invocation, const std::string& work,
-        std::string_view skill, std::string_view envelope, bool wait, bool pointed);
+        std::string_view skill, std::string_view envelope, bool wait, bool pointed, const ActionOrigin& origin);
     // 判断角色的移动控制是否仍由原工作持有。
     bool has_motion() const noexcept { return motion_.has_value(); }
     // 有待执行步骤时，直接动作不得越过队列。
@@ -176,7 +179,7 @@ class PartnerLoop {
     // 批量结算未执行的步骤并释放队列。
     void clear_queue(std::string_view reason, std::uint64_t group = 0);
     // 接纳当前目标下的短任务图，验证通过后才替换上次任务图。
-    nlohmann::json submit_plan(std::uint64_t invocation, const nlohmann::json& arguments);
+    nlohmann::json submit_plan(std::uint64_t invocation, const nlohmann::json& arguments, const ActionOrigin& origin);
     // 记录未接纳的原计划和可修订状态，不创建执行等待。
     nlohmann::json report_plan_attempt(std::uint64_t invocation, nlohmann::json result);
     // 读取同层各节点的真实回执，或将下层节点交给前后台执行器。
@@ -265,6 +268,7 @@ class PartnerLoop {
 
     PartnerFeed feed_;
     TurnTrigger trigger_;
+    TransferLog transfers_;
     const dfy_v2_log_api* action_log_ = nullptr;
     dfy_v2_handle follow_event_{};
     // 只在逻辑跟随首次实际接纳时提交原调用、来源和采用的距离。
@@ -340,6 +344,7 @@ class PartnerLoop {
         std::uint64_t pickup_question = 0;
         nlohmann::json origin, clarification;
         std::string remaining_goal;
+        ActionOrigin call_origin;
     };
     std::optional<Plan> plan_;
     nlohmann::json plan_receipts_ = nlohmann::json::array();
