@@ -181,6 +181,7 @@ uint32_t PartnerLoop::listen(dfy_v2_query_interface_fn host, BridgeConfig& confi
         !mail.attach || !mail.post || !mail.poll) return DFY_V2_ABI_MISMATCH;
     dfy_v2_mailbox_pair addresses{};
     if (const auto status = mail.attach(&addresses,nullptr)) return status;
+    if (!addresses.inbound || !addresses.outbound || addresses.inbound==addresses.outbound) return DFY_V2_ABI_MISMATCH;
     const void* text_api = nullptr;
     const void* reference_api = nullptr;
     if (host(view(DFY_V2_MAILBOX_TEXT_INTERFACE),DFY_V2_MAILBOX_TEXT_VERSION,&text_api,nullptr) ||
