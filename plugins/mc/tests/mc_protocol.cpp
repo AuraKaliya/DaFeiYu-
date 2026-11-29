@@ -236,6 +236,10 @@ void conditions_protocol() {
         {"level","server:map"},{"readAtMs",10000},{"weatherScope","overworld_packets"},{"clock",missing},{"ticking",missing},
         {"rain",{{"state","reported"},{"source","start_raining"},{"active",true},{"sampledAtMs",123}}},{"rainLevel",missing},{"thunderLevel",missing}};
     if (!read().arrived || read().changed) throw std::runtime_error("valid weather observation lost");
+    result["gameMode"] = {{"value","creative"},{"source","change_game_mode"},{"revision",2},{"sampledAtMs",88}};
+    if (!read().arrived) throw std::runtime_error("current game mode observation lost");
+    result["gameMode"]["sampledAtMs"] = 10001; rejects(read);
+    result["gameMode"] = {{"value","unknown"},{"source","default"}}; rejects(read); result.erase("gameMode");
     sample["clock"] = {{"state","reported"},{"source","update_time"},{"sampledAtMs",70},{"tickDayTime",false},{"dayTick",12400}};
     rejects(read);
     sample["clock"]["state"] = "old_report";
@@ -257,8 +261,8 @@ void survival_placement_protocol() {
     const dfy::mc::BridgeConfig config{"channel",std::string(64,'a'),controller};
     if (Json::parse(dfy::mc::partner_request("partner.begin","work",config,"place",request)).at("skill") != "survival_place" ||
         Json::parse(dfy::mc::partner_request("partner.begin","work",config,"fill_target",request)).at("skill") != "survival_fill_target" ||
-        !dfy::mc::placement_policy_reply(R"({"version":1,"id":"work","policy":"survival_material_v1"})","work") ||
-        dfy::mc::placement_policy_reply(R"({"version":1,"id":"work","policy":"other"})","work"))
+        !dfy::mc::survival_policy_reply(R"({"version":1,"id":"work","policy":"survival_material_v1"})","work","place") ||
+        dfy::mc::survival_policy_reply(R"({"version":1,"id":"work","policy":"survival_material_v1"})","work","eat_bread"))
         throw std::runtime_error("placement dispatch lost the guarded protocol");
     Json block = point; block["block"] = "dirt";
     Json action = context; action.update(Json{{"skill","place"},{"controller",controller},{"exited",true}});
@@ -288,9 +292,12 @@ void meal_protocol() {
         {"releaseRequested",false},{"submittedAtMs",12},{"handAfter",nullptr},{"stockAfter",nullptr},{"foodAfter",nullptr},
         {"before",{{"actor",world},{"entityId",7},{"dimension","overworld"},{"slot",36},{"hand",1},{"stock",4},
             {"food",17},{"foodSampledAtMs",6},{"readAtMs",10}}}};
+    const Json mode{{"value","survival"},{"source","login"},{"revision",1},{"sampledAtMs",4}};
+    meal["startMode"] = mode;
     const auto read = [&] { return dfy::mc::partner_reply(frame.dump(),"meal",controller,"eat_bread",command.dump()); };
     if (read().exited || read().changed) throw std::runtime_error("meal admission became confirmed");
     frame["action"]["exited"] = true;
+    meal["endMode"] = mode;
     result["status"] = "blocked";
     meal.update(Json{{"state","partial"},{"handAfter",0},{"stockAfter",3},{"inventoryAtMs",42}});
     if (read().changed || !read().inventory_attempted) throw std::runtime_error("partial meal lost its attempt");
@@ -298,6 +305,8 @@ void meal_protocol() {
     rejects(read);
     meal.update(Json{{"state","verified"},{"useFinished",true},{"useFinishedAtMs",41},{"foodAfter",20},{"foodAtMs",44}});
     if (!read().changed || !read().arrived) throw std::runtime_error("real meal verification missing");
+    meal["endMode"]["revision"] = 4; rejects(read); meal["endMode"] = mode;
+    meal["startMode"]["value"] = "adventure"; rejects(read); meal["startMode"] = mode;
     meal["conflict"] = {{"source","held_item_changed"},{"sampledAtMs",28}};
     rejects(read);
     meal.erase("conflict");

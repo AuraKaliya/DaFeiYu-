@@ -3,8 +3,10 @@
 
 namespace dfy::mc {
 namespace {
-// 未取得桥接所承诺的生存放置版本时，在接纳和实际发包之前结束。
-GameResult missing_placement_policy() {
+// 未取得桥接针对原动作承诺的版本时，在接纳和实际发包之前结束。
+GameResult missing_survival_policy(std::string_view skill) {
+    if (skill == "eat_bread")
+        return {true,GameEffect::none,R"({"status":"blocked","reasonCode":"meal_policy_unavailable","attempted":false,"reason":"未核实游戏桥接支持生存进食，未提交使用动作"})"};
     return {true,GameEffect::none,R"({"status":"blocked","reasonCode":"placement_policy_unavailable","placementAttempted":false,"reason":"未核实游戏桥接支持生存放置，未提交放置动作"})"};
 }
 // 按技能解释已退出动作的真实效果，正常轮询和迟到读回复用同一标准。
@@ -30,7 +32,7 @@ GameWork::GameWork(GameAction action, const BridgeConfig& config, std::string id
           std::chrono::steady_clock::now() + std::chrono::seconds(skill_ == "route" ? 180 : 35)) {
     if (action_ == GameAction::partner) {
         static_cast<void>(partner_request("partner.begin", id_, config_, skill_, arguments_));
-        if (skill_ == "place" || skill_ == "fill_target") phase_ = Phase::placement_policy;
+        if (skill_ == "place" || skill_ == "fill_target" || skill_ == "eat_bread") phase_ = Phase::survival_policy;
     }
     else if (action_ == GameAction::inspect) static_cast<void>(inspect_request("inspect.begin", id_, config_.key, arguments_));
     else if (action_ == GameAction::mine) static_cast<void>(mine_request("mine.begin", id_, config_.key, arguments_));
@@ -85,12 +87,12 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
     if (!allow_begin && !attempted_) return {};
     if (!pipe_ && now < next_) return {};
     try {
-        if (phase_ == Phase::placement_policy) {
-            if (!pipe_) pipe_ = std::make_unique<PipeExchange>(config_.channel,placement_policy_request(id_,config_));
+        if (phase_ == Phase::survival_policy) {
+            if (!pipe_) pipe_ = std::make_unique<PipeExchange>(config_.channel,survival_policy_request(id_,config_,skill_));
             const auto wire = pipe_->poll();
             if (!wire) return {};
             pipe_.reset();
-            if (!placement_policy_reply(*wire,id_)) return missing_placement_policy();
+            if (!survival_policy_reply(*wire,id_,skill_)) return missing_survival_policy(skill_);
             phase_ = Phase::begin;
             transport_failures_ = 0;
             return {};
@@ -145,13 +147,13 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
         if (attempted_) phase_ = Phase::read;
         // 收件正在核验同一绑定时，继续查原工作，避免短时共用传输故障提前触发停止。
         if (++transport_failures_ >= 3 && allow_begin) {
-            if (phase_ == Phase::placement_policy) return missing_placement_policy();
+            if (phase_ == Phase::survival_policy) return missing_survival_policy(skill_);
             if (!attempted_) throw;
             stopping_ = true;
         }
     } catch (...) {
         pipe_.reset();
-        if (phase_ == Phase::placement_policy) return missing_placement_policy();
+        if (phase_ == Phase::survival_policy) return missing_survival_policy(skill_);
         if (!attempted_ || phase_ == Phase::stop) throw;
         stopping_ = true;
     }
