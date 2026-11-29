@@ -25,6 +25,7 @@ $summary = [ordered]@{
     revision=$commit; preset=$Preset; configuration=$Configuration; buildJobs=$BuildJobs; testJobs=$TestJobs
     started=[DateTimeOffset]::Now.ToString('o'); finished=$null; state='running'; stages=[ordered]@{}
     registered=$null; reported=$null; passed=$null; failed=$null; skipped=$null
+    missingTests=@(); unexpectedTests=@()
 }
 
 # 保存本阶段的起止时间与真实退出码，失败时在同一目录保留完整输出。
@@ -74,9 +75,15 @@ try {
             $summary.failed = $xml.SelectNodes('//testcase[failure or error]').Count
             $summary.skipped = $xml.SelectNodes('//testcase[skipped]').Count
             $summary.passed = $summary.reported - $summary.failed - $summary.skipped
+            $expectedNames = @($registered | ForEach-Object { $_.name })
+            $actualNames = @($cases | ForEach-Object { $_.GetAttribute('name') })
+            $difference = @(Compare-Object -ReferenceObject $expectedNames -DifferenceObject $actualNames -CaseSensitive)
+            $summary.missingTests = @($difference | Where-Object SideIndicator -eq '<=' | ForEach-Object InputObject)
+            $summary.unexpectedTests = @($difference | Where-Object SideIndicator -eq '=>' | ForEach-Object InputObject)
         }
     }
-    if (!$summary.registered -or $summary.registered -ne $summary.reported -or $summary.failed) {
+    if (!$summary.registered -or $summary.registered -ne $summary.reported -or $summary.failed -or
+        $summary.missingTests.Count -or $summary.unexpectedTests.Count) {
         throw "测试清单与回执不符或有失败，见 $run"
     }
     $summary.state = if ($summary.skipped) { 'passed_with_skips' } else { 'passed' }
