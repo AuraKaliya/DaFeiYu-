@@ -1,6 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1278 3105" width="1278" height="3105" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
   <title id="title">大肥鱼架构流程图</title>
   <desc id="desc">从桌面提交、知识续读、MC 回信、工具归档、撤权或游戏动作沿箭头阅读，菱形标记判断。绿色 H1、H2、H5 已收敛，橙色 H3、H4 仍有共享职责，红色标出复现过的语义判断风险。</desc>
+<view id="detail-chat" viewBox="20 154 619 708" preserveAspectRatio="xMidYMin meet"/>
+<view id="detail-knowledge" viewBox="639 154 619 708" preserveAspectRatio="xMidYMin meet"/>
+<view id="detail-partner" viewBox="20 871 619 708" preserveAspectRatio="xMidYMin meet"/>
+<view id="detail-archive" viewBox="639 871 619 708" preserveAspectRatio="xMidYMin meet"/>
+<view id="detail-clarify" viewBox="20 1593 616 432" preserveAspectRatio="xMidYMin meet"/>
+<view id="detail-support" viewBox="639 1593 616 432" preserveAspectRatio="xMidYMin meet"/>
+<view id="detail-revoke" viewBox="20 2041 616 516" preserveAspectRatio="xMidYMin meet"/>
+<view id="detail-meal" viewBox="639 2041 616 516" preserveAspectRatio="xMidYMin meet"/>
+<view id="detail-dispatch" viewBox="20 2571 616 516" preserveAspectRatio="xMidYMin meet"/>
+<view id="detail-place" viewBox="639 2571 616 516" preserveAspectRatio="xMidYMin meet"/>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#506371"/></marker>
     <marker id="purple" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#8053a5"/></marker>
@@ -16,7 +26,7 @@
     </style>
   </defs>
   <rect width="1278" height="3105" fill="#eef2f4"/>
-  <text x="27" y="53" class="header" text-anchor="start">大肥鱼架构流程图</text><text x="1250" y="44" class="meta" text-anchor="end">架构核对　7918159</text>
+  <text x="27" y="53" class="header" text-anchor="start">大肥鱼架构流程图</text><text x="1250" y="44" class="meta" text-anchor="end">架构核对　fca869a</text>
   <text x="29" y="85" class="sub" text-anchor="start">从每节上方开始，沿箭头经过判断与分支。右上方的知识检索是桌面聊天中一次可选的工具调用。</text>
   <rect x="29" y="107" width="19" height="19" rx="4" class="key-repeat"/><text x="57" y="122" class="legend" text-anchor="start">红 · 已复现风险</text>
   <rect x="257" y="107" width="19" height="19" rx="4" class="key-mixed"/><text x="285" y="122" class="legend" text-anchor="start">橙 · 仍共用职责</text>
@@ -295,7 +305,7 @@
       <text x="452" y="352" class="nt" text-anchor="middle">足底与碰撞盒顶面求交</text>
       <text x="452" y="375" class="nd" text-anchor="middle">单格接触、跨格候选或未确认</text>
       <text x="452" y="394" class="nd" text-anchor="middle">随样本返回坐标和未知格数</text></a>
-    <a href="../../tests/mc-companion/loopback-support.cjs#L137" class="node end" aria-label="玩家实际收到私聊"><title>回环服独立玩家实收</title>
+    <a href="../../tests/mc-companion/loopback-support.cjs#L143" class="node end" aria-label="玩家实际收到私聊"><title>回环服独立玩家实收</title>
       <rect x="25" y="325" width="244" height="76" rx="25" class="shape"/>
       <text x="147" y="352" class="nt" text-anchor="middle">玩家实际收到私聊</text>
       <text x="147" y="375" class="nd" text-anchor="middle">满块、半砖、跨两格接缝三种世界</text>
