@@ -21,7 +21,7 @@
 
 - 玩家说“这两个开口都补”时，原话给出范围。插件将同一帧内的候选、尺寸、准星命中和库存交给模型。两个开口各需两块、当前只有两块时，可以先说明还缺两块。玩家说“只补左边”时，仅该侧进入授权范围。详细地形可沿观察号查回同一帧。[区域读回](../../plugins/mc/bridge/block-survey.cjs) · [目标绑定](../../plugins/mc/src/partner_task.cpp)
 - 委托“把这一格挖掉”要求原对象与当前格一致。获准“就地备两块泥土”时，伙伴可以在约定内比较候选。查询准星的次数和某格可否采掘分别核算。受保护对象、未加载的格和材质变化各有回执。[采掘及实际读回](../../plugins/mc/bridge/collection.cjs)
-- 本人生命、饥饿和余气分别来自相关游戏包，读数绑定当前角色实体、世界和采样时刻。本人接地标记与垂直速度（格／物理刻）取自同一客户端 `physicsTick`，字段单独可未知。查询时超过 250 毫秒、传送、死亡、上坐骑或更换实体后，需等到新的物理刻。接地标记只说明本地模拟的接触结果，辨认支撑格还需地形证据。水中的岸边查询只提供局部路径证据。掉落观察覆盖客户端实际追踪到的实体，原 UUID、物品和数量可用于稍后重查。实体消失时须另有证据才能归属拾取。[本人状态](../../plugins/mc/bridge/self-vitals.cjs) · [岸边站位](../../plugins/mc/bridge/shore.cjs) · [地面物品](../../plugins/mc/bridge/dropped-items.cjs) · [Mineflayer 物理刻来源](https://github.com/PrismarineJS/mineflayer/blob/4.39.0/lib/plugins/physics.js#L72-L82)
+- 本人生命、饥饿和余气分别来自相关游戏包，读数绑定当前角色实体、世界和采样时刻。本人接地标记与垂直速度（格／物理刻）取自同一客户端 `physicsTick`，字段单独可未知。查询时超过 250 毫秒、传送、死亡、上坐骑或更换实体后，需等到新的物理刻。玩家问脚下是什么时，`observe(mode=support)` 最多等 250 毫秒，在新的本人物理刻读取已加载方块的碰撞盒。同一足底内只有一个格有正面积顶面接触且地形读全时，返回该格。跨格接触或局部缺图时保留所见候选及缺读格数。水中的岸边查询只提供局部路径证据。掉落观察覆盖客户端实际追踪到的实体，原 UUID、物品和数量可用于稍后重查。实体消失时须另有证据才能归属拾取。[本人状态](../../plugins/mc/bridge/self-vitals.cjs) · [岸边站位](../../plugins/mc/bridge/shore.cjs) · [地面物品](../../plugins/mc/bridge/dropped-items.cjs) · [Mineflayer 物理刻来源](https://github.com/PrismarineJS/mineflayer/blob/4.39.0/lib/plugins/physics.js#L72-L82) · [足底碰撞面](../../plugins/mc/bridge/self-support.cjs)
 
 ## 工具范围与渐进披露
 

@@ -5,6 +5,7 @@ const { blockSurvey, surveyCoverage, observedDoors } = require('./block-survey.c
 const { playerFocus } = require('./player-focus.cjs');
 const { observationInput, observeWindow } = require('./partner-observe.cjs');
 const { observeShore } = require('./shore.cjs');
+const { readSupport } = require('./self-support.cjs');
 const { observeDrops, readDropTarget } = require('./dropped-items.cjs');
 const { trackBreakDrop, pickupShortfall } = require('./collect-drops.cjs');
 const { pickupDrop, pickupRemainder } = require('./pickup-drop.cjs');
@@ -429,7 +430,9 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
       }
       const player = Object.values(bot.players).find(p => p.uuid === owner);
       const observation = r.skill === 'observe' ? observationInput(args) : null;
-      if (observation?.mode === 'vitals') {
+      if (observation?.mode === 'support') {
+        result.vitals = await readSupport(bot,world,job.id,r.generation,job.abort.signal);
+      } else if (observation?.mode === 'vitals') {
         result.vitals = world.vitals(job.id,r.generation);
         result.vitals.shore = observeShore(bot,result.vitals,(from,stands,inside) => {
           const goal = new goals.GoalCompositeAny(stands.map(p => new goals.GoalBlock(p.x,p.y,p.z)));
