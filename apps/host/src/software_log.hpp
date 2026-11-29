@@ -34,6 +34,9 @@ struct SoftwareFields {
     std::optional<std::int64_t> first_utc_ms{}, last_utc_ms{};
 };
 
+// 为常驻或专用宿主签发同一种跨日志启动身份。
+std::string new_host_instance();
+
 // 每次产品进程启动独立记录软件生命周期，写盘失败与业务结算分别报告。
 class SoftwareLog {
   public:
@@ -41,6 +44,8 @@ class SoftwareLog {
     SoftwareLog(const std::filesystem::path& profile, SoftwareRole role) noexcept;
     // 等待已接纳的诊断写完，再关闭本进程持有的文件。
     ~SoftwareLog();
+    // 复制当前已绑定的宿主启动身份，无绑定时返回空串。
+    std::string instance() const;
     // 为后续事件保存本进程已经核实的原本体与可选观察者身份。
     void bind(std::string_view instance, std::string_view client = {}) noexcept;
     // 仅接纳已声明的软件事件、宿主签发的身份和数值字段。

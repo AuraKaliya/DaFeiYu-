@@ -33,6 +33,7 @@ struct NativeJob {
     bool pointed_dig = false;
     std::uint64_t resolves = 0;
     SceneBatch scene_batch{};
+    dfy::mc::ActionOrigin origin;
     std::string_view skill;
     std::unique_ptr<dfy::mc::GameWork> action;
     std::unique_ptr<dfy::mc::PipeExchange> pipe;
@@ -262,6 +263,7 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
     try {
         job.id = std::to_string(raw->owner) + "." + std::to_string(raw->sequence + 1);
         job.arguments = text(call->arguments);
+        job.origin = raw->partner.action_origin(*call);
         std::uint64_t resolves = 0;
         std::optional<bool> pointed = false;
         bool observation_blocked = false;

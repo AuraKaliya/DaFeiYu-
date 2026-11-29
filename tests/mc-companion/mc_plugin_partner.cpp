@@ -1,4 +1,5 @@
 #include "scenario_request.hpp"
+#include "../../plugins/mc/src/action_origin.hpp"
 #include "application.hpp"
 #include "../../plugins/mc/src/follow_attention.hpp"
 #include "../../plugins/mc/src/partner_effect.hpp"
@@ -17,6 +18,21 @@
 #include <thread>
 
 namespace {
+// 用玩家、环境、主动复查与混合收件核对实际唤醒身份的取法。
+void verify_turn_triggers() {
+    using dfy::mc::turn_trigger;
+    auto facts=nlohmann::json::array({{{"type","player.message"},{"sequence",17}}});
+    const auto player=turn_trigger("game.event",facts,3);
+    facts[0]["type"]="world.changed";
+    const auto environment=turn_trigger("game.event",facts,4);
+    facts.push_back({{"type","player.message"},{"sequence",20}});
+    const auto batch=turn_trigger("game.event",facts,5);
+    const auto goal=turn_trigger("task.continue",{},6);
+    if (player.kind!="passive" || player.event!="player.message" || player.id!="17" ||
+        environment.kind!="passive" || environment.event!="world.changed" || batch.id!="17:20" ||
+        goal.kind!="active" || goal.id!="request.6") throw std::runtime_error("incorrect turn trigger");
+}
+
 // 用旧请求与宿主新尾注核对固定响应读取的原话、工具配对和特殊用途授权。
 // 步骤：依次构造原话及工具后续 → 添加有来源的状态 → 核对实际请求和场景读口 → 拒绝同文冒充。
 void verify_status_request() {
@@ -1859,7 +1875,7 @@ int wmain(int argc, wchar_t** argv) {
     using namespace dfy;
     using namespace model;
     try {
-        if (argc == 2 && std::wstring_view(argv[1]) == L"--status-request") { verify_status_request(); return 0; }
+        if (argc == 2 && std::wstring_view(argv[1]) == L"--status-request") { verify_turn_triggers(); verify_status_request(); return 0; }
         if (argc == 4 && std::wstring_view(argv[3]).starts_with(L"partner-revision-"))
             return verify_plan_revision(argv[1],argv[2],argv[3]);
         if (argc == 4 && std::wstring_view(argv[3]).starts_with(L"partner-execution-"))

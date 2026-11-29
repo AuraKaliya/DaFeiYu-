@@ -72,10 +72,12 @@ std::filesystem::path log_path(const std::filesystem::path& root) {
 }
 
 // 在本机创建独立证据文件，并标记本次日志的时钟和格式。
-RunLog::RunLog(const std::filesystem::path& root) : path_(log_path(root)), output_(path_,std::ios::binary) {
+RunLog::RunLog(const std::filesystem::path& root, std::string_view instance) : path_(log_path(root)), output_(path_,std::ios::binary) {
     if (!output_) throw std::runtime_error("trace: cannot open log");
     const auto now = std::chrono::system_clock::now().time_since_epoch();
-    append("trace.open",{{"utcMs",std::chrono::duration_cast<std::chrono::milliseconds>(now).count()}});
+    Json opening{{"utcMs",std::chrono::duration_cast<std::chrono::milliseconds>(now).count()}};
+    if (!instance.empty()) opening["instance"]=instance;
+    append("trace.open",std::move(opening));
     if (failed_) throw std::runtime_error("trace: cannot initialize log");
 }
 

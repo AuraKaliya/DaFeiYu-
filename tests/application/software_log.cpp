@@ -82,6 +82,23 @@ void private_fields(const fs::path& profile) {
     if (!matched) throw std::runtime_error("missing original stop operation");
 }
 
+// 连续启动两次应用，Trace 首行与各自软件实例一致，局部回合号可以复用。
+void shared_instance(const fs::path& profile) {
+    std::string previous;
+    for (int i=0;i<2;++i) {
+        auto log=std::make_shared<SoftwareLog>(profile,SoftwareRole::host);
+        Application app({},profile/"packages",profile,dfy::model::Backend{
+            [](const auto&,const auto&)->dfy::model::Response { throw std::logic_error("unexpected model"); }},
+            {.trace_directory=profile,.software_log=log});
+        std::ifstream trace(app.trace_file());
+        std::string line;
+        std::getline(trace,line);
+        const auto row=nlohmann::json::parse(line);
+        if (row.at("instance")!=log->instance() || previous==log->instance()) throw std::runtime_error("trace startup identity");
+        previous=log->instance();
+    }
+}
+
 // 同义注册重用句柄，字段错误不会终止日志，并从独立的产品段核对已写定义。
 void registered_messages(const fs::path& profile) {
     const nlohmann::json definition{{"event","check"},{"version",1},{"level","info"},
@@ -178,6 +195,7 @@ int main(int argc, char** argv) {
         if (!fs::create_directory(root)) throw std::runtime_error("fixture directory in use");
         retention(root/"count",{32,4096,2});
         retention(root/"bytes",{32,62,64});
+        shared_instance(root/"identities");
         registered_messages(root/"registered");
         unavailable(root/"failure");
         private_fields(root/"privacy");

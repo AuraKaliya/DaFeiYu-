@@ -85,8 +85,8 @@ int serve_resident(const std::filesystem::path& profile, const std::string& iden
     std::stop_token stop, app::SoftwareLog* log, StartResidentTray start_tray) {
     ProfileLease lease(profile,log);
     LocalPipe pipe(profile);
-    std::random_device random;
-    const auto instance = std::to_string(random())+"-"+std::to_string(random())+"-"+std::to_string(random());
+    auto instance = log ? log->instance() : std::string{};
+    if (instance.empty()) instance = app::new_host_instance();
     StopSignal intent(instance);
     if (log) {
         log->bind(instance);

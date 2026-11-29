@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <deque>
 #include <mutex>
+#include <random>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -132,11 +133,24 @@ struct SoftwareLog::State {
     }
 };
 
+// 生成与管理握手相同的三段随机身份，每次宿主启动独立签发。
+std::string new_host_instance() {
+    std::random_device random;
+    return std::to_string(random())+"-"+std::to_string(random())+"-"+std::to_string(random());
+}
+// 在锁内取得这个时刻绑定的宿主实例，供文件头与控制端共用。
+std::string SoftwareLog::instance() const {
+    if (!state_) return {};
+    std::lock_guard lock(state_->mutex);
+    return state_->instance;
+}
+
 // 在日志线程创建文件，初始化失败仍允许产品按原入口运行。
 // 步骤：分配进程内状态 → 启动独立写入 → 接纳启动记录。
 SoftwareLog::SoftwareLog(const std::filesystem::path& profile, SoftwareRole role) noexcept {
     try {
         state_ = std::make_unique<State>();
+        if (role==SoftwareRole::host) state_->instance=new_host_instance();
         state_->startup = define("software",{{"event","process.started"},{"version",1},{"level","info"},
             {"meaning","进程已启动"},{"fields",{{"build","text"}}}});
         auto* state = state_.get();

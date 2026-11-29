@@ -300,6 +300,7 @@ bool PartnerLoop::settle(const BridgeConfig& config, std::uint64_t instance, boo
             {"failed",state.phase == DFY_V2_AGENT_FAILED && permits(session_) && !cancel},
             {"outcome",cancel ? (feed_.departed() || feed_.departure() ? "player_left" : "cancelled") :
                 state.phase == DFY_V2_AGENT_SUCCEEDED ? "completed" : "unavailable"}};
+        turn["trigger"]={{"kind",trigger_.kind},{"event",trigger_.event},{"id",trigger_.id}};
         if (!cancel && air_only_turn_ && air_check_.contains("yieldRequestedBy")) {
             if (state.phase == DFY_V2_AGENT_CANCELLED) turn["outcome"] = "yielded_to_player";
             turn["yieldRequestedBy"] = air_check_.at("yieldRequestedBy");
@@ -584,6 +585,10 @@ void PartnerLoop::submit(std::string_view wake) {
     const auto submitted = incremental ? fact_stream_.submit(session_,feed_.owner()+"/"+session_world_+"/"+std::to_string(session_binding_),
         run,Json::parse(prompt),delegated || air_only || settlement_only,request_,feed_.world_sample()) : agent_->submit(session_,&run,&request_,nullptr);
     if (submitted) throw std::runtime_error("MC partner: cannot queue child turn");
+    trigger_=turn_trigger(wake,facts,request_);
+    if (wake=="follow.attention" && follow_) trigger_.id=follow_->id+":"+std::to_string(follow_->attention.episode());
+    if (wake=="vitals.attention" && !feed_.air_notices().empty()) trigger_.id=std::to_string(feed_.air_notices().back().at("sequence").get<uint64_t>());
+    if (wake=="scene.changed") trigger_.id=std::to_string(feed_.scene_revision());
     reply_origin_ = std::move(reply_origin);
     air_only_turn_ = air_only;
     if (pickup_feedback) {
@@ -637,6 +642,11 @@ void PartnerLoop::submit(std::string_view wake) {
     }
     previous_.clear();
     feed_.consumed();
+}
+
+// 从宿主签发的真实调用取回合和步骤，直接来源沿提交时的冻结值。
+ActionOrigin PartnerLoop::action_origin(const dfy_v2_tool_call& call) const {
+    return {call.session==session_ ? trigger_ : TurnTrigger{},call.session,call.run,call.step,call.attempt,call.invocation};
 }
 
 // 检查已观察到的新事实是否使旧回合失去继续接纳权限。

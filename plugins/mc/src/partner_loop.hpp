@@ -1,5 +1,6 @@
 #pragma once
 #include "follow_attention.hpp"
+#include "action_origin.hpp"
 #include "partner_feed.hpp"
 #include "game_work.hpp"
 #include "partner_task.hpp"
@@ -33,6 +34,8 @@ class PartnerLoop {
   public:
     // 载入时登记求助和游戏渠道反馈的解析器。
     uint32_t register_questions(dfy_v2_query_interface_fn host);
+    // 固定当前回合的直接来源和原工具身份，供排队或延后接纳的工作持有。
+    ActionOrigin action_origin(const dfy_v2_tool_call& call) const;
     // 协商宿主子会话能力并启用原玩家入口。
     uint32_t listen(dfy_v2_query_interface_fn host, BridgeConfig& config);
     // 停止读取并请求取消原在途回合。
@@ -258,6 +261,7 @@ class PartnerLoop {
     bool question_wake_ = false;
 
     PartnerFeed feed_;
+    TurnTrigger trigger_;
     PartnerTask task_;
     struct Motion {
         std::uint64_t order, session, request, invocation;

@@ -17,6 +17,12 @@
 
 namespace dfy::app {
 namespace {
+// 创建 Trace 时只取当前启动的身份，未启用软件日志的调用方仍可独立录制。
+std::shared_ptr<RunLog> open_trace(const ApplicationRunConfig& run) {
+    if (run.trace_directory.empty()) return {};
+    const auto log=run.software_log.lock();
+    return std::make_shared<RunLog>(run.trace_directory,log ? log->instance() : std::string{});
+}
 // 将原件校验失败与暂时写盘失败分开，接纳队列可据此结算或暂停。
 void revoke_user_memory(MainMessages* messages, std::string_view reference, std::uint64_t source_message) {
     if (!messages || !std::in_range<std::int64_t>(source_message)) throw InvalidMemoryRevocation("memory: unavailable profile or source");
@@ -67,7 +73,7 @@ Application::Application(model::Config config, const std::filesystem::path& pack
       model_config_(std::move(config)), model_backend_(std::move(backend)),
       labels_(build_labels(std::move(run.model_profile))),
       persona_(load_persona(user_data)),
-      run_log_(run.trace_directory.empty() ? nullptr : std::make_shared<RunLog>(run.trace_directory)),
+      run_log_(open_trace(run)),
       session_(model_config_,channel_,model_backend_,4,run_log_ ? run_log_->sinks("main") : agent::RunCaptureSinks{}),
       conversation_(session_,labels_,&plugins_,&persona_,room_decision_feed(room_)),
       mailbox_intake_(mailbox_host_,conversation_,run_log_,&plugins_),
