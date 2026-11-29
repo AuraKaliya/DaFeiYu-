@@ -12,6 +12,7 @@ const { partnerService } = require('../../plugins/mc/bridge/partner.cjs');
 const { Position } = require('../../plugins/mc/tests/test-position.cjs');
 const { mealTransport } = require('./meal-transport.cjs');
 const { conditionScenes } = require('./conditions-scenes.cjs');
+const { gameModeTransport } = require('./game-mode-scenes.cjs');
 
 // 让固定玩家向实际伙伴询问接地和下落，游戏替身只产生聊天、物理刻和最终私聊。
 // 步骤：连接正式桥接、DLL 和固定模型 → 依次改变现场并注入原话 → 核对每轮技能和玩家实收。
@@ -35,7 +36,8 @@ async function run(exe, pkg, temp, variant) {
   const partner = partnerService(bot,world,inbox,{},owner);
   const bridge = await openBridge(channel,world,inbox,key,{ partner, close:() => partner.close() });
   const meal = variant === 'meal' && mealTransport(bot);
-  const scenes = meal ? meal.scenes : variant === 'conditions' ? conditionScenes : [
+  const gameMode = variant === 'game-mode' && gameModeTransport(bot,world);
+  const scenes = meal ? meal.scenes : gameMode ? gameMode.scenes : variant === 'conditions' ? conditionScenes : [
     { question:'你踩到地面了吗？', ground:true, y:-0.08, answer:'刚才的物理刻显示我已接地。' },
     { question:'你还在往下落吗？', ground:false, y:-0.5, answer:'刚才我还在空中，速度朝下。' },
     { question:'你还在往下落吗？', ground:false, answer:'这次读数还不能确认是否在下落。' },
@@ -63,8 +65,12 @@ async function run(exe, pkg, temp, variant) {
     if (count === scenes.length) { fs.writeFileSync(path.join(root,'stop'),''); return; }
     const scene = scenes[count++];
     if (meal) meal.prepare(scene);
+    if (gameMode) gameMode.prepare(scene);
     // 旧桥接的普通观察没有环境字段，此轮复用同一个原生协议工作以核对玩家实际收到的降级答复。
-    if (scene.legacy) world.conditions = () => undefined;
+    if (variant === 'conditions' && scene.legacy) {
+      world.conditions = () => undefined;
+      world.gameMode = () => undefined;
+    }
     for (const [packet,data] of scene.packets ?? []) bot._client.emit(packet,data);
     ticking = !scene.teleported;
     terrain = scene.terrain ?? (() => air);
@@ -85,8 +91,9 @@ async function run(exe, pkg, temp, variant) {
     try {
       assert.equal((await once(child,'close'))[0],0,'host failed: ' + root);
       assert.deepEqual(delivered,scenes.map(scene => ['Alex',scene.answer]));
-      assert.deepEqual(exits,scenes.flatMap((scene,i) => [[i+2,meal ? 'eat_bread' : 'observe',scene.status ?? 'done'],[i+2,'reply','done']]));
+      assert.deepEqual(exits,scenes.flatMap((scene,i) => [[i+2,scene.skill ?? (meal ? 'eat_bread' : 'observe'),scene.status ?? 'done'],[i+2,'reply','done']]));
       if (meal) meal.check(root);
+      if (gameMode) gameMode.check(root);
     } finally { clearTimeout(timer); lines.close(); }
   } finally { clearInterval(physics); await bridge.close(); }
 }

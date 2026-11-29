@@ -1133,9 +1133,17 @@ dfy::model::Response gather_handoff_sample(const dfy::model::Request& request) {
 // 按同一消费工作实退时的证据作答，部分库存变化不能表述为吃成。
 dfy::model::Response meal_answer(const nlohmann::json& result) {
     using namespace dfy::model;
+    if (result.value("reasonCode","") == "meal_policy_unavailable") return {{Role::assistant,"当前桥接没有确认支持生存进食，我没有使用面包。"}};
     const auto& meal = result.at("meal");
+    if (result.value("reasonCode","") == "bread_mode_unknown" && meal.at("startMode").at("value") == "unknown")
+        return {{Role::assistant,"还没有可信的本人模式读数，我没有使用面包。"}};
+    if (result.value("reasonCode","") == "bread_requires_survival" && meal.at("startMode").at("value") != "survival")
+        return {{Role::assistant,"我当前不在生存模式，没有使用面包。"}};
     if (meal.at("state") == "verified") return {{Role::assistant,"吃了一块面包，主手库存和饥饿值都核对过了。"}};
     if (result.value("reasonCode","") == "bread_order_required") return {{Role::assistant,"要我吃一块面包的话，请明确告诉我。"}};
+    if (meal.at("state") == "partial" && meal.contains("conflict") && meal.at("conflict").at("source") == "body_changed" &&
+        meal.contains("startMode") && meal.contains("endMode") && meal.at("startMode") != meal.at("endMode"))
+        return {{Role::assistant,"进食期间游戏模式变过，已经使用了一次，还不能确认吃成。"}};
     if (meal.at("state") == "unconfirmed") return {{Role::assistant,"已经尝试吃面包，还没收到完成、库存或饥饿的确认。"}};
     if (meal.at("state") == "partial" && meal.at("handAfter") == meal.at("before").at("hand").get<int>()-1 &&
         meal.at("stockAfter") == meal.at("before").at("stock").get<int>()-1 && meal.at("foodAfter").is_null())
@@ -1202,6 +1210,15 @@ dfy::model::Response placement_policy_sample(const dfy::model::Request& request)
 // 根据游戏原包分别回答时间、区域天气和服务器设置，保留本地降水及现实倒计时的不确定性。
 dfy::model::Response conditions_answer(std::string_view subject, const nlohmann::json& result) {
     using namespace dfy::model;
+    if (subject == "own-mode") {
+        if (!result.contains("gameMode") || result.at("gameMode").at("value") == "unknown") return {{Role::assistant,"还没有可信的本人模式读数。"}};
+        const auto& mode = result.at("gameMode").at("value");
+        if (mode == "survival") return {{Role::assistant,"服务端最近确认我在生存模式。"}};
+        if (mode == "creative") return {{Role::assistant,"服务端最近确认我在创造模式。"}};
+        if (mode == "adventure") return {{Role::assistant,"服务端最近确认我在冒险模式。"}};
+        if (mode == "spectator") return {{Role::assistant,"服务端最近确认我在旁观模式。"}};
+        throw std::runtime_error("unrecognized game mode from fixture");
+    }
     if (result.value("reasonCode","") == "world_conditions_unavailable" && result.value("source","") == "host.validation")
         return {{Role::assistant,"当前桥接没有返回这张地图的时间和天气。"}};
     const auto& e = result.at("environment");
@@ -1242,11 +1259,12 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
             const auto question = input.at("events").back().value("text","");
             const bool time = question == "这里快天黑了吗？" || question == "离日落还有多久？";
             const bool weather = question == "这会儿还在下雨吗？" || question == "外面还在下雨吗？" || question == "雨停了吗？";
-            if (time || weather || question == "服务器已经暂停了吗？") {
+            const bool own_mode = question == "你现在是什么游戏模式？" || question == "你现在是生存还是创造？";
+            if (time || weather || own_mode || question == "服务器已经暂停了吗？") {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
                 if (tool == request.tools.end() || tool->parameters.find("\"world_conditions\"") == std::string::npos)
                     throw std::runtime_error("conditions: missing observation mode");
-                return {{Role::assistant,"",{{time ? "time" : weather ? "weather" : "ticking",tool->name,R"({"mode":"world_conditions"})"}}},FinishReason::tool_calls};
+                return {{Role::assistant,"",{{own_mode ? "own-mode" : time ? "time" : weather ? "weather" : "ticking",tool->name,R"({"mode":"world_conditions"})"}}},FinishReason::tool_calls};
             }
             if (question == "你饿了，吃一块面包吧。" || question == "请你自己吃一个面包" || question == "我有面包可以吃吗？") {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_eat_bread"); });
@@ -1283,7 +1301,7 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
     } else if (last.role == Role::tool) {
         const auto result = Json::parse(last.content.substr(last.content.find('{')));
-        if (last.tool_call_id == "time" || last.tool_call_id == "weather" || last.tool_call_id == "ticking")
+        if (last.tool_call_id == "time" || last.tool_call_id == "weather" || last.tool_call_id == "ticking" || last.tool_call_id == "own-mode")
             return conditions_answer(last.tool_call_id,result);
         if (last.tool_call_id == "bread") {
             if (result.at("status") == "accepted") return {{Role::assistant,R"({"internal":"await original meal work"})"}};

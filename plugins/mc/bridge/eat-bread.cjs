@@ -22,8 +22,12 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
   const existing = inbox.itemWork(r.generation,r.order);
   if (existing) { meal.original = existing; throw breadError('bread_already_attempted','这条原话已提交进食，请查看原工作'); }
   if (signal.aborted) throw breadError('bread_interrupted','此进食委托已撤销');
+  const readMode = () => world.gameMode(r.generation);
+  const startMode = meal.startMode = readMode();
+  if (startMode.value === 'unknown') throw breadError('bread_mode_unknown','尚未确认本角色在当前地图的游戏模式');
+  if (startMode.value !== 'survival') throw breadError('bread_requires_survival','普通面包进食需要生存模式');
   const sample = world.vitals(job.id,r.generation), food = sample.health;
-  if (!body || bot.isAlive !== true || !['survival','adventure'].includes(bot.game?.gameMode) || food.state !== 'sampled' ||
+  if (!body || bot.isAlive !== true || food.state !== 'sampled' ||
       food.food !== bot.food || bot.currentWindow || bot.usingHeldItem)
     throw breadError('bread_body_unavailable','当前身体、物品使用或饥饿读数不可用于进食');
   if (food.food >= 20) throw breadError('bread_not_hungry','当前饥饿值已满');
@@ -41,7 +45,7 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
     foodSampledAtMs:food.sampledAtMs,readAtMs:sample.readAtMs};
   const sameBody = () => bot.entity === body && bot.isAlive === true && world.read()?.generation === r.generation;
   const sameHand = () => sameBody() && !bot.currentWindow && inv.hotbarStart+bot.quickBarSlot === slot;
-  let wake, timer;
+  let wake, timer, releasing = false;
   const waiting = new Promise(resolve => { wake = resolve; });
   const expectedFood = Math.min(20,food.food+5);
   const verified = () => !meal.conflict && meal.useFinished && meal.handAfter === hand-1 && meal.stockAfter === stock-1 && meal.foodAfter === expectedFood;
@@ -96,9 +100,21 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
       try { bot.deactivateItem(); } catch { /* 传输不明时沿原工作保留未知。 */ }
     }
   }
-  const abort = () => { release(); clearTimeout(timer); timer = setTimeout(wake,Math.min(waitMs,250)); };
+  // 第一次停止才开启收尾窗口，连续模式包或稍后撤销不能延长原工作的退出期限。
+  const abort = () => {
+    if (releasing) return;
+    releasing = true;
+    release(); clearTimeout(timer); timer = setTimeout(wake,Math.min(waitMs,250));
+  };
+  // 即使随后又切回生存，原消费也只保留在途证据。旧回执可按同一“身体变化”解释归因冲突。
+  function checkMode() {
+    const current = meal.endMode = readMode();
+    if (current.value !== 'survival' || current.revision !== startMode.revision) { conflict('body_changed'); return false; }
+    return true;
+  }
+  const modePacket = ({reason}) => { if ((reason === 3 || reason === 'change_game_mode') && !checkMode()) abort(); };
   const packets = [['set_slot',inventoryUpdate],['window_items',inventoryUpdate],['set_player_inventory',playerInventory],
-    ['update_health',healthUpdate],['entity_status',useStatus]];
+    ['update_health',healthUpdate],['entity_status',useStatus],['game_state_change',modePacket]];
   for (const [event,listener] of packets) bot._client.on(event,listener);
   const bindings = [['heldItemChanged',heldChanged],['death',bodyChanged],['respawn',bodyChanged],['end',bodyChanged],['windowOpen',bodyChanged]];
   for (const [event,listener] of bindings) bot.on(event,listener);
@@ -120,8 +136,11 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
     for (const [event,listener] of packets) bot._client.removeListener(event,listener);
     for (const [event,listener] of bindings) bot.removeListener(event,listener);
     release();
-    if (meal.attempted) meal.state = verified() ? 'verified' :
-      meal.conflict || meal.useFinished || meal.inventoryAtMs !== undefined || meal.foodAfter !== null ? 'partial' : 'unconfirmed';
+    if (meal.attempted) {
+      checkMode();
+      meal.state = verified() ? 'verified' :
+        meal.conflict || meal.useFinished || meal.inventoryAtMs !== undefined || meal.foodAfter !== null ? 'partial' : 'unconfirmed';
+    }
   }
   if (signal.aborted) throw breadError('bread_interrupted','进食已中断，保留本工作实际读到的结果');
   if (meal.state !== 'verified') throw breadError('bread_unconfirmed','进食已提交，但完成、原槽库存和饥饿证据尚未同时确认');

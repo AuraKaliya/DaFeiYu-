@@ -89,7 +89,7 @@ test('an old time packet remains separate from the configured server tick rate',
 test('placement mode follows the active map and remembers a round trip through creative', () => {
   const f = fixture();
   f.bot.game.gameMode = 'survival';
-  const read = () => f.world.placementMode(f.world.read()?.generation);
+  const read = () => f.world.gameMode(f.world.read()?.generation);
   assert.deepEqual(read(),{value:'unknown'});
   f.send('login',{worldState:{name:'minecraft:overworld',gamemode:'survival'}});
   f.bot.emit('spawn');
@@ -109,6 +109,6 @@ test('placement mode follows the active map and remembers a round trip through c
   f.bot.emit('spawn');
   assert.equal(read().source,'respawn');
   f.bot.emit('end');
-  assert.deepEqual(f.world.placementMode(first.generation),{value:'unknown'});
+  assert.deepEqual(f.world.gameMode(first.generation),{value:'unknown'});
   f.world.close();
 });

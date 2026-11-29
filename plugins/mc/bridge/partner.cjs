@@ -433,6 +433,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
       const player = Object.values(bot.players).find(p => p.uuid === owner);
       const observation = r.skill === 'observe' ? observationInput(args) : null;
       if (observation?.mode === 'world_conditions') {
+        result.gameMode = world.gameMode(r.generation);
         result.environment = world.conditions(job.id,r.generation);
       } else if (observation?.mode === 'effects') {
         result.vitals = world.vitals(job.id,r.generation,observation.options);
@@ -704,7 +705,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
       else if (r.skill === 'eat_bread') await eatBread(bot,world,inbox,job,args);
       else if (r.skill === 'craft') await craftPlanks(bot, args, check, result);
       else if (r.skill === 'place' || r.skill === 'fill_target') {
-        const readMode = () => world.placementMode(r.generation);
+        const readMode = () => world.gameMode(r.generation);
         if (args.sourceMessage !== undefined) {
           if (args.sourceMode === 'approach') {
             const source = inbox.get(r.generation, args.sourceMessage)?.sceneAtMessage;

@@ -1,5 +1,6 @@
 #pragma once
 #include "partner_effect.hpp"
+#include "game_mode.hpp"
 #include <stdexcept>
 
 namespace dfy::mc {
@@ -14,14 +15,23 @@ inline void verify_meal(const nlohmann::json& meal, const nlohmann::json& order,
         !(hand.is_null() || range(hand,0,64)) || !(stock.is_null() || range(stock,0,2304)) || !(food.is_null() || range(food,0,20)))
         throw std::invalid_argument("MC: invalid meal observation");
     const bool attempted = meal.at("attempted").get<bool>(), finished = meal.at("useFinished").get<bool>();
+    if (meal.contains("startMode")) verify_game_mode(meal.at("startMode"));
     if (!attempted) {
+        const auto reason = result.value("reasonCode","");
+        if ((reason == "bread_mode_unknown" && meal.at("startMode").at("value") != "unknown") ||
+            (reason == "bread_requires_survival" && (meal.at("startMode").at("value") == "unknown" || meal.at("startMode").at("value") == "survival")))
+            throw std::invalid_argument("MC: unsupported bread refusal for this mode");
         if (meal.at("state") != "not_attempted" || !before.is_null() || finished || meal.at("releaseRequested") != false ||
-            !hand.is_null() || !stock.is_null() || !food.is_null() || meal.contains("conflict") || meal.contains("submittedAtMs") || meal.contains("inventoryAtMs") ||
+            !hand.is_null() || !stock.is_null() || !food.is_null() || meal.contains("endMode") || meal.contains("conflict") || meal.contains("submittedAtMs") || meal.contains("inventoryAtMs") ||
             meal.contains("foodAtMs") || meal.contains("useFinishedAtMs") || (exited && result.at("status") == "done"))
             throw std::invalid_argument("MC: meal effect before admission");
         return;
     }
     const auto& sent = meal.at("submittedAtMs");
+    const auto& start_mode = meal.at("startMode");
+    if (start_mode.at("value") != "survival" || start_mode.at("sampledAtMs") > sent ||
+        (exited && !meal.contains("endMode")) || (meal.contains("endMode") && !same_survival_mode(start_mode,meal.at("endMode")) && !meal.contains("conflict")))
+        throw std::invalid_argument("MC: meal lacks a confirmed survival mode window");
     if (meal.contains("original") || !sent.is_number_unsigned() || !game_uuid(before.at("actor")) ||
         !range(before.at("entityId"),0,INT32_MAX) || !range(before.at("slot"),36,44) || !range(before.at("hand"),1,64) ||
         !range(before.at("stock"),1,2304) || before.at("stock") < before.at("hand") || !range(before.at("food"),0,19) ||

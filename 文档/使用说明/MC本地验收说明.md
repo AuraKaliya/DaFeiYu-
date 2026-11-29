@@ -85,6 +85,30 @@ foreach ($mode in 'survival','creative') {
 
 当前 DLL 配当前桥接、旧 DLL 配当前桥接，在生存模式分别发出一包或三包，库存六减为五或三；在创造模式均为零包、目标保留空气。当前 DLL 配旧桥接时，只读检查无法确认支持对应生存策略，两种模式与两个技能均不提交，来宾得到明确说明。旧 DLL 的多格回执使用浅层逐格耗料及修订，支持重查原工作。[实际放置与版本断言](../../tests/mc-companion/loopback-placement.cjs)
 
+### 本人游戏模式问答与普通面包
+
+沿用回环服依赖、`$fixture`、`$build` 及上一节的 `$probe`、`$exe`、`$pkg`。本组用普通放置已支持生存校验、尚未支持模式问答或生存进食校验的 `7924f59` 作旧版本。每局使用独立地图、两个真实角色和固定模型，服端依次报送生存、创造、冒险、旁观以及无效值 7。每轮先问伙伴的模式，再委托其使用主手的一块面包。
+
+```powershell
+$modeOld = "$fixture/legacy-7924f59"
+git archive --format=zip --output="$fixture/legacy-7924f59.zip" 7924f59
+Expand-Archive -LiteralPath "$fixture/legacy-7924f59.zip" -DestinationPath $modeOld -Force
+Push-Location $modeOld
+try {
+  cmake --preset windows-tests
+  cmake --build $build --config Debug --target dfy_mc_companion
+} finally { Pop-Location }
+$modeOldPkg = "$modeOld/$build/plugins/mc/Debug/mc.companion"
+node $probe $exe $pkg "$fixture/evidence" game-mode
+node $probe $exe $pkg "$fixture/evidence" game-mode-dll-current
+node $probe $exe $modeOldPkg "$fixture/evidence" game-mode-dll-old-dll
+node $probe $exe $pkg "$fixture/evidence" game-mode-dll-old-bridge "$modeOld/plugins/mc/bridge"
+```
+
+`game-mode` 直接核对游戏协议和正式桥接管道，断言无效值即使在客户端显示为生存，也只报告未知。后三局走正式 DLL，经游戏私聊共收取 32 条答复。15 次询问均没有使用物品或放置方块。当前或旧 DLL 配当前桥接时，四种模式和未知可区分，生存委托各发送一次使用包。受控服务端实际扣除面包 2→1 并恢复饥饿 13→18。每局另有一次在收到使用包时切创造，角色确实释放输入，玩家得到部分证据，库存和饥饿的变化保留在原工作。当前 DLL 配旧桥接时，五次询问均报告模式未知，五次委托均说明缺少进食能力，服端库存、饥饿和使用包计数保持原值。
+
+每局 `game-mode-dll.json` 保存 DLL 与桥接指纹、版本、原话、来宾答复、工作号、实际包和服端前后读数。面包成功路径使用受控进食响应，默认回环局可复核原服不回应使用的情形。[回环模式断言](../../tests/mc-companion/loopback-game-mode.cjs)
+
 ### 体验资源与观察插件
 
 源码中运行 `./tests/mc-companion/prepare-appearance.ps1 -FixtureRoot D:/DaFeiYu-MC-Test` 会核验原 PNG，把图片与本机资源包写入体验根目录的 `appearance`。已有且匹配的图片可离线使用。源码和服端夹具不分发该 PNG。[角色素材来源与散列](第三方软件与素材许可.md#mc-体验素材)

@@ -40,8 +40,8 @@ function observeWorld(bot) {
     conditions(id,scope) {
       return conditions.read(id,scope === generation ? scope : null,bot.player?.uuid,level);
     },
-    // 供普通放置在走位、选物及逐格发包前重新核对本次出生的游戏模式。
-    placementMode(scope) { return conditions.mode(scope === generation ? scope : null); },
+    // 从当前出生取得本角色最后的服端模式，玩家问答和普通生存动作共用同一证据。
+    gameMode(scope) { return conditions.mode(scope === generation ? scope : null); },
     // 为同一连接到过的地图提供可复用的对象身份。
     // 步骤：核对出生和维度 → 或按地图名、或按本次出生保留独立身份。
     space() {

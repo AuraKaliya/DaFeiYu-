@@ -600,16 +600,16 @@ void verify_route(const Json& result, const Json& args, bool exited) {
 }
 }
 
-// 先在配对管道只读探测逐格生存放置；旧桥接会拒绝此方法且尚未收到游戏动作。
-std::string placement_policy_request(std::string_view id, const BridgeConfig& config) {
-    return Json{{"version",1},{"method","placement.policy"},{"id",id},{"key",config.key}}.dump();
+// 在配对管道只读探测本动作执行契约；旧桥接会拒绝未知方法且尚未收到游戏动作。
+std::string survival_policy_request(std::string_view id, const BridgeConfig& config, std::string_view skill) {
+    return Json{{"version",1},{"method",skill == "eat_bread" ? "meal.policy" : "placement.policy"},{"id",id},{"key",config.key}}.dump();
 }
 
 // 对照请求编号和执行版本，其他响应均不能授权发送普通放置。
-bool placement_policy_reply(std::string_view wire, std::string_view id) {
+bool survival_policy_reply(std::string_view wire, std::string_view id, std::string_view skill) {
     const auto frame = parse(wire);
     return frame.size() == 3 && frame.at("version") == 1 && frame.at("id").get_ref<const std::string&>() == id &&
-        frame.at("policy") == "survival_material_v1";
+        frame.at("policy") == (skill == "eat_bread" ? "survival_meal_v1" : "survival_material_v1");
 }
 
 // 解析宿主信封，为提交、重读和停止附上同一控制实例与原参数。
@@ -649,7 +649,8 @@ std::string partner_request(std::string_view method, std::string_view id, const 
     const auto wire_skill = skill == "collect" && envelope.at("arguments").contains("collectionGuards") ? "guarded_collect" :
         skill == "give_item" && args.contains("withdrawalWork") ? "give_withdrawn_item" :
         skill == "pickup_drop" && args.contains("resumeWork") ? "resume_pickup_drop" :
-        skill == "place" ? "survival_place" : skill == "fill_target" ? "survival_fill_target" : skill;
+        skill == "place" ? "survival_place" : skill == "fill_target" ? "survival_fill_target" :
+        skill == "eat_bread" ? "survival_eat_bread" : skill;
     return Json{{"version",1},{"id",id},{"key",config.key},{"method",method},{"context",std::move(context)},
         {"skill",wire_skill},{"arguments",std::move(envelope.at("arguments"))}}.dump();
 }
@@ -670,6 +671,13 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
     const bool exited = action.at("exited");
     const auto& result = action.at("result");
     const bool conditions = skill == "observe" && args.value("mode","") == "world_conditions";
+    if (result.contains("gameMode")) {
+        const auto& mode = result.at("gameMode");
+        verify_game_mode(mode);
+        if (!conditions || !result.contains("environment") ||
+            (mode.contains("sampledAtMs") && mode.at("sampledAtMs") > result.at("environment").at("readAtMs")))
+            throw std::invalid_argument("MC: game mode without original environment observation");
+    }
     if (result.contains("environment")) {
         const auto& sample = result.at("environment");
         if (!conditions || args.size() != 1 || sample.at("id").get_ref<const std::string&>() != id || sample.at("generation") != context.at("generation") ||
