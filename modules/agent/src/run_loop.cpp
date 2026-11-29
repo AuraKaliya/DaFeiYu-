@@ -221,17 +221,18 @@ struct RunLoopState {
         }
         stop_children(runtime::CancelReason::owner_stop);
     }
-    // 在各执行边界裁定用户取消或期限，不将逻辑取消当作资源退出。
+    // 在执行边界裁定取消或期限，返回当前业务是否已经终止。
     // 步骤：核对业务终态 → 检查期限及首个取消 → 请求子工作停止并记录业务取消。
-    void interrupt() {
-        if (record->operation()->state() != runtime::OperationState::pending) return;
+    bool interrupt() {
+        if (record->operation()->state() != runtime::OperationState::pending) return true;
         if (record->operation()->cancellation_reason() == runtime::CancelReason::none && options.now() >= deadline)
             record->request_cancel(runtime::CancelReason::deadline);
         const auto reason = record->operation()->cancellation_reason();
-        if (reason == runtime::CancelReason::none) return;
+        if (reason == runtime::CancelReason::none) return false;
         record->stop_reason_ = reason == runtime::CancelReason::deadline ? PolicyReason::deadline : PolicyReason::cancelled;
         stop_children(reason); record->result_.settle(runtime::OperationState::cancelled);
         record->settled_ = std::chrono::steady_clock::now(); record->record_fact(RunFactKind::settled);
+        return true;
     }
     // 处理宿主决定时重查原目标，历史回执不依赖工具仍在线，也不能重新执行。
     // 步骤：保护入口并复用原回执 → 裁定取消和期限 → 重查原授权绑定 → 保存单次决定。
@@ -446,13 +447,13 @@ struct RunLoopState {
     // 先运行模型前控制点，再提交不可变消息；提交后不再分配运行元数据。
     // 步骤：裁定停止及规则 → 合入已签收的真人原话 → 准备完整输入 → 接纳后关联实际送模步骤。
     void start_model(const model::Message* prior_answer = nullptr) {
-        interrupt(); if (record->operation()->state() != runtime::OperationState::pending) return;
+        if (interrupt()) return;
         stage = TurnFailure::control; auto current = control(); current.attempt.step.sequence = record->model_requests_+1;
         const auto decision = restrict_policy(policy->before_model(current),options.extension,ControlPoint::model_request,current);
         TraceFact policy_fact; policy_fact.subject = {record->run_id(),TraceNodeKind::attempt,current.attempt.step.sequence,current.attempt.sequence};
         policy_fact.kind = TraceFactKind::policy_decision; policy_fact.control_point = ControlPoint::model_request; policy_fact.decision = decision;
         record->journal_.append(policy_fact);
-        interrupt(); if (record->operation()->state() != runtime::OperationState::pending) return;
+        if (interrupt()) return;
         if (!record->model_requests_) for (const auto& observation : options.observations) {
             if (observation->validity(options.now()) != ObservationValidity::fresh || observation->revision_gap()) {
                 record->stop_reason_ = PolicyReason::invalid_context; throw std::invalid_argument("run: observation invalidated before admission");
@@ -507,7 +508,7 @@ struct RunLoopState {
         if (current.observation_binding) context.observations_current = current.observations_current;
         if (planning_request) { context.purpose = ModelPurpose::plan_generation; context.plan_revision = planning_request->expected.plan_revision+1; }
         else if (plan_step) { context.purpose = ModelPurpose::plan_step; context.plan_revision = plan_step->key.plan.plan_revision; context.plan_step = plan_step->key.step; }
-        interrupt(); if (record->operation()->state() != runtime::OperationState::pending) return;
+        if (interrupt()) return;
         const int head_delta = planning_request ? 0 : int(input.messages.front().role == model::Role::system) -
             int(record->context_->messages().front().role == model::Role::system);
         std::optional<model::Message> observation;
@@ -548,8 +549,16 @@ struct RunLoopState {
                 compressed_batches = record->context_->project(input,head_delta,freeze(true),observation,options.summarize_dialogue);
             else input = std::move(projected);
         } else compressed_batches = record->context_->project(input,head_delta,{},observation,options.summarize_dialogue);
-        auto commit_dialogue_checkpoint = options.prepare_dialogue_checkpoint ? options.prepare_dialogue_checkpoint(input) : std::function<void()>{};
-        capture(ModelCapturePhase::prepared,current.attempt,&input,nullptr,nullptr,runtime::OperationState::pending,&contracts);
+        if (interrupt()) return;
+        std::function<void()> commit_dialogue_checkpoint;
+        if (options.prepare_dialogue_checkpoint) {
+            commit_dialogue_checkpoint = options.prepare_dialogue_checkpoint(input);
+            if (interrupt()) return;
+        }
+        if (options.model_capture) {
+            capture(ModelCapturePhase::prepared,current.attempt,&input,nullptr,nullptr,runtime::OperationState::pending,&contracts);
+            if (interrupt()) return;
+        }
         auto request = models.submit_request(config,std::move(input),static_cast<bool>(options.model_capture));
         if (observation_batch && record->context_->observation_projected())
             *options.decision_observations->submitted_cursor = observation_batch->cursor;
@@ -596,7 +605,7 @@ struct RunLoopState {
         })) return;
         stage = TurnFailure::control;
         rewrite(TextHookPoint::reply,control(),"answer",record->answer_);
-        interrupt(); if (record->operation()->state() != runtime::OperationState::pending) return;
+        if (interrupt()) return;
         record->result_.settle(runtime::OperationState::succeeded);
         record->settled_ = std::chrono::steady_clock::now(); record->record_fact(RunFactKind::settled);
     }

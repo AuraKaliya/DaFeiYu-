@@ -75,6 +75,8 @@ flowchart TB
 
 ## 冻结决策与状态查询
 
+准备模型请求时，宿主在上下文投影、检查点准备与 Trace 采集完成后复核取消和截止时间。若在采集期间停止，Trace 中可有 `model.prepared`，实际接纳须沿同一步查 `model.submitted`。已接纳的补充保留原消息号和未带入原因，观察游标和检查点只随真实请求提交。上一批工具已经产生的效果仍可沿原回执核对。[提交边界](../../modules/agent/src/run_loop.cpp) · [补充回归](../../modules/agent/tests/turn_input.cpp) · [工具收尾回归](../../tests/agent/session_tool_loop.cpp)
+
 每个决策固定会话与绑定代次、用途、目标修订、授权和事实截止号、判定时刻、当步关注和模型预算。只读投影从已采事实生成有序消息、契约与证据引用。工具结果先按原调用闭合，再追加本步唯一的一条 `user` 状态尾注，来源为 `host_status`。模型客户端接纳实际请求后，宿主才把新版本发布给该绑定。[实际提交](../../modules/agent/src/run_loop.cpp) · [当前状态投影](../../modules/agent/src/decision_status.cpp)
 
 | 字段或边界 | 实际含义 |

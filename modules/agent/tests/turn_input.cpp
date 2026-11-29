@@ -134,6 +134,66 @@ void undelivered(InputState expected) {
     check(request->diagnostics().model_requests==1 && !session.message_count(),"failed delivery created a model request or committed draft history");
 }
 
+// 在正式会话准备下一步期间分别触发截止和显式取消，核对真实调用、原话与观察提交事实。
+// 步骤：接纳第一步与补充 → 在采样或取证时触发停止 → 核对原回执和未推进的游标。
+void stopped_before_dispatch() {
+    bool all_stopped=true;
+    for (const auto expected : {InputState::deadline,InputState::cancelled}) {
+        unsigned calls=0, prepared=0, submitted=0, checkpoints=0;
+        ToolTime now{};
+        std::shared_ptr<TurnRequest> turn;
+        Session session({},channel(),Backend{[&](const auto&,const auto&) -> Response {
+            ++calls; return {{Role::assistant,"原阶段答复"}};
+        }});
+        RunOptions options;
+        options.accept_user_input=true; options.now=[&]{return now;};
+        options.decision_status=DecisionStatusOptions{"fixture",[&]{
+            if (turn && expected==InputState::deadline) now+=options.timeout;
+            return std::vector<DecisionStatusSource>{};
+        }};
+        const auto cursor=std::make_shared<std::uint64_t>(0);
+        options.decision_observations=DecisionObservationFeed{cursor,[](auto previous,auto,auto){
+            return DecisionObservationBatch{previous+1,"已采样的场景观察"};
+        }};
+        options.prepare_dialogue_checkpoint=[&](const auto&){ return [&]{++checkpoints;}; };
+        options.model_capture=[&](const ModelCapture& capture){
+            if (capture.phase==ModelCapturePhase::submitted) ++submitted;
+            if (capture.phase!=ModelCapturePhase::prepared) return;
+            ++prepared;
+            if (turn && expected==InputState::cancelled) turn->request_cancel(dfy::runtime::CancelReason::user);
+        };
+        turn=session.begin("检查当前进度",options);
+        check(session.append_input(turn->run_id(),"原件需要更正",123,42).state==InputAdmission::accepted,"fixture supplement not admitted");
+        until(session,[&]{return !session.busy();});
+        const auto& input=turn->inputs().at(0);
+        const bool stopped=turn->operation()->state()==OperationState::cancelled && input.state==expected && !input.model_step &&
+            input.source_message==42 && calls==1 && submitted==1 && checkpoints==1 && *cursor==1 &&
+            turn->diagnostics().model_requests==1 && !session.message_count() && prepared==(expected==InputState::cancelled ? 2u : 1u);
+        if (!stopped) std::cerr<<input_state_name(expected)<<" calls="<<calls<<" prepared="<<prepared<<" submitted="<<submitted
+            <<" checkpoints="<<checkpoints<<" observation="<<*cursor<<" input="<<input_state_name(input.state)<<" step="<<input.model_step<<'\n';
+        all_stopped &= stopped;
+    }
+    check(all_stopped,"stopped work advanced its model or input receipts");
+}
+
+// 首轮检查点准备时已到期，拒绝这次提议并让下一次正常提问取得首个回合号。
+void first_dispatch_deadline() {
+    unsigned calls=0, checkpoints=0;
+    Session session({},channel(),Backend{[&](const auto&,const auto&) -> Response { ++calls; return {{Role::assistant,"新问题答复"}}; }});
+    ToolTime now{};
+    RunOptions options;
+    options.now=[&]{return now;};
+    options.prepare_dialogue_checkpoint=[&](const auto&){now+=options.timeout; return [&]{++checkpoints;};};
+    bool refused=false;
+    try { session.begin("准备快照期间已到截止时间",options); } catch (const std::runtime_error&) { refused=true; }
+    until(session,[&]{return !session.busy();});
+    if (!refused || calls || checkpoints) std::cerr<<"initial refused="<<refused<<" calls="<<calls<<" checkpoints="<<checkpoints<<'\n';
+    check(refused && !calls && !checkpoints && !session.message_count(),"expired first request reached the model");
+    const auto fresh=session.begin("新问题");
+    until(session,[&]{return !session.busy();});
+    check(fresh->run_id().sequence==1 && fresh->answer()=="新问题答复" && calls==1,"expired proposal consumed a turn ID");
+}
+
 // 核对入口授权、单条容量，以及组合后超出实际请求预算时的未带入原因。
 // 步骤：普通入口拒绝 → 授权收件并填满字节预算 → 封闭前核对真实请求大小。
 void input_budget() {
@@ -167,6 +227,7 @@ int main() {
         same_turn();
         for (auto boundary : {InputBoundary::model,InputBoundary::admitted,InputBoundary::confirmation}) pending_changes(boundary);
         undelivered(InputState::limit); undelivered(InputState::deadline); undelivered(InputState::cancelled); input_budget();
+        first_dispatch_deadline(); stopped_before_dispatch();
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
