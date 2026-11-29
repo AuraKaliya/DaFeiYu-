@@ -1,6 +1,7 @@
 #include "support/scripted_model.hpp"
 #include <dafeiyu/plugin_tools.hpp>
 #include <dafeiyu/session.hpp>
+#include <algorithm>
 #include <atomic>
 #include <iostream>
 #include <thread>
@@ -117,7 +118,15 @@ void tool_supplements(InputState expected) {
     auto channel = std::make_shared<dfy::events::BroadcastChannel>(std::make_shared<dfy::events::EventStore>(16,64),1,8);
     Session session({},channel,std::move(backend));
     RunOptions options; options.tools = scope; options.accept_user_input = true;
+    ToolTime now{};
     if (expected==InputState::limit) options.policy.model_limit = 1;
+    if (expected==InputState::deadline) {
+        options.now=[&]{return now;};
+        options.prepare_dialogue_checkpoint=[&](const Request& input) -> std::function<void()> {
+            if (std::ranges::any_of(input.messages,[](const auto& message){return message.role==Role::tool;})) now+=options.timeout;
+            return {};
+        };
+    }
     const auto request = session.begin("原授权",options);
     const auto deadline = std::chrono::steady_clock::now()+std::chrono::seconds(2);
     while (std::chrono::steady_clock::now()<deadline) {
@@ -139,7 +148,9 @@ void tool_supplements(InputState expected) {
     for (const auto& input : request->inputs()) check(input.state==expected,"tool-boundary supplement got wrong outcome");
     check(request->tool_steps().front().effect==ToolEffect::applied,"supplement settlement lost applied effect");
     if (expected!=InputState::submitted) {
-        check(received.size()==1 && session.message_count()>=3,"stopped continuation lost tool facts or made another model request");
+        check(received.size()==1 && session.message_count()>=3 &&
+            std::ranges::none_of(request->inputs(),[](const auto& input){return input.model_step!=0;}),
+            "stopped continuation lost tool facts or made another model request");
         return;
     }
 
@@ -185,7 +196,8 @@ int wmain(int argc, wchar_t** argv) {
     try {
         check(argc == 3,"expected package and settings"); const auto manifest = load_manifest(argv[1]);
         native_case(manifest,argv[2],false); native_case(manifest,argv[2],true); admission_close(); preflight_deadline(); callback_cancel(); session_retention();
-        tool_supplements(InputState::submitted); tool_supplements(InputState::cancelled); tool_supplements(InputState::limit);
+        tool_supplements(InputState::submitted); tool_supplements(InputState::cancelled);
+        tool_supplements(InputState::limit); tool_supplements(InputState::deadline);
         std::cout << "Session native tool loop checks passed\n"; return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
