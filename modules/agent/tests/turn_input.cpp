@@ -144,6 +144,14 @@ void input_budget() {
     RunOptions options; options.accept_user_input = true;
     const auto request = session.begin("第二轮",options);
     const auto run = request->run_id();
+    bool refused = false;
+    try {
+        session.append_input(run,"拒绝登记",{},0,[&] {
+            check(session.append_input(run,"重入补充").state==InputAdmission::closed,"registration allowed reentry");
+            throw std::invalid_argument("fixture: invalid reference");
+        });
+    } catch (const std::invalid_argument&) { refused=true; }
+    check(refused && request->inputs().empty(),"failed input consumed an identity or remained registered");
     check(session.append_input(run,std::string(1024*1024+1,'x')).state==InputAdmission::rejected &&
         session.append_input(run,std::string(1024*1024,'x')).state==InputAdmission::accepted &&
         session.append_input(run,"多出一个字").state==InputAdmission::full,"supplement byte budget was not enforced");

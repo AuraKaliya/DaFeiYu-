@@ -6,12 +6,19 @@
 #include "conversation.hpp"
 #include <map>
 #include <deque>
+#include <stdexcept>
 
 namespace dfy::app {
 class Application;
 class SoftwareLog;
 class RunLog;
 class TaskReflection;
+// 标识已确定不可能执行的撤回指令，队首遇到这种输入时可以继续处理后项。
+class InvalidMemoryRevocation : public std::invalid_argument {
+  public:
+    using std::invalid_argument::invalid_argument;
+    static constexpr std::string_view reason = "invalid_memory_reference";
+};
 // 固定原文与目的地，普通发送跨启动有效，追加与队列绑定原实例和回合。
 nlohmann::json user_envelope(std::string_view route, const std::string& text, const std::string& instance,
     agent::RunId target, std::optional<std::int64_t> source_utc_ms = {});
@@ -55,7 +62,7 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     // 主人通过管理命令审阅、发布、校正、撤下知识，或授权某版给指定子库。
     nlohmann::json manage_knowledge(const std::vector<std::string>& words);
     // 仅受信管理入口可收录或撤回当前档案原件的读取权。
-    void change_memory(std::string_view identity, const std::optional<std::string>& topic);
+    void change_memory(std::string_view identity, const std::optional<std::string>& topic, std::int64_t command_message = 0);
     // 明确清空会话后隔离旧回合的投影，旧投递仍按原号结算。
     void clear_context(std::uint64_t through) noexcept { context_floor_ = through; delivered_.reset(); }
     // 明确清空时同步撤下待恢复的近期摘要。
@@ -80,8 +87,8 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     std::uint64_t start_queue(std::uint64_t native);
     // 关联从队首开始的新回合与原始用户消息号。
     void started_queue(std::uint64_t native, agent::RunId run);
-    // 在移除等待项前将该消息的移除事实写盘。
-    void remove_queue(std::uint64_t native);
+    // 在等待项离开队列前写入移除或无效原件的最终回执。
+    void remove_queue(std::uint64_t native, bool invalid_memory_reference = false);
     // 根据原运行收件与唯一结算登记实际送模步骤和面向用户的回答。
     void observe(agent::RunId run, const std::vector<agent::TurnInput>& inputs, const CompletedTurn* completed);
   private:

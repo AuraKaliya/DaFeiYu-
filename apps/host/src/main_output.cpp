@@ -91,7 +91,7 @@ bool MainMessages::prepare_output(agent::RunOptions& options, DialogueAudience a
     if (!reply_tools_ || options.tools || options.planning) return false;
     if (audience==DialogueAudience::owner && incoming_task_ && incoming_task_->check_live) return false;
     if (audience==DialogueAudience::owner && !memory_capture_topic(prompt) &&
-        !prompt.starts_with("回想 ") && !prompt.starts_with("撤回记忆 ")) {
+        !prompt.starts_with("回想 ") && !memory_revocation_reference(prompt)) {
         std::vector<std::string> ids{reply_id,"main/memory_note","main/memory_search","main/memory_reflect","main/choose","main/experience_review",
             "main/knowledge_propose","main/knowledge_observe"};
         if (store_->unread_letter()) ids.push_back("main/memory_ack");

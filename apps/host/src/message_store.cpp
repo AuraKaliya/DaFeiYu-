@@ -45,6 +45,24 @@ std::int64_t append_receipt(sqlite3* db, std::int64_t id, const Json& receipt) {
     index_delivery(db,id,receipt);
     return revision;
 }
+// 在撤权事务内核对发令原件，将首次权限实效附到该消息当前的投递回执。
+void record_revocation(sqlite3* db, std::int64_t command, std::string_view identity, const MemoryChange& result) {
+    if (!command) return;
+    Statement source(db,"SELECT m.envelope,r.body FROM messages m JOIN receipts r ON r.rev=m.latest "
+        "WHERE m.id=? AND m.source IN ('desktop','terminal')");
+    source.bind(1,command);
+    if (!source.next()) throw std::invalid_argument("memory: unknown command source");
+    const auto envelope = Json::parse(source.text(0));
+    const auto text = envelope.find("text");
+    if (envelope.value("sender","")!="user" || text==envelope.end() || !text->is_string() ||
+        memory_revocation_reference(text->get_ref<const std::string&>())!=identity)
+        throw std::invalid_argument("memory: command source mismatch");
+    auto receipt = Json::parse(source.text(1));
+    if (receipt.contains("memoryRevocation")) return;
+    if (receipt.value("state","")!="dispatching") throw std::invalid_argument("memory: command not dispatched");
+    receipt["memoryRevocation"] = {{"reference",result.reference},{"revision",std::to_string(result.revision)},{"changed",result.changed}};
+    append_receipt(db,command,receipt);
+}
 // 旧档案重建后也可能保留单个新列，升级时只补齐缺少的列。
 bool has_column(sqlite3* db,std::string_view table,std::string_view name) {
     Statement columns(db,"SELECT 1 FROM pragma_table_info(?) WHERE name=?");
@@ -277,6 +295,13 @@ std::int64_t message_db::memory_message(std::string_view identity, const std::st
         throw std::invalid_argument("memory: invalid message identity");
     return id;
 }
+// 只识别整条撤回命令的前缀，普通句子中提到撤回保持原意。
+std::optional<std::string_view> memory_revocation_reference(std::string_view text) {
+    constexpr std::string_view command = "撤回记忆";
+    if (text==command) return std::string_view{};
+    if (!text.starts_with("撤回记忆 ")) return {};
+    return text.substr(command.size()+1);
+}
 // 带显式主题的单行消息可在桌面或终端发出，实际保存完整原句。
 std::optional<std::string_view> memory_capture_topic(std::string_view text) {
     constexpr std::string_view prefix = "记住 ", separator = "：";
@@ -303,7 +328,8 @@ std::string MessageStore::last_memory_source() const {
 // 将记忆索引绑定不可变消息；撤权保留原件和墓碑，旧收录重试不能复活授权。
 // 步骤：核对身份与原件 → 幂等改变索引 → 同一事务内提交权限修订。
 MemoryChange MessageStore::change_memory(std::string_view identity, const std::optional<std::string>& topic,
-    std::string_view excerpt, std::string_view kind) {
+    std::string_view excerpt, std::string_view kind, std::int64_t command_message) {
+    if (command_message && topic) throw std::invalid_argument("memory: revocation command required");
     const auto task_space = conversation()+"/task";
     if (identity.starts_with(task_space+"/")) {
         if (topic) throw std::invalid_argument("memory: task identity is already assigned");
@@ -328,8 +354,11 @@ MemoryChange MessageStore::change_memory(std::string_view identity, const std::o
         }
         if (changed) sql(db,"UPDATE conversation SET memory_revision=memory_revision+1");
         Statement revision(db,"SELECT memory_revision FROM conversation");
-        revision.next(); tx.commit();
-        return {revision.number(0),changed,false,task_space+"/"+std::to_string(id)};
+        revision.next();
+        MemoryChange result{revision.number(0),changed,false,task_space+"/"+std::to_string(id)};
+        record_revocation(db,command_message,identity,result);
+        tx.commit();
+        return result;
     }
     const auto id = memory_message(identity,conversation());
     if (topic) check_memory_topic(*topic);
@@ -398,8 +427,10 @@ MemoryChange MessageStore::change_memory(std::string_view identity, const std::o
         related.bind(1,*topic); related.bind(2,id); related.bind(3,id);
         due = related.next();
     }
+    MemoryChange outcome{result,changed,due,conversation()+"/"+std::to_string(id)};
+    record_revocation(db,command_message,identity,outcome);
     transaction.commit();
-    return {result,changed,due,conversation()+"/"+std::to_string(id)};
+    return outcome;
 }
 // 在同一事务核对双方原件，只允许沿当前版本增加依据或追加明确更正。
 // 步骤：验证次序和逐字依据 → 检查重试与版本头 → 原子登记来源及它所支持的修订。
@@ -790,7 +821,7 @@ MessageAdmission MessageStore::put(std::string_view source, std::string_view sub
     transaction.commit();
     return {{id,revision,utc,std::string(source),std::string(submission),envelope,std::move(actual)},true};
 }
-// 同一回执重试保留原序号，更新失败不发布水位。
+// 更新投递状态时保留原消息已经提交的撤权实效，同一回执重试保留原序号。
 void MessageStore::update(std::int64_t message, const Json& receipt) {
     std::lock_guard lock(state_->mutex);
     auto* db = state_->db;
@@ -798,7 +829,12 @@ void MessageStore::update(std::int64_t message, const Json& receipt) {
     Statement current(db,"SELECT body FROM receipts WHERE rev=(SELECT latest FROM messages WHERE id=?)");
     current.bind(1,message);
     if (!current.next()) throw std::invalid_argument("messages: unknown message");
-    if (Json::parse(current.text(0))!=receipt) append_receipt(db,message,receipt);
+    const auto previous = Json::parse(current.text(0));
+    if (const auto effect=previous.find("memoryRevocation"); effect!=previous.end()) {
+        auto next = receipt;
+        next["memoryRevocation"] = *effect;
+        if (next!=previous) append_receipt(db,message,next);
+    } else if (previous!=receipt) append_receipt(db,message,receipt);
     transaction.commit();
 }
 // 只返回已经成功提交的修订上界。

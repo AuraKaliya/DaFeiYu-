@@ -18,6 +18,13 @@ function record(value: unknown): value is Wire { return !!value && typeof value 
 function cursor(value: unknown): value is string {
   return typeof value === 'string' && /^(0|[1-9]\d{0,18})$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
+// 按原消息已落库的权限实效显示结果，补充是否送模由另一条投递状态表示。
+export function memoryRevocationLabel(receipt: Wire): string {
+  const effect = receipt.memoryRevocation;
+  if (!record(effect) || typeof effect.reference !== 'string' || !effect.reference ||
+      !cursor(effect.revision) || typeof effect.changed !== 'boolean') return '';
+  return (effect.changed ? '已撤回记忆读取权' : '该记忆的读取权此前已撤回') + '（权限修订 ' + effect.revision + '）';
+}
 // 核对正文、来源及真实时间，只将完整的消息页交给视图。
 function stored(value: unknown): value is StoredMessage {
   return record(value) && cursor(value.message) && value.message !== '0' && cursor(value.revision) && value.revision !== '0' &&

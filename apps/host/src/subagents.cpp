@@ -35,7 +35,8 @@ struct Subagents::Slot {
     std::string topic;
     bool outward=false, reset_memory_history=false;
     bool knowledge=false;
-    std::set<std::string> articles,dependencies;
+    std::set<std::string> articles;
+    std::set<std::string,std::less<>> dependencies;
     std::string memory_binding;
     std::uint64_t memory_epoch=0;
     std::string exchange,letter_persona;
@@ -125,7 +126,7 @@ void Subagents::invalidate_knowledge(const std::string& article,std::int64_t chi
 // 撤回源或渠道权限后立即封住旧答复，在途推断请求取消并留待真实退出。
 void Subagents::invalidate_memory(std::int64_t child,std::string_view source) {
     for (auto& slot : slots_) if (slot && slot->memory && (slot->memory->owner==child ||
-        (!source.empty() && (slot->memory->shared_source==source || slot->dependencies.contains(std::string(source)))))) {
+        (!source.empty() && (slot->memory->shared_source==source || slot->dependencies.contains(source))))) {
         slot->closing=true; slot->permission_closed=true; slot->queued.reset(); slot->answer.clear();
         if (slot->active) slot->active->request_cancel(runtime::CancelReason::owner_stop);
     }

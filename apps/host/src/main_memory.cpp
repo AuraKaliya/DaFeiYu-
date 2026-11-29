@@ -305,8 +305,8 @@ std::unique_ptr<agent::ToolWork> MainMessages::reflect_memory(const agent::ToolI
 }
 
 // 将管理操作提交到同一持久身份；撤权后停止可能带有旧正文的在途私聊。
-void MainMessages::change_memory(std::string_view identity, const std::optional<std::string>& topic) {
-    const auto result = store_->change_memory(identity,topic);
+void MainMessages::change_memory(std::string_view identity, const std::optional<std::string>& topic, std::int64_t command_message) {
+    const auto result = store_->change_memory(identity,topic,{},{},command_message);
     memory_revision_ = result.revision;
     if (result.changed && !topic) {
         app_.subagents().invalidate_memory(0,result.reference);
@@ -391,7 +391,7 @@ void MainMessages::prepare_memory(agent::RunOptions& options, DialogueAudience a
     const auto recent=prepare_recent_context(options);
     auto check=incoming_task_ && incoming_task_->check_live ? prepare_resume_check(options,incoming_task_->reference,incoming_task_->message) : nullptr;
     const bool theme_lookup=reply_tools_ && !incoming_task_ && !incoming_memory_ && !prompt.empty() && prompt.size()<=2048 &&
-        !prompt.starts_with(prefix) && !memory_capture_topic(prompt) && !prompt.starts_with("撤回记忆 ");
+        !prompt.starts_with(prefix) && !memory_capture_topic(prompt) && !memory_revocation_reference(prompt);
     status.sample = [channel=weak_from_this(),other=std::move(status.sample),task=incoming_task_,prompt,recent,theme_lookup,
         check=std::move(check),first_decision=true]() mutable {
         auto sources = other ? other() : std::vector<agent::DecisionStatusSource>{};

@@ -763,7 +763,8 @@ std::shared_ptr<const MessageHistory> RunLoop::history() const noexcept { return
 void RunLoop::advance() { state_->advance(); }
 // 在获准的真人问答中签收补充，旧决定尚未开工的变更须等新原话送模后重新提出。
 // 步骤：核对来源和状态 → 检查条数及正文预算 → 登记原话并更新未开工变更的前置条件。
-InputReceipt RunLoop::append_input(std::string text, std::optional<std::int64_t> event_utc_ms, std::uint64_t source_message) {
+InputReceipt RunLoop::append_input(std::string text, std::optional<std::int64_t> event_utc_ms, std::uint64_t source_message,
+    const std::function<void()>& before_register) {
     auto& record = *state_->record;
     if (!state_->options.accept_user_input || state_->options.origin != RunOrigin::user_request || state_->options.planning)
         return {InputAdmission::unavailable};
@@ -777,7 +778,15 @@ InputReceipt RunLoop::append_input(std::string text, std::optional<std::int64_t>
     if (record.inputs_.size() >= turn_input_count_limit || bytes > turn_input_byte_limit) return {InputAdmission::full};
 
     const auto message = record.inputs_.size()+1;
-    record.inputs_.push_back({message,std::move(text),InputState::waiting,0,event_utc_ms ? event_utc_ms : record.context_->event_time(),source_message});
+    TurnInput input{message,std::move(text),InputState::waiting,0,event_utc_ms ? event_utc_ms : record.context_->event_time(),source_message};
+    if (before_register) {
+        record.inputs_.reserve(record.inputs_.size()+1);
+        state_->advancing = true;
+        try { before_register(); }
+        catch (...) { state_->advancing = false; throw; }
+        state_->advancing = false;
+    }
+    record.inputs_.push_back(std::move(input));
     state_->action_basis->user_input_pending = true;
     state_->last_fingerprint.reset();
     ++record.input_revision_;

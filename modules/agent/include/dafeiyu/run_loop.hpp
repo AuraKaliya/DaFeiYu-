@@ -4,6 +4,7 @@
 #include <dafeiyu/async_model.hpp>
 #include <dafeiyu/plan_feedback.hpp>
 #include <dafeiyu/observation_rebind.hpp>
+#include <functional>
 
 namespace dfy::agent {
 class TurnRequest;
@@ -27,8 +28,9 @@ class RunLoop {
     std::shared_ptr<const MessageHistory> history() const noexcept;
     // 推进一个有界阶段，工具批次准备后让出宿主，不递归调用模型。
     void advance();
-    // 在原宿主线程接纳用户补充，返回收件身份，后续模型提交另有状态。
-    InputReceipt append_input(std::string text, std::optional<std::int64_t> event_utc_ms = {}, std::uint64_t source_message = 0);
+    // 在业务线程通过全部接纳检查后同步调用登记前回调，回调抛出时不登记原话。
+    InputReceipt append_input(std::string text, std::optional<std::int64_t> event_utc_ms = {}, std::uint64_t source_message = 0,
+        const std::function<void()>& before_register = {});
     // 在宿主控制入口决定原候选；拒绝重入，命令处理不推进工具工作。
     ConfirmationReceipt decide(const ConfirmationCaller& caller, const ConfirmationCommand& command);
     // 接收宿主对原步骤的验证，重查停止边界，不在确认调用中调度新模型或工具。

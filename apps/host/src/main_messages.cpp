@@ -79,8 +79,6 @@ Json MainMessages::deliver(std::int64_t id, const Json& envelope, std::int64_t s
                 }
                 incoming_task_ = TaskResume{static_cast<std::uint64_t>(id),reference,owner_only,owner_only && envelope.value("resumeCheck",false)};
             }
-            constexpr std::string_view revoke = "撤回记忆 ";
-            if (text.starts_with(revoke)) change_memory(std::string_view(text).substr(revoke.size()),std::nullopt);
             if (memory_capture_topic(text)) incoming_memory_ = id;
             incoming_dialogue_ = id;
             const auto start = app_.submit_dialogue(text,utc,!owner_only,static_cast<std::uint64_t>(id));
@@ -112,6 +110,9 @@ Json MainMessages::deliver(std::int64_t id, const Json& envelope, std::int64_t s
                     queued.state==QueueAdmission::full ? "full" : "rejected";
             }
         }
+    } catch (const InvalidMemoryRevocation&) {
+        result["state"] = "rejected";
+        result["reason"] = InvalidMemoryRevocation::reason;
     } catch (const std::logic_error&) { result["state"] = "rejected"; }
     catch (const std::exception&) { result["state"] = "unknown"; }
     incoming_memory_.reset();
@@ -199,9 +200,11 @@ void MainMessages::started_queue(std::uint64_t native, agent::RunId run) {
     }
 }
 // 先写移除回执再归还队列映射，存储异常时保留原项。
-void MainMessages::remove_queue(std::uint64_t native) {
+void MainMessages::remove_queue(std::uint64_t native, bool invalid_memory_reference) {
     if (const auto it = queued_.find(native); it!=queued_.end()) {
-        store_->update(it->second,{{"state","removed"},{"instance",instance_},{"nativeMessage",std::to_string(native)}});
+        Json receipt{{"state",invalid_memory_reference ? "rejected" : "removed"},{"instance",instance_},{"nativeMessage",std::to_string(native)}};
+        if (invalid_memory_reference) receipt["reason"] = InvalidMemoryRevocation::reason;
+        store_->update(it->second,receipt);
         retry_.erase(it->second);
         queued_.erase(it);
     }
