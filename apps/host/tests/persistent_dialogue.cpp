@@ -63,6 +63,44 @@ void verify_mail_sources(const std::filesystem::path& data, bool restart) {
         throw std::runtime_error(restart ? "restored queue has no original route and channel identity" : "mixed dialogue has no distinct channel identity");
 }
 
+// 对照过大的固定模型答复与实际发送窗口不足，沿原补充号核对结果和重发去向。
+// 步骤：接纳一条补充 → 校验上一步答复及组装预算 → 检查未送回执 → 作为独立来信重新发送。
+void input_failure(const std::filesystem::path& data,bool oversized_response) {
+    auto db=std::make_shared<app::MessageStore>(data);
+    std::vector<std::uint64_t> received;
+    app::Application application({},data/"empty",data,model::Backend{[&](const auto&,const model::Request& request) {
+        received.push_back(test::business_messages(request).back().source_message);
+        return model::Response{{model::Role::assistant,oversized_response && received.size()==1 ? std::string(8*1024*1024+1,'x') : "固定答复"}};
+    }});
+    application.bind_messages(db,"failure-fixture",nullptr);
+    auto& channel=*application.main_messages();
+    channel.terminal("first","先核对图片");
+    const auto run=application.conversation().display().turns.back().run;
+    const auto supplement=oversized_response ? "再看标签" : std::string(agent::turn_input_byte_limit,'a');
+    const auto envelope=app::user_envelope("append",supplement,"failure-fixture",run,123);
+    const auto saved=db->put("desktop","correction",envelope,{{"state","pending"}}).message;
+    if (channel.deliver(saved.id,envelope,saved.utc_ms).at("state")!="waiting") throw std::runtime_error("supplement was not admitted");
+    drain(application);
+    const auto receipt=db->receipt(saved.id);
+    const auto state=oversized_response ? "failed" : "limit";
+    const auto stage=oversized_response ? agent::TurnFailure::model : agent::TurnFailure::model_request;
+    const auto status=application.conversation().status().value();
+    const auto first=db->find("terminal","first").value();
+    if (receipt.at("state")!=state) std::cerr<<"oversized_response="<<oversized_response<<" durable_input="<<receipt.at("state")<<'\n';
+    if (receipt.at("state")!=state || receipt.at("modelStep")!="0" || status.failure!=stage || status.model_requests!=1 ||
+        status.result!=runtime::OperationState::failed || received.size()!=1 || !std::cmp_equal(received.front(),first.id) ||
+        first.receipt.at("state")!="accepted" || receipt.at("turn")!=std::to_string(run.sequence) ||
+        db->page(true,0,db->watermark(),1).records.at(0).id!=saved.id)
+        throw std::runtime_error("incorrect persisted input outcome or invented delivery");
+
+    channel.terminal("fresh",oversized_response ? supplement : "另发简短问题"); drain(application);
+    const auto fresh=db->find("terminal","fresh")->id;
+    const auto answer=db->page(true,0,db->watermark(),1).records.at(0);
+    if (received.size()!=2 || !std::cmp_equal(received.back(),fresh) || answer.source!="main" ||
+        answer.envelope.at("replyTo")!=std::to_string(fresh) || answer.receipt.at("state")!="delivered" || db->receipt(saved.id)!=receipt)
+        throw std::runtime_error("new reply claimed the earlier unsubmitted supplement");
+}
+
 // 在关闭 Trace 的真实应用上验证长历史、同文异号、追加实收和队列去向。
 // 步骤：提交并移除不同消息 → 等待实际带入与下一轮 → 超过显示保留窗口 → 清空上下文后核对独立历史。
 void verify(const std::filesystem::path& data) {
@@ -305,6 +343,8 @@ int wmain(int argc, wchar_t** argv) {
         verify_output(root/"output");
         verify_styles(root/"styles");
         verify_version_query(root/"versions");
+        input_failure(root/"input-window",false);
+        input_failure(root/"model-output",true);
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

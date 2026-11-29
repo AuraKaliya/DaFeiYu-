@@ -1,4 +1,5 @@
 #include <dafeiyu/context_capacity.hpp>
+#include "context_capacity_error.hpp"
 #include <dafeiyu/model_protocol.hpp>
 #include <dafeiyu/utf8.hpp>
 #include <nlohmann/json.hpp>
@@ -142,8 +143,9 @@ bool fit_dialogue(model::Request& request, const std::vector<std::size_t>& ordin
 std::size_t fit_context_request(model::Request& request, ContextWindow window, int head_delta, const DialogueSummary& summarize) {
     if ((window.tokens || window.output) && (!window.output || window.output >= window.tokens || window.tokens > 16*1024*1024))
         throw std::invalid_argument("context: invalid configured model window");
-    if (head_delta < -1 || head_delta > 1 || request.messages.size() > 8192 || history_bytes(request) > 8*1024*1024)
-        throw std::length_error("context: retained evidence limit exceeded");
+    if (head_delta < -1 || head_delta > 1) throw std::length_error("context: system head change exceeds one message");
+    if (request.messages.size() > 8192 || history_bytes(request) > 8*1024*1024)
+        throw ContextCapacityExceeded("context: retained evidence limit exceeded");
     if (window.output) request.max_output_tokens = window.output;
     const auto ordinal = [head_delta](std::size_t i) { return std::size_t(static_cast<std::ptrdiff_t>(i)+1-head_delta); };
     for (std::size_t i = 0; i < request.messages.size(); ++i) if (request.messages[i].role == Role::tool)
@@ -166,7 +168,8 @@ std::size_t fit_context_request(model::Request& request, ContextWindow window, i
 
         model::Request batch;
         batch.messages.assign(request.messages.begin()+i,request.messages.begin()+end);
-        model::validate_request(batch);
+        try { model::validate_request(batch); }
+        catch (const std::length_error& error) { throw ContextCapacityExceeded(error.what()); }
         auto ids = nlohmann::json::array();
         for (const auto& call : assistant.tool_calls) ids.push_back(call.id);
         const auto ref = nlohmann::json{{"source","settled_tool_batch"},{"epoch",window.evidence_epoch},
@@ -194,6 +197,6 @@ std::size_t fit_context_request(model::Request& request, ContextWindow window, i
     }
     // 能独立归档的只有宿主标记的完整普通问答。工具续行和近期消息继续使用原生角色及推理字段。
     if (fit_dialogue(request,ordinals,window,false)) return compressed;
-    throw std::length_error("context: model capacity exhausted before dispatch");
+    throw ContextCapacityExceeded("context: model capacity exhausted before dispatch");
 }
 }

@@ -1,4 +1,5 @@
 #include <dafeiyu/session.hpp>
+#include <dafeiyu/model_protocol.hpp>
 #include <iostream>
 #include <semaphore>
 #include <thread>
@@ -194,6 +195,30 @@ void first_dispatch_deadline() {
     check(fresh->run_id().sequence==1 && fresh->answer()=="新问题答复" && calls==1,"expired proposal consumed a turn ID");
 }
 
+// 正式响应解码或下一步宿主检查点自身失败时，短补充按失败结算并保留原号。
+// 步骤：接纳原话和短补充 → 触发指定阶段的长度异常 → 核对真实失败阶段和未带入回执。
+void upstream_failure(bool decode_failure) {
+    Session session({},channel(),Backend{[decode_failure](const auto&,const auto&) -> Response {
+        if (!decode_failure) return {{Role::assistant,"原阶段答复"}};
+        const auto wire=R"({"choices":[{"message":{"role":"assistant","content":")"+std::string(8*1024*1024,'x')+R"("},"finish_reason":"stop"}]})";
+        return decode_response(wire);
+    }});
+    RunOptions options; options.accept_user_input=true;
+    if (!decode_failure) options.prepare_dialogue_checkpoint=[](const Request& request) -> std::function<void()> {
+        if (request.messages.back().source_message==71) throw std::length_error("fixture: checkpoint storage limit");
+        return {};
+    };
+    const auto turn=session.begin("先处理这条原话",options);
+    check(session.append_input(turn->run_id(),"再核对数量",123,71).state==InputAdmission::accepted,"short correction not admitted");
+    until(session,[&]{return !session.busy();});
+    const auto& input=turn->inputs().at(0);
+    const auto stage=decode_failure ? TurnFailure::model : TurnFailure::model_request;
+    if (input.state!=InputState::failed) std::cerr<<"decode_failure="<<decode_failure<<" input="<<input_state_name(input.state)<<'\n';
+    check(turn->diagnostics().failure==stage && turn->diagnostics().model_requests==1 &&
+        input.state==InputState::failed && !input.model_step && input.source_message==71 && !session.message_count(),
+        "upstream failure was attributed to the new input");
+}
+
 // 核对入口授权、单条容量，以及组合后超出实际请求预算时的未带入原因。
 // 步骤：普通入口拒绝 → 授权收件并填满字节预算 → 封闭前核对真实请求大小。
 void input_budget() {
@@ -227,7 +252,7 @@ int main() {
         same_turn();
         for (auto boundary : {InputBoundary::model,InputBoundary::admitted,InputBoundary::confirmation}) pending_changes(boundary);
         undelivered(InputState::limit); undelivered(InputState::deadline); undelivered(InputState::cancelled); input_budget();
-        first_dispatch_deadline(); stopped_before_dispatch();
+        first_dispatch_deadline(); stopped_before_dispatch(); upstream_failure(true); upstream_failure(false);
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
