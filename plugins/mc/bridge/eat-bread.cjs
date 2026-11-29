@@ -43,19 +43,32 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
   const sameHand = () => sameBody() && !bot.currentWindow && inv.hotbarStart+bot.quickBarSlot === slot;
   let wake, timer;
   const waiting = new Promise(resolve => { wake = resolve; });
-  const verified = () => meal.useFinished && meal.handAfter === hand-1 && meal.stockAfter === stock-1 &&
-    meal.foodAfter === Math.min(20,food.food+5);
+  const expectedFood = Math.min(20,food.food+5);
+  const verified = () => !meal.conflict && meal.useFinished && meal.handAfter === hand-1 && meal.stockAfter === stock-1 && meal.foodAfter === expectedFood;
+  // 保留最早一次不相容的变化，后续恰好回到期望数字也不能消除归因冲突。
+  function conflict(source) {
+    meal.conflict ??= {source,sampledAtMs:Math.floor(performance.now())};
+  }
+  const heldChanged = () => {
+    if (!sameHand() || (bot.heldItem && (bot.heldItem.type !== type.id || count(slot,slot+1) === null))) conflict('held_item_changed');
+  };
+  const bodyChanged = () => { conflict('body_changed'); wake(); };
   // 仅把原身体的目标槽或玩家全量背包包作为库存证据。
   function inventoryUpdate(packet) {
     if (!sameHand() || packet.windowId !== 0 || (Object.hasOwn(packet,'slot') && packet.slot !== slot)) return;
-    meal.handAfter = inv.slots[slot] && inv.slots[slot].type !== type.id ? null : count(slot,slot+1);
-    meal.stockAfter = count(inv.inventoryStart,inv.inventoryEnd);
+    const nextHand = inv.slots[slot] && inv.slots[slot].type !== type.id ? null : count(slot,slot+1);
+    const nextStock = count(inv.inventoryStart,inv.inventoryEnd);
+    if (![hand,hand-1].includes(nextHand) || ![stock,stock-1].includes(nextStock) ||
+        (meal.handAfter === hand-1 && nextHand !== hand-1) || (meal.stockAfter === stock-1 && nextStock !== stock-1)) conflict('inventory_changed');
+    meal.handAfter = nextHand;
+    meal.stockAfter = nextStock;
     meal.inventoryAtMs = Math.floor(performance.now());
     if (verified()) wake();
   }
   // 饥饿和完成使用有各自的游戏包，不能互相代替。
   function healthUpdate(packet) {
     if (!sameHand() || !Number.isInteger(packet.food) || packet.food < 0 || packet.food > 20) return;
+    if (![food.food,expectedFood].includes(packet.food) || (meal.foodAfter === expectedFood && packet.food !== expectedFood)) conflict('update_health');
     meal.foodAfter = packet.food;
     meal.foodAtMs = Math.floor(performance.now());
     if (verified()) wake();
@@ -78,6 +91,8 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
   const abort = () => { release(); clearTimeout(timer); timer = setTimeout(wake,Math.min(waitMs,250)); };
   const packets = [['set_slot',inventoryUpdate],['window_items',inventoryUpdate],['update_health',healthUpdate],['entity_status',useStatus]];
   for (const [event,listener] of packets) bot._client.on(event,listener);
+  const bindings = [['heldItemChanged',heldChanged],['death',bodyChanged],['respawn',bodyChanged],['end',bodyChanged],['windowOpen',bodyChanged]];
+  for (const [event,listener] of bindings) bot.on(event,listener);
   signal.addEventListener('abort',abort,{once:true});
   try {
     const claim = inbox.itemWork(r.generation,r.order,{controller:r.controller,work:job.id});
@@ -85,6 +100,7 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
       meal.original = claim; throw breadError('bread_already_attempted','原消费已被另一工作认领');
     }
     meal.attempted = true;
+    meal.state = 'waiting';
     meal.submittedAtMs = Math.floor(performance.now());
     timer = setTimeout(wake,waitMs);
     try { bot.activateItem(); } catch { wake(); }
@@ -93,9 +109,10 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
     clearTimeout(timer);
     signal.removeEventListener('abort',abort);
     for (const [event,listener] of packets) bot._client.removeListener(event,listener);
+    for (const [event,listener] of bindings) bot.removeListener(event,listener);
     release();
     if (meal.attempted) meal.state = verified() ? 'verified' :
-      meal.useFinished || meal.inventoryAtMs !== undefined || meal.foodAfter !== null ? 'partial' : 'unconfirmed';
+      meal.conflict || meal.useFinished || meal.inventoryAtMs !== undefined || meal.foodAfter !== null ? 'partial' : 'unconfirmed';
   }
   if (signal.aborted) throw breadError('bread_interrupted','进食已中断，保留本工作实际读到的结果');
   if (meal.state !== 'verified') throw breadError('bread_unconfirmed','进食已提交，但完成、原槽库存和饥饿证据尚未同时确认');

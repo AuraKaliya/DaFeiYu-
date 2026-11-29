@@ -70,3 +70,19 @@ test('partial or cancelled meals retain evidence and do not resubmit', async () 
   await assert.rejects(denied.run().done,{code:'bread_order_required'});
   assert.deepEqual([full.uses(),custom.uses(),denied.uses()],[0,0,0]);
 });
+
+// 采样期间换槽或无关饥饿变化都使归因不完整，后来读到相同终值也不能补成成功。
+test('intervening slot and food changes cannot be credited as an unequivocal meal', async () => {
+  const g = game(), attempt = g.run();
+  g.bot._client.emit('update_health',{food:9});
+  g.stock(); g.food(); g.finish();
+  await assert.rejects(attempt.done,{code:'bread_unconfirmed'});
+  assert.equal(attempt.job.receipt.result.meal.conflict.source,'update_health');
+  const c = game(), other = c.run();
+  c.bot.quickBarSlot = 1;
+  c.bot.emit('heldItemChanged',null);
+  c.bot.quickBarSlot = 0;
+  c.stock(); c.food(); c.finish();
+  await assert.rejects(other.done,{code:'bread_unconfirmed'});
+  assert.equal(other.job.receipt.result.meal.conflict.source,'held_item_changed');
+});
