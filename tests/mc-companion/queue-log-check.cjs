@@ -6,6 +6,8 @@ const {execFileSync} = require('node:child_process');
 // 把第一项保持在途，按真实清空或替换操作决定哪一项实际抵达。
 function fixture(root, scenario) {
   const active=join(root,'queue-active'), replacement=join(root,'queue-replacement');
+  // 依据原工作和实际控制帧推进在途移动。
+  // 步骤：登记派发 → 读回或中断 → 保存实际抵达的工作。
   return (method,id,context,skill,args)=>{
     assert.equal(skill,'move');
     if (method==='partner.begin') {
@@ -30,6 +32,7 @@ function check(cli,root,scenario) {
   const base=['--log-query',join(root,'user','logs'),'--type','plugin.mc.companion'];
   const read=args=>execFileSync(cli,args,{encoding:'utf8'}).trim().split('\n').map(JSON.parse);
   const {instance,pluginInstance}=read([...base,'--work',active])[0].record;
+  // 核对指定原工作的查询覆盖与物理行。
   const query=work=>{
     const rows=read([...base,'--instance',instance,'--pluginInstance',String(pluginInstance),'--work',work]);
     assert.equal(rows.pop().matched,rows.length);

@@ -6,6 +6,8 @@ const {execFileSync} = require('node:child_process');
 // 为原行动交付固定的服端库存、拾取者或进食读数。
 function fixture(root, scenario) {
   const refused=scenario.endsWith('refused'), interrupted=scenario.endsWith('interrupted');
+  // 由实际接收的工具调用生成一次绑定身份的终态。
+  // 步骤：保存桥接原工作 → 按技能与场景给出服端读数 → 交回原回执。
   return (method,id,context,skill,args) => {
     assert.equal(method,'partner.begin');
     fs.writeFileSync(join(root,'inventory-work'),id);

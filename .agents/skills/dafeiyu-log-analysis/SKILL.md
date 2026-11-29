@@ -15,6 +15,15 @@ description: 分析大肥鱼已有的软件日志、Agent Trace 和 MC 行动回
 
 区分当步可修正的候选、终结委托的原因和已动手的未决效果。等级和行动范围按[开发计划](../../../文档/开发计划/开发者日志开发计划.md#mc-行动与拒绝的默认记录)解释，先核对对应行动的接入进度。
 
+## 按原工作查行动
+
+用 `--log-query DIR --type plugin.mc.companion --instance HOST --pluginInstance N --work WORK` 拉取该工作的全部等级。统计接纳只数 `action.accepted`。队列号、暂停续段、停止请求和重复读回各有自己的含义。审批未通过或后继步骤被清空时，可有一条带原调用身份的拒绝记录，接纳数为零。
+
+- 移动与走访核对到达位置及观察，路线核对完成圈数和检查点。采掘分开读破坏格数、自己取得的物品和库存变化。旧采掘回执给出的拾取上下界要原样报告。
+- 放置与填充分开读新放、原有和受阻的格数。合成分开读已消耗、已产出和剩余。对附带拾取要求的计划节点，`action.settled` 可报告方块已拆而拾取条件仍未满足。
+- 拾取读 `inventory.verifiedPickup`。进食读 `inventory.meal` 及手槽、库存、饥饿值的前后读数。存箱读最新 `deposit.verified` 的 `stored`、`remaining`，看到 `deposit.pending` 时，按该行给出的上界报告待核数量。独立交物按自己的工作号读 `handoff.*`。
+- `action.stop_requested` 表示请求已发出。`action.finished` 给出已核实的退出状态，同时有 `action.effect_pending` 时，引用已证实的部分和缺少的读数。`action.exit_unconfirmed` 表示退出仍待核。`action.unavailable`、`action.fault` 和 `action.recovered` 分别定位降级、契约校验失败和恢复。迟到回执沿用原工作，读最新状态时放开原时间窗。[正式查询及字段](../../../文档/使用说明/构建与运行说明.md#按原工作查询-mc-行动)
+
 ## 查取箱到玩家实收
 
 1. 用 `--log-query` 按时间、物品和 `content.action=withdraw_item` 找原工作。取回它的 `instance`、`pluginInstance` 和 `work`，再按前两项及 `content.withdrawalWork=原工作号` 查整条链。第二次查询放开原时间窗，以便看到跨回合或迟到回执。[可运行命令与字段](../../../文档/使用说明/构建与运行说明.md#查取箱与交付玩家的数量)

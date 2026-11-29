@@ -69,6 +69,8 @@ void PartnerLoop::watch_action(GameWork& work, const ActionOrigin& origin, std::
         const bool previously_accepted = !logical_id.empty() && follow_ && follow_->id==logical_id && follow_->accepted;
         if (logical_id.empty()) logical_id = work.id();
         const bool transfer = logical=="give_item" || logical=="store_item" || logical=="withdraw_item";
+        // 同一工作持有接纳、退化和退出状态，重试只在证据改变时登记。
+        // 步骤：处理控制或故障信号 → 确认首次接纳 → 投影终态与未决实效。
         work.observe_action([this,origin,args=std::move(args),skill=std::string(logical),id=std::move(logical_id),
             segment=work.id(),transfer,accepted=previously_accepted,ended=false,degraded=false,invalid=false,unknown=false,stop=false]
             (ActionSignal signal, std::string_view detail, GameEffect effect) mutable {

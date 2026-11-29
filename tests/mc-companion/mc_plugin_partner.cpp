@@ -1892,6 +1892,7 @@ dfy::model::Response transfer_sample(const dfy::model::Request& request, const s
     if (variant.starts_with(L"partner-log-queue-")) {
         const bool replace=variant.ends_with(L"replace");
         const auto step=[](int x) { return Json{{"skill","move"},{"arguments",{{"x",x},{"y",64},{"z",1}}}}; };
+        // 等待可控游戏侧报告原工作已开始或已退出，超过夹具期限即失败。
         const auto wait_for=[&](const char* file) {
             const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(3);
             while (!std::filesystem::exists(root/file) && std::chrono::steady_clock::now()<limit)

@@ -28,6 +28,8 @@ async function main() {
   const server=net.createServer(socket=>{
     let line='';
     socket.on('error',()=>{});
+    // 完整请求到达后按原身份返回确定的旧协议回执。
+    // 步骤：归并请求 → 模拟传输故障或停止 → 生成工作读数。
     socket.on('data',chunk=>{
       line+=chunk;
       if (!line.endsWith('\n')) return;
