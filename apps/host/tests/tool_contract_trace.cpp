@@ -1,8 +1,10 @@
 #include "run_log.hpp"
+#include "trace_commands.hpp"
 #include <dafeiyu/session.hpp>
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <thread>
 
 namespace {
@@ -12,6 +14,65 @@ using namespace model;
 using Json = nlohmann::json;
 // 以原始回合报告契约轨迹或实际执行的差异。
 void check(bool condition, const char* detail) { if (!condition) throw std::runtime_error(detail); }
+
+// 经正式只读入口取得每一次准备和结束标记，同时核查诊断没有输出正文。
+std::vector<Json> sizes(const std::filesystem::path& path,RunId run) {
+    std::ostringstream out;
+    app::review_trace(path,run,out,app::TraceReview::request_sizes);
+    const auto text=out.str();
+    check(text.find("PRIVATE_")==text.npos && text.find("original contract")==text.npos,"size report exposed private text");
+    std::istringstream lines(text);
+    std::vector<Json> rows;
+    for(std::string line;std::getline(lines,line);) rows.push_back(Json::parse(line));
+    return rows;
+}
+
+// 在早期记录、缺项与错位来源中核对 UTF-8 长度。原字段类型不符时保留缺失状态。
+// 步骤：写入两个回合与多种来源布局 → 只取指定回合 → 核对归属和已知字节下界。
+void legacy_sizes(const std::filesystem::path& file) {
+    std::ofstream output(file,std::ios::binary);
+    std::size_t seq=0;
+    const auto write=[&](Json row){row["schema"]=1; row["seq"]=++seq; output << row.dump() << '\n';};
+    write({{"kind","trace.open"}});
+    Json input{
+        {"tools",Json::array({Json{{"name","scan"},{"description","天地"},{"parameters","{}"}},Json{{"name","x"}}})},
+        {"messages",Json::array({Json{{"content","鱼"},{"reasoningContent","PRIVATE_REASON"},{"toolCalls","PRIVATE_ARGUMENTS"}},
+            Json{{"role","tool"}},Json{{"content",""}}})}};
+    Json step{{"kind","model.prepared"},{"session",8},{"run",2},{"step",1},{"input",input}};
+    write(step);
+    step["step"]=2;
+    step["messageEvidence"]=Json::array({Json{{"source","human"}}});
+    write(step);
+    step["step"]=3;
+    step["messageEvidence"]=Json::array({Json{{"source","human"}},Json::object(),Json{{"source","PRIVATE_SOURCE"}}});
+    write(step);
+    write({{"kind","model.prepared"},{"session",8},{"run",2},{"step",4},{"wireBytes","PRIVATE_INVALID_COUNT"}});
+    write({{"kind","model.prepared"},{"session",8},{"run",9},{"step",99}});
+    write({{"kind","run.exited"},{"session",8},{"run",2}});
+    write({{"kind","run.exited"},{"session",8},{"run",3}});
+    output.close();
+
+    const auto rows=sizes(file,{8,2});
+    check(rows.size()==5 && rows.back().at("prepared")==4 && rows.back().at("runExited")==true && rows.back().at("traceClosed")==false,
+        "selected run or incomplete tail lost");
+    const auto& tools=rows[0].at("tools");
+    const auto& first=tools.at("definitions")[0];
+    check(tools.at("count")==2 && tools.at("knownFieldBytes")==13 && tools.at("incompleteDefinitions")==1 &&
+        first.at("name")=="scan" && first.at("descriptionBytes")==6 && first.at("definitionBytes")==12 &&
+        tools.at("definitions")[1].at("definitionBytes").is_null(),"wrong UTF-8 tool component sizes");
+    const auto& missing=rows[0].at("messages");
+    check(missing.at("sourceEvidence")=="missing" && missing.at("bySource").at("unattributed").at("count")==3 &&
+        missing.at("missingContent")==1 && missing.at("knownContentBytes")==3 && rows[0].at("wireBytes").is_null(),"missing old fields became zero");
+    check(rows[1].at("messages").at("sourceEvidence")=="misaligned" && !rows[1].at("messages").at("bySource").contains("human"),
+        "misaligned sources attributed by position");
+    const auto& known=rows[2].at("messages").at("bySource");
+    check(known.at("human").at("knownContentBytes")==3 && known.at("unattributed").at("missingContent")==1 &&
+        known.at("unrecognized").at("missingContent")==0 && rows[3].at("tools").is_null() && rows[3].at("messages").is_null() &&
+        rows[3].at("wireBytes").is_null(),
+        "source absence or unrecognized source not retained");
+    const auto no_model=sizes(file,{8,3});
+    check(no_model.size()==1 && no_model[0].at("prepared")==0 && no_model[0].at("runExited")==true,"run without prepared model disappeared");
+}
 
 // 同会话连续改变展示次序、执行授权、契约版本和历史代次，始终走正式模型提交。
 // 步骤：冻结原序与收窄授权 → 在提交前撤权 → 恢复并升级契约 → 核对每步的原定义位置。
@@ -71,6 +132,13 @@ void verify(const std::filesystem::path& root) {
         if (row.at("kind")=="model.prepared") rows.push_back(std::move(row));
     }
     check(rows.size()==7,"unexpected decision count");
+    const auto measured=sizes(log->path(),{session.id(),1});
+    const auto& tools=measured.front().at("tools").at("definitions");
+    check(measured.size()==2 && measured.front().at("wireBytes")==rows[0].at("wireBytes") && tools.size()==2 &&
+        tools.at(0).at("name")=="alternate" && tools.at(0).at("descriptionBytes")==std::string_view("alternate contract").size() &&
+        tools.at(0).at("parametersBytes")==schema.size() && measured.front().at("messages").at("count")==rows[0].at("input").at("messages").size(),
+        "actual prepared request or largest tool not reflected in size report");
+    legacy_sizes(log->path().parent_path()/"older-sizes.jsonl");
     const auto at = [&](std::size_t n) -> const Json& { return rows.at(n).at("toolContracts"); };
     const auto change = [&](std::size_t n, std::string state) {
         return at(n).at("changes")==Json::array({Json{{"id",id},{"state",std::move(state)}}});

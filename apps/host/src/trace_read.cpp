@@ -86,11 +86,14 @@ runtime::DomainId trace_id(const std::filesystem::path& value) {
     return id;
 }
 
-// 展示指定运行中的原记录及按子请求关联的游戏信箱事件。
-// 步骤：扫描有序数据 → 按身份输出原记录 → 提示记录是否缺少完整退出。
-void review_trace(const std::filesystem::path& file, std::optional<agent::RunId> run, std::ostream& output) {
+// 按指定运行审阅原记录或请求体积，详细模式可关联同一子请求的游戏信箱。
+// 步骤：扫描有序数据 → 按身份输出选定视图 → 报告日志关闭和回合退出情况。
+void review_trace(const std::filesystem::path& file, std::optional<agent::RunId> run, std::ostream& output,TraceReview mode) {
+    const bool sizes=mode==TraceReview::request_sizes;
+    if (sizes && !run) throw std::invalid_argument("trace: request sizes require session and run");
     runtime::DomainId child_request = 0;
     std::set<runtime::DomainId> invocations;
+    std::size_t prepared=0;
     bool found = false, ended = false;
     const auto complete = read_trace(file,[&](const Json& record) {
         if (!run) { summarize(record,output); return; }
@@ -98,10 +101,14 @@ void review_trace(const std::filesystem::path& file, std::optional<agent::RunId>
         if (matches_run(record,*run)) {
             found = true;
             ended |= kind == "run.exited";
+            if (sizes) {
+                if (kind=="model.prepared") {output << prepared_request_sizes(record).dump() << '\n'; ++prepared;}
+                return;
+            }
             if (kind == "subagent.accepted") child_request = record.at("request").get<runtime::DomainId>();
             if (kind == "tool.admitted") invocations.insert(record.at("invocation").get<runtime::DomainId>());
             output << record.dump() << '\n';
-        } else if (kind == "mail.received") {
+        } else if (!sizes && kind == "mail.received") {
             const auto& body = record.at("body");
             const auto& category = record.at("category").get_ref<const std::string&>();
             const bool related = child_request && body.contains("session") && body.contains("request") &&
@@ -113,6 +120,8 @@ void review_trace(const std::filesystem::path& file, std::optional<agent::RunId>
         }
     });
     if (run && !found) throw std::invalid_argument("trace: no such run");
-    if (!complete || (run && !ended)) output << "Trace is incomplete.\n";
+    if (sizes) output << Json{{"kind","request_sizes.end"},{"session",run->session},{"run",run->sequence},
+        {"prepared",prepared},{"traceClosed",complete},{"runExited",ended}}.dump() << '\n';
+    else if (!complete || (run && !ended)) output << "Trace is incomplete.\n";
 }
 }

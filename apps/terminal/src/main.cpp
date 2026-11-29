@@ -56,10 +56,10 @@ int run(const std::vector<std::filesystem::path>& args) {
             dfy::app::write_diagnostic_review(std::cout,dfy::app::read_diagnostic_file(args[2]));
             return 0;
         }
-        if ((args.size() == 3 || args.size() == 5) && args[1] == "--review-trace") {
+        if ((args.size() == 3 || args.size() == 5 || (args.size()==6 && args[5]=="--sizes")) && args[1] == "--review-trace") {
             std::optional<dfy::agent::RunId> selected;
-            if (args.size() == 5) selected = dfy::agent::RunId{dfy::app::trace_id(args[3]),dfy::app::trace_id(args[4])};
-            dfy::app::review_trace(args[2],selected,std::cout);
+            if (args.size() >= 5) selected = dfy::agent::RunId{dfy::app::trace_id(args[3]),dfy::app::trace_id(args[4])};
+            dfy::app::review_trace(args[2],selected,std::cout,args.size()==6 ? dfy::app::TraceReview::request_sizes : dfy::app::TraceReview::records);
             return 0;
         }
         if (args.size() == 5 && args[1] == "--replay-trace") {
@@ -111,7 +111,7 @@ int run(const std::vector<std::filesystem::path>& args) {
         auto& output = help ? std::cout : std::cerr;
         output << "Usage: dafeiyu-cli [--check-config FILE | --complete CONFIG PROMPT_FILE | --chat CONFIG [--plugins DIR] [--data DIR] [--trace DIR]"
             << " | --host CONFIG [--plugins DIR] [--data DIR] [--trace DIR] | --host-status [DATA] | --stop-host [DATA [INSTANCE]]"
-            << " | --review-diagnostic FILE | --review-trace FILE [SESSION RUN] | --replay-trace FILE SESSION RUN | --mc-partner CONFIG PACKAGE RUN_DIR]\n"
+            << " | --review-diagnostic FILE | --review-trace FILE [SESSION RUN [--sizes]] | --replay-trace FILE SESSION RUN | --mc-partner CONFIG PACKAGE RUN_DIR]\n"
             << "Default chat uses the bundled DeepSeek configuration and accepts --data, --plugins and --trace.\n"
             << "Chat connects to the resident for this data directory. Use /exit to leave the terminal or --stop-host to stop the resident.\n"
             << "In chat, use /run PACKAGE/TOOL \"GOAL\" to grant one read-only tool.\n"
