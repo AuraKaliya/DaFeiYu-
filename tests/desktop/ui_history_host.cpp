@@ -1,5 +1,6 @@
 #include "application.hpp"
 #include "management/resident.hpp"
+#include "main_messages.hpp"
 #include "message_store.hpp"
 #include "ui_fixture_messages.hpp"
 #include <dafeiyu/digest.hpp>
@@ -109,6 +110,45 @@ std::unique_ptr<app::Application> open_fixture(const fs::path& data) {
         }});
 }
 
+// 在原消息已撤权、旧回合未结算的时刻结束本体，并交给重启窗口原样核对。
+// 步骤：收录主人原件 → 追加撤权 → 核对已提交的两项事实 → 保存窗口在该时刻持有的恢复身份。
+void interrupt_revocation(const fs::path& data) {
+    auto db=std::make_shared<app::MessageStore>(data);
+    db->put("desktop","interrupted-original",{{"sender","user"},{"route","send"},{"text","重启前待核对的原话"}},
+        {{"state","dispatching"},{"instance","previous-fixture"}});
+    auto host=open_fixture(data);
+    const std::string instance="prior-archive";
+    host->bind_messages(db,instance,nullptr);
+    auto& channel=*host->main_messages();
+    channel.terminal("historical-note","记住 跨进程回执：以原号恢复");
+    const auto deadline=std::chrono::steady_clock::now()+5s;
+    while (host->conversation().busy()) {
+        host->advance(); std::this_thread::yield();
+        if (std::chrono::steady_clock::now()>=deadline) throw std::runtime_error("memory fixture failed to settle its note");
+    }
+    const auto reference=db->conversation()+"/"+std::to_string(db->find("terminal","historical-note")->id);
+    channel.terminal("historical-run","撤权前的旧私聊");
+    const auto run=host->conversation().display().turns.back().run;
+    const auto text="撤回记忆 "+reference;
+    const auto envelope=app::user_envelope("append",text,instance,run,9876543);
+    const auto saved=db->put("desktop","interrupted-revoke",envelope,{{"state","pending"}});
+    channel.deliver(saved.message.id,envelope,saved.message.utc_ms);
+    const auto receipt=db->receipt(saved.message.id);
+    if (receipt.at("state")!="waiting" || receipt.at("memoryRevocation").at("changed")!=true)
+        throw std::runtime_error("revocation not committed before fixture shutdown");
+    const auto duplicate=db->put("desktop","same-text-closed-turn",envelope,{{"state","pending"}});
+    channel.deliver(duplicate.message.id,envelope,duplicate.message.utc_ms);
+    const auto refused=db->receipt(duplicate.message.id);
+    if (refused.at("state")!="stale" || refused.contains("memoryRevocation"))
+        throw std::runtime_error("separate submission inherited the first command's effect");
+    Json fields={{"type","dialogue.append"},{"command","7"},{"text",text},{"submission","interrupted-revoke"},
+        {"sourceUtcMs",9876543},{"instance",instance},{"session",std::to_string(run.session)},{"turn",std::to_string(run.sequence)}};
+    std::ofstream proof(data/"revoke-intent.json",std::ios::binary);
+    proof<<Json{{"commands",Json::array({fields})},{"stored",{{"7",std::to_string(saved.message.id)}}},
+        {"conversation",db->conversation()},{"draft","刷新前编辑的另一段草稿"}}.dump();
+    if (!proof) throw std::runtime_error("could not record original recovery intent");
+}
+
 // 在没有窗口的阶段直接读已提交记录，核对唯一投递、原消息关联和实际回复数。
 void verify_closed(const fs::path& data) {
     const app::MessageStore db(data);
@@ -150,11 +190,8 @@ int wmain(int argc, wchar_t** argv) {
             [data] { return open_task_resume(data); });
         if (mode==L"verify-task-resume") verify_task_resume(data);
         else if (mode==L"verify-closed") verify_closed(data);
-        else if (mode==L"seed-interrupted") {
-            app::MessageStore db(data);
-            db.put("desktop","interrupted-original",{{"sender","user"},{"route","send"},{"text","重启前待核对的原话"}},
-                {{"state","dispatching"},{"instance","previous-fixture"}});
-        } else return 2;
+        else if (mode==L"seed-interrupted") interrupt_revocation(data);
+        else return 2;
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

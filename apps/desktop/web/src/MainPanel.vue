@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
-import { useMessageHistory } from './message-history';
+import { isStoredId, useMessageHistory } from './message-history';
 import { messageTimeline } from './message-timeline';
 import { readPosition, savePosition } from './history-viewport';
 import MessageTime from './MessageTime.vue';
@@ -22,7 +22,7 @@ interface Turn {
   readonly result: Operation; readonly exit: Operation; readonly queuedMessage: string; readonly acceptsInput: boolean; readonly inputs: readonly TurnInput[];
 }
 interface QueuedMessage { readonly session: string; readonly message: string; readonly text: string }
-interface Receipt { readonly command: string; readonly state: CommandState }
+interface Receipt { readonly command: string; readonly state: CommandState; readonly storedMessage?: string }
 interface TaskCard { readonly reference: string; readonly goal: string; readonly utcMs: number }
 type Target = Pick<Turn, 'session' | 'turn'>;
 type Pending = { readonly id: string; readonly action: 'send' | 'enqueue' | 'append'; readonly text: string } |
@@ -111,11 +111,18 @@ let revision = '';
 let refresh = 0;
 const outstanding = new Map<string, WireCommand>();
 const reconnecting = new Set<string>();
+// 原生命令回执确认的持久号跨刷新保留，同一原件只读回查。
+const storedMessages = new Map<string, string>();
 let originalConversation = '', nextLookup = 0;
+
+// 断连时把待定命令交给原号回查，保留已经收到的持久消息号。
+function markForLookup(): void {
+  for (const id of outstanding.keys()) reconnecting.add(id);
+}
 
 // 在提交、结算及离开页面时固定草稿和未决原件。
 function remember(): void {
-  try { rememberDialogue(draft.value, outstanding.values(), originalConversation); }
+  try { rememberDialogue(draft.value, outstanding.values(), originalConversation, storedMessages); }
   catch { notice.value = '当前窗口无法保留刷新前的草稿，请先等待操作回执。'; }
 }
 
@@ -129,6 +136,7 @@ function recover(): void {
     const id = fields.command;
     outstanding.set(id, fields);
     reconnecting.add(id);
+    if (saved.stored[id]) storedMessages.set(id, saved.stored[id]);
     if (BigInt(id) > command) command = BigInt(id);
     if (fields.type === 'dialogue.cancel') {
       pendingStop.value = id;
@@ -172,7 +180,8 @@ function isQueuedMessage(value: unknown): value is QueuedMessage {
 
 // 验证窗口命令回执，以原命令号关联本地草稿。
 function isReceipt(value: unknown): value is Receipt {
-  return isRecord(value) && isDecimal(value.command) && commandStates.has(value.state);
+  return isRecord(value) && isDecimal(value.command) && commandStates.has(value.state) &&
+    (value.storedMessage === undefined || isStoredId(value.storedMessage));
 }
 
 // 卡片只接收本档案的完整原件号与可展示的目标、时间。
@@ -215,7 +224,7 @@ function read(): void {
     return;
   }
   if (now - dialogueConfirmed > freshnessMs) {
-    if (ready.value) for (const id of outstanding.keys()) reconnecting.add(id);
+    if (ready.value) markForLookup();
     ready.value = false; accepting.value = false; messages.disconnect();
   }
   if (now - roomConfirmed > freshnessMs) roomCurrent.value = false;
@@ -267,12 +276,13 @@ function publishConversation(canAccept: boolean, currentRevision: string): void 
   } };
 }
 
-// 只在原发送获接纳时清掉未改动的原稿，控制命令由正式快照呈现结果。
-// 步骤：核对待交付身份 → 按命令结算草稿与焦点 → 显示宿主拒绝原因。
-function settle(receipt: Receipt): void {
+// 接纳或已核实的权限实效都可结算原稿，后续编辑继续保留。
+// 步骤：核对待交付身份 → 结算原草稿与焦点 → 显示实效或拒绝原因。
+function settle(receipt: Receipt, effect = ''): void {
   if (receipt.state === 'queued') return;
   if (!outstanding.delete(receipt.command)) return;
   reconnecting.delete(receipt.command);
+  storedMessages.delete(receipt.command);
   if (receipt.command === pendingStop.value) {
     pendingStop.value = '';
     if (receipt.state !== 'accepted') {
@@ -285,8 +295,9 @@ function settle(receipt: Receipt): void {
   const current = pending.value;
   if (!current || current.id !== receipt.command) return;
   pending.value = undefined;
-  if (receipt.state === 'accepted') {
+  if (receipt.state === 'accepted' || effect) {
     if ('text' in current && draft.value === current.text) draft.value = '';
+    if (effect) notice.value = effect;
     if (current.action === 'clear') composer.value?.focus();
     if (current.action === 'task') tasksOpen.value = false;
   } else if (current.action === 'task' && receipt.state === 'stale') {
@@ -298,7 +309,30 @@ function settle(receipt: Receipt): void {
   remember();
 }
 
-// 恢复时先查同一逻辑会话的持久回执，只有确认无记录才补投原件。
+// 核对当前窗口的原生命令回执，已入库且去向未确认的消息交给原号回查。
+// 步骤：保留首次持久号 → 处理等待或转入原件核对 → 以明确的命令接纳结算草稿。
+function settleNative(receipt: Receipt): void {
+  if (reconnecting.has(receipt.command)) return;
+  const original = outstanding.get(receipt.command);
+  if (original && 'submission' in original && original.submission) {
+    const previous = storedMessages.get(receipt.command), stored = previous ?? receipt.storedMessage;
+    if (previous && receipt.state === 'accepted' && previous !== receipt.storedMessage) {
+      reconnecting.add(receipt.command);
+      return;
+    }
+    if (stored && receipt.state !== 'accepted') {
+      if (!previous) {
+        storedMessages.set(receipt.command, stored);
+        remember();
+      }
+      if (receipt.state !== 'queued') reconnecting.add(receipt.command);
+      return;
+    }
+  }
+  settle(receipt);
+}
+
+// 恢复时先查同一逻辑会话的持久回执，未获持久号且确认无记录时才补投原件。
 // 步骤：核对连接与提交身份 → 查询原记录 → 结算草稿或沿原号重投。
 function recoverOutstanding(latestCommand: bigint): void {
   for (const [id, fields] of outstanding) {
@@ -313,15 +347,21 @@ function recoverOutstanding(latestCommand: bigint): void {
     nextLookup = performance.now() + 600;
     messages.receipt('desktop', fields.submission, row => {
       if (row === undefined || outstanding.get(id) !== fields || !reconnecting.has(id)) return;
+      const expected = storedMessages.get(id);
+      if (expected && row?.message !== expected) {
+        settle({ command: id, state: row ? 'conflict' : 'unavailable' });
+        if (!row) notice.value = '原消息 ' + expected + ' 的投递回执暂未查到，草稿已保留。';
+        return;
+      }
       if (!row) {
         reconnecting.delete(id);
         post(fields);
         return;
       }
-      const state = originalReceipt(fields, row);
+      const { state, effect } = originalReceipt(fields, row);
       if (state === 'pending') return;
-      settle({ command: id, state });
-      if (state === 'unavailable' && row.receipt.state === 'unknown') notice.value = '投递结果待核对，草稿已保留。';
+      settle({ command: id, state }, effect);
+      if (!effect && state === 'unavailable' && row.receipt.state === 'unknown') notice.value = '投递结果待核对，草稿已保留。';
     });
   }
 }
@@ -394,7 +434,7 @@ function receive(event: MessageEvent<unknown>): void {
     connectionNotice.value = typeof value.reason === 'string' && value.reason.includes('configuration differs')
       ? '本体已使用另一份启动配置，请用相同配置重新打开管理中心。'
       : '无法连接后台本体。请检查本体状态，再重新打开管理中心。';
-    for (const id of outstanding.keys()) reconnecting.add(id);
+    markForLookup();
     return;
   }
   if (value.event === 'room.snapshot') {
@@ -426,7 +466,7 @@ function receive(event: MessageEvent<unknown>): void {
     if (value.confirmStop === true) askStop();
     if (value.ready && reconnecting.size) recoverOutstanding(latestCommand);
   } else if (value.event !== 'dialogue.receipt') return;
-  if (isReceipt(value.receipt) && !reconnecting.has(value.receipt.command)) settle(value.receipt);
+  if (isReceipt(value.receipt)) settleNative(value.receipt);
 }
 
 // 设置按钮与托盘只打开同一确认框，重复请求保持当前焦点。
@@ -627,12 +667,14 @@ onUnmounted(() => {
           </div>
         </li>
         <li v-else class="turn" :data-entry="entry.key" :data-turn="entry.turn.turn" :data-result="entry.turn.result" :data-exit="entry.turn.exit" :data-queued-message="entry.turn.queuedMessage">
-          <div class="message outgoing" :data-stored-message="entry.prompt?.message"><b>你<span v-if="entry.turn.queuedMessage !== '0'" class="queue-origin">从待发队列发出</span> <MessageTime :record="entry.prompt" /></b><p>{{ entry.prompt?.text ?? entry.turn.prompt }}</p></div>
+          <div class="message outgoing" :data-stored-message="entry.prompt?.message"><b>你<span v-if="entry.turn.queuedMessage !== '0'" class="queue-origin">从待发队列发出</span> <MessageTime :record="entry.prompt" /></b><p>{{ entry.prompt?.text ?? entry.turn.prompt }}</p>
+            <MessageReceipt :record="entry.prompt" live-label="" :lookup="messages.receipt" />
+          </div>
           <div v-for="input in entry.turn.inputs" :key="input.message" class="message outgoing turn-input" :data-stored-message="entry.inputs.get(input.message)?.message" :data-message="input.message" :data-state="input.state" :data-step="input.modelStep">
             <b>本轮补充 <MessageTime :record="entry.inputs.get(input.message)" /></b><p>{{ entry.inputs.get(input.message)?.text ?? input.text }}</p>
-            <div class="input-receipt"><span>{{ inputText[input.state] }}</span>
+            <MessageReceipt :record="entry.inputs.get(input.message)" :live-label="inputText[input.state]" :lookup="messages.receipt">
               <button v-if="input.state !== 'submitted' && input.state !== 'waiting'" type="button" @click="reuseInput(input)">加入草稿</button>
-            </div>
+            </MessageReceipt>
           </div>
           <div v-for="answer in entry.answers" :key="answer.message" class="message incoming" :data-stored-message="answer.message"><b>大肥鱼 <MessageTime :record="answer" /></b><p>{{ answer.text }}</p></div>
           <div v-if="!entry.answers.length || entry.turn.result !== 'succeeded'" class="turn-status">{{ entry.turn.result === 'succeeded' && entry.turn.answer.trim() ? '本轮已完成，答复投递待核对' : statusText[entry.turn.result] }}</div>

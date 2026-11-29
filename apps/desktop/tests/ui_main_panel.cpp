@@ -331,6 +331,7 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
         "document.querySelector('#room-location')?.textContent==='书房 · 书桌旁' && document.querySelector('#dialogue-draft').value==='留给下一轮' && document.activeElement.id==='dialogue-draft'");
     check_dialogue_queue(gate);
     check_dialogue_recovery();
+    check_memory_revocation(gate);
     evaluate("dialogue bridge honors application byte limits",R"JS((async()=>{
         const bridge=window.chrome.webview, replies=new Map();
         const collect=({data})=>{ if(data.request?.startsWith('size-')) replies.set(data.request,data); };

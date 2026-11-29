@@ -18,6 +18,8 @@ function record(value: unknown): value is Wire { return !!value && typeof value 
 function cursor(value: unknown): value is string {
   return typeof value === 'string' && /^(0|[1-9]\d{0,18})$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
+// 识别 SQLite 签发的正整数身份，用字符串保留完整精度。
+export function isStoredId(value: unknown): value is string { return cursor(value) && value !== '0'; }
 // 按原消息已落库的权限实效显示结果，补充是否送模由另一条投递状态表示。
 export function memoryRevocationLabel(receipt: Wire): string {
   const effect = receipt.memoryRevocation;
@@ -25,9 +27,24 @@ export function memoryRevocationLabel(receipt: Wire): string {
       !cursor(effect.revision) || typeof effect.changed !== 'boolean') return '';
   return (effect.changed ? '已撤回记忆读取权' : '该记忆的读取权此前已撤回') + '（权限修订 ' + effect.revision + '）';
 }
+const deliveryLabels: Record<string,string> = {
+  pending: '已保存，等待投递', dispatching: '正在投递', waiting: '已接收，待带入本轮',
+  queued: '已排队，等待下一轮', submitted: '已带入本轮', removed: '已从待发队列移除',
+  cancelled: '本轮已停止，补充未带入', deadline: '等待超时，补充未带入', limit: '达到本轮限制，补充未带入',
+  closed: '原回合已结束，补充未带入', full: '容量已满，未接纳', stale: '原目标已改变，未接纳',
+  rejected: '未接纳', unavailable: '未能确认接纳', unknown: '投递结果待核对',
+};
+// 用同一份原件的去向和投递状态说明是否入轮，与权限实效分别展示。
+export function messageDeliveryLabel(row: StoredMessage): string {
+  const state = String(row.receipt.state);
+  if (state === 'rejected' && row.receipt.reason === 'invalid_memory_reference') return '未接纳，撤回指令的原件号无效';
+  if (state === 'accepted') return row.route === 'enqueue' ? '已从队列进入下一轮' : '';
+  if (state === 'failed') return row.route === 'append' ? '本轮失败，补充未带入' : '投递失败';
+  return deliveryLabels[state] ?? '投递结果待核对';
+}
 // 核对正文、来源及真实时间，只将完整的消息页交给视图。
 function stored(value: unknown): value is StoredMessage {
-  return record(value) && cursor(value.message) && value.message !== '0' && cursor(value.revision) && value.revision !== '0' &&
+  return record(value) && isStoredId(value.message) && isStoredId(value.revision) &&
     typeof value.utcMs === 'number' && Number.isSafeInteger(value.utcMs) && Math.abs(value.utcMs) <= 8.64e15 &&
     typeof value.text === 'string' && typeof value.sender === 'string' && typeof value.route === 'string' &&
     typeof value.source === 'string' && typeof value.submission === 'string' && record(value.receipt) &&
