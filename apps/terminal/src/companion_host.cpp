@@ -9,7 +9,7 @@
 namespace dfy::app {
 // 启动独立角色，通过正式应用读取原话、推进模型与插件工作并保存同局对话。
 // 步骤：安装并加载本地包 → 等待玩家聊天水位 → 推进及发布进展 → 停止并回收。
-void run_companion_host(Application& host, const std::filesystem::path& package, const std::filesystem::path& root, CompanionMode mode) {
+void run_companion_host(Application& host, const std::filesystem::path& package, const std::filesystem::path& root) {
     if (const auto path = host.trace_file(); !path.empty()) {
         const auto utf8 = path.generic_u8string();
         std::cout << "DFY_TRACE " << std::string(utf8.begin(),utf8.end()) << std::endl;
@@ -17,14 +17,12 @@ void run_companion_host(Application& host, const std::filesystem::path& package,
     host.plugins().install(package);
     if (host.plugins().load("mc.companion") != 0) throw std::runtime_error("load MC plugin failed");
     const auto id = host.open_companion("mc.companion");
-    host.listen_companion(id, mode);
+    host.listen_companion(id);
     bool listening = false;
     std::uint64_t reported_event = 0;
     std::unique_ptr<platform::LineInput> input;
-    if (mode == CompanionMode::partner) {
-        try { input = std::make_unique<platform::LineInput>(); }
-        catch (const std::exception&) { }
-    }
+    try { input = std::make_unique<platform::LineInput>(); }
+    catch (const std::exception&) {}
     std::string previous, execution;
     auto next = std::chrono::steady_clock::now();
     while (!host.companion_status()->closed) {

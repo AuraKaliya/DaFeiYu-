@@ -3,23 +3,7 @@ const { collectionDesk } = require('./delivery.cjs');
 const { miningService } = require('./mining.cjs');
 const { returnService } = require('./returning.cjs');
 const { exploration, sampleView } = require('./exploration.cjs');
-const { partnerService } = require('./partner.cjs');
-
-// 将用户设置里的语义地标复制为有限的游戏坐标，不接受模型给出的任意落点。
-function landmarks(input = {}) {
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length > 16)
-    throw new Error('无效地标目录');
-  const result = new Map();
-  for (const [id, place] of Object.entries(input)) {
-    if (!/^[a-z][a-z0-9-]{0,23}$/.test(id) || !place || typeof place.label !== 'string' || !place.label.trim() ||
-      place.label.length > 32 || typeof place.dimension !== 'string' || !place.dimension || place.dimension.length > 128 ||
-      ![place.x, place.y, place.z].every(Number.isSafeInteger) || Math.abs(place.x) > 30000000 ||
-      Math.abs(place.z) > 30000000 || Math.abs(place.y) > 2048) throw new Error('无效地标');
-    if ([...result.values()].some(entry => entry.label === place.label)) throw new Error('地标名称重复');
-    result.set(id, { label: place.label, dimension: place.dimension, x: place.x, y: place.y, z: place.z });
-  }
-  return result;
-}
+const { landmarks } = require('../../../plugins/mc/bridge/partner-connection.cjs');
 
 // 当前首例只从玩家明确要求前往该地标查看的语句授予移动能力。
 function permitsInspection(text, label) {
@@ -45,7 +29,7 @@ function visibleStone(bot) {
 
 // 提供绑定到原世界和玩家消息的一次查看技能，路线执行交给游戏侧。
 // 步骤：固定零采掘的寻路策略 → 接纳或复用原动作 → 读回位置与视线 → 在撤销时停止并等待退出。
-function inspectionService(bot, world, inbox, places, witness = null, modelLed = false, owner = null) {
+function inspectionService(bot, world, inbox, places, witness = null) {
   bot.loadPlugin(pathfinder);
   let current = null;
   let timer = null;
@@ -80,7 +64,6 @@ function inspectionService(bot, world, inbox, places, witness = null, modelLed =
   const mining = miningService(bot, world, deliveries, places, (generation, order) =>
     current?.generation === generation && current.order === order ? current : null, witness);
   const returning = returnService(bot, world, deliveries, mining, places, witness);
-  const partner = modelLed ? partnerService(bot, world, inbox, places, owner, witness) : null;
   // 在当前路径尚未退出时保存实际观察到的位移。
   function moved() {
     if (current && !current.exited && origin && bot.entity.position.distanceTo(origin) > 0.05) current.moved = true;
@@ -136,7 +119,7 @@ function inspectionService(bot, world, inbox, places, witness = null, modelLed =
     bot.removeListener('forcedMove', gap);
     bot.removeListener('path_update', pathUpdate);
     bot.removeListener('path_reset', pathReset);
-    await Promise.all([done, mining.close(), returning.close(), partner?.close()]);
+    await Promise.all([done, mining.close(), returning.close()]);
   }
   // 一次接管只关联原游戏代次，重投不覆盖首个来源或再次停止。
   function releaseControl(generation, order = 0) {
@@ -150,12 +133,11 @@ function inspectionService(bot, world, inbox, places, witness = null, modelLed =
     return { ...release };
   }
   return {
-    partner,
     releaseControl,
     // 私有收件同时返回原接管回执，普通状态和其他世界不暴露这项玩家决定。
     controlReceipt(generation) { return release?.generation === generation ? { ...release } : null; },
     // 报告本连接的执行入口，角色重生不会撤回已经关闭的控制。
-    execution() { return { mode: partner ? 'partner' : 'scenario', state: release?.phase ?? (closed ? 'unavailable' : 'ready') }; },
+    execution() { return { mode: 'scenario', state: release?.phase ?? (closed ? 'unavailable' : 'ready') }; },
     // 只返回同一游戏来源和原查看消息的观察。
     progress(generation) {
       return current && generation === current.generation && current.phase === 'moving' ? survey?.read(performance.now()) ?? null : null;

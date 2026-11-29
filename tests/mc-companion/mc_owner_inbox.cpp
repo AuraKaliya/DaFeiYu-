@@ -1,10 +1,10 @@
-#include "application.hpp"
+#include "scenario/host.hpp"
 #include <iostream>
 #include <thread>
 
 namespace {
 // 在真实游戏等待期间推进共享宿主，所有模型输出由调用方显式替代。
-void until(dfy::app::Application& app, const auto& ready) {
+void until(dfy::app::ScenarioHost& app, const auto& ready) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!ready() && std::chrono::steady_clock::now() < end) {
         app.advance_plugins();
@@ -18,12 +18,12 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc != 3) return 1;
         const std::filesystem::path root = argv[2];
-        dfy::app::Application app({}, root / "packages", root / "user", dfy::model::Backend{
+        dfy::app::ScenarioHost app({}, root / "packages", root / "user", dfy::model::Backend{
             [](const auto&, const auto&) -> dfy::model::Response { throw std::runtime_error("unexpected model"); }});
         app.plugins().install(argv[1]);
         if (app.plugins().load("mc.companion")) return 1;
         const auto id = app.open_companion("mc.companion");
-        app.listen_companion(id, dfy::app::CompanionMode::scenario);
+        app.listen_companion(id);
         until(app, [&] { return app.companion_inbox(id)->ready; });
         const auto baseline = *app.companion_inbox(id);
         if (baseline.cursor != 1 || baseline.owner.empty() || !app.companion_messages(id, 0).messages.empty()) return 1;

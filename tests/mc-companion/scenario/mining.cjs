@@ -1,6 +1,6 @@
 const { goals, Movements } = require('mineflayer-pathfinder');
 const { setTimeout: delay } = require('node:timers/promises');
-const { pickupEvidence } = require('./stone-evidence.cjs');
+const { pickupEvidence } = require('../../../plugins/mc/bridge/stone-evidence.cjs');
 
 // 在已接单的地标区域内执行有界单块采掘，保留原编号的结果。
 // 步骤：查回世界与授权 → 复核可见方块和工具 → 执行或停止 → 保存客户端事实。

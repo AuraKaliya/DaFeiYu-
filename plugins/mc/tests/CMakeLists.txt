@@ -4,7 +4,6 @@ add_test(NAME mc.protocol COMMAND dfy_mc_protocol_tests)
 
 find_program(DFY_MC_NODE NAMES node)
 if(DFY_MC_NODE)
-  add_test(NAME mc.exploration COMMAND "${DFY_MC_NODE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/exploration.test.cjs")
   add_test(NAME mc.player_events COMMAND "${DFY_MC_NODE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/chat-events.test.cjs")
   add_test(NAME mc.block_survey COMMAND "${DFY_MC_NODE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/block-survey.test.cjs")
   add_test(NAME mc.crafting COMMAND "${DFY_MC_NODE}" --test "${CMAKE_CURRENT_SOURCE_DIR}/crafting.test.cjs")

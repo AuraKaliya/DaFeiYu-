@@ -460,53 +460,22 @@ std::optional<CompanionAddress> Application::companion_address() const {
     return companion_ ? companion_->address() : std::nullopt;
 }
 // 显式启用原会话绑定的游戏玩家入口。
-void Application::listen_companion(runtime::DomainId session, CompanionMode mode) {
+void Application::listen_companion(runtime::DomainId session) {
     if (!session_.accepting() || !companion_ || companion_->id() != session) throw std::invalid_argument("companion: stale session");
-    companion_->listen(mode);
+    companion_->listen();
 }
 // 查询已验证的玩家身份及读取进度，不触发动作。
 std::optional<PlayerInboxStatus> Application::companion_inbox(runtime::DomainId session) const {
     if (!companion_ || companion_->id() != session) return {};
     return companion_->inbox_status();
 }
-// 按原会话取得最近一次玩家查看委托。
-std::optional<CompanionVisit> Application::companion_visit(runtime::DomainId session) const {
-    return companion_ && companion_->id() == session ? companion_->visit() : std::nullopt;
-}
-// 在受信入口读取问题；旧会话不获得新问题的内容。
-std::optional<CompanionQuestion> Application::companion_question(runtime::DomainId session) const {
-    return companion_ && companion_->id() == session ? companion_->question() : std::nullopt;
-}
-// 接纳管理中心的原用户决定，旧会话与关闭中的应用都不能签发新委托。
-CollectionGrant Application::authorize_companion(const CompanionAddress& address, std::uint64_t question,
-    std::uint64_t revision, std::uint64_t command, std::uint64_t quantity) {
-    if (!session_.accepting() || !companion_ || companion_->id() != address.session)
-        throw std::invalid_argument("companion: stale management decision");
-    return companion_->authorize(address, question, revision, command, quantity);
-}
-// 只读取得新委托、授权者和仍保留的原参数。
-std::optional<CollectionGrant> Application::companion_collection(runtime::DomainId session) const {
-    return companion_ && companion_->id() == session ? companion_->collection() : std::nullopt;
-}
-// 只有当前会话的投递状态可以返回给可信调用者。
-std::optional<DeliveryStatus> Application::companion_delivery(runtime::DomainId session) const {
-    return companion_ && companion_->id() == session ? std::optional(companion_->delivery()) : std::nullopt;
-}
-// 只读取原会话中的采掘进展。
-std::optional<MiningStatus> Application::companion_mining(runtime::DomainId session) const {
-    return companion_ && companion_->id() == session ? std::optional(companion_->mining()) : std::nullopt;
-}
-// 为当前游戏角色处理进度或会合问题，不与在途模型竞争。
+// 根据最近确认的角色状态回答位置，需要新样本时发起一次读取。
 LocationAnswer Application::locate_companion(runtime::DomainId session, LocationPurpose purpose) {
     if (!companion_ || companion_->id() != session) throw std::invalid_argument("companion: stale location query");
     if (!session_.accepting()) return {LocationBasis::disconnected, companion_->state().last, 0};
     return companion_->locate(purpose);
 }
-// 只在原陪伴会话中读取已记录的探索事实。
-std::optional<ExplorationReview> Application::companion_review(runtime::DomainId session) const {
-    return companion_ && companion_->id() == session ? companion_->review() : std::nullopt;
-}
-// 读取保留的原会话计划板，不发起世界重读、模型请求或游戏动作。
+// 按原会话与任务读取伙伴已记录的消息及回执。
 std::optional<CompanionBoard> Application::companion_board(runtime::DomainId session,
     std::optional<std::uint64_t> task, std::uint64_t after_message) const {
     if (!companion_ || companion_->id() != session) return {};

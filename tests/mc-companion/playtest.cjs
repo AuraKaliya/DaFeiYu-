@@ -63,12 +63,12 @@ async function play(fixture, exe, pkg, mode, config, playerThinking) {
   fs.writeFileSync(path.join(settings, 'settings.json'), JSON.stringify({ channel, bridgeKey, playerThinking,
     ...(fixture.factPilot ? { factPlayer: offlineId(owner) } : {}) }));
   fs.writeFileSync(file, JSON.stringify({ host: '127.0.0.1', port, username: 'DfyCompanion', auth: 'offline',
-    mode: mode === '--probe' ? 'scenario' : 'partner', owner: offlineId(owner), channel, bridgeKey, places: {
+    mode: 'partner', owner: offlineId(owner), channel, bridgeKey, places: {
       hillside: { label: '山脚', dimension: 'overworld', x: 12, y: -60, z: 0 },
       riverside: { label: '河边', dimension: 'overworld', x: 0, y: -60, z: 0 } },
     observer: mode === '--handoff-unobserved-probe' ? undefined : { directory: path.join(server, 'plugins/DfyStoneObserver'), dimension: 'overworld',
       world: formatId(fs.readFileSync(path.join(server, 'playtest-world/uid.dat'))) } }));
-  const game = await launch(file);
+  const game = await (mode === '--probe' ? require('./scenario/launch.cjs').launch : launch)(file);
   if (['--handoff-late-probe','--handoff-progress-probe','--handoff-feedback-probe'].includes(mode)) {
     fixture.repeatHandoff = (job, id, order = job.order) => require('./bridge-world.cjs').query(channel, { version: 1, method: 'partner.begin',
       key: bridgeKey, id, context: { generation: job.generation, order, controller: job.controller },

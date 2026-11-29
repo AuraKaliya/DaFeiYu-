@@ -1,5 +1,5 @@
 #include "scenario_request.hpp"
-#include "application.hpp"
+#include "scenario/host.hpp"
 #include "application_commands.hpp"
 #include <fstream>
 #include <iostream>
@@ -9,7 +9,7 @@
 namespace {
 using namespace dfy;
 // 有界推进正式宿主，等待实际消息、读回或子回合结束。
-void until(app::Application& app, const auto& ready) {
+void until(app::ScenarioHost& app, const auto& ready) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
     while (!ready() && std::chrono::steady_clock::now() < deadline) {
         app.advance_plugins();
@@ -28,12 +28,12 @@ model::Response fixed(const model::Request& request) {
 // 检验持续探索、核实后追问及断线三种确定行为。
 // 步骤：从真实插件接纳固定委托 → 核对主侧决定 → 分开验证子答复和新观察 → 查询终端依据。
 void verify(const std::filesystem::path& pkg, const std::filesystem::path& root, std::wstring_view mode) {
-    app::Application app({}, root / "packages", root / "user", model::Backend{
+    app::ScenarioHost app({}, root / "packages", root / "user", model::Backend{
         [](const auto&, const auto& request) { return fixed(dfy::mc_test::scenario_request(request)); }});
     app.plugins().install(pkg);
     if (app.plugins().load("mc.companion")) throw std::runtime_error("plugin load failed");
     const auto id = app.open_companion("mc.companion");
-    app.listen_companion(id, dfy::app::CompanionMode::scenario);
+    app.listen_companion(id);
     const auto review = [&] { return app.companion_review(id); };
     until(app, [&] { return review().has_value(); });
     const auto first = *review();
@@ -80,7 +80,7 @@ void verify(const std::filesystem::path& pkg, const std::filesystem::path& root,
         }
     }
     std::ostringstream output;
-    app::application_command(app, "/companion status", output, std::cerr);
+    app::scenario_command(app, "/companion status", output, std::cerr);
     if (output.str().find(review()->basis) == std::string::npos) throw std::runtime_error("review missing from trusted status");
     const auto board = app.companion_board(id, first.task);
     if (!board || !board->selected || !board->selected->review || board->selected->review->report != review()->report ||

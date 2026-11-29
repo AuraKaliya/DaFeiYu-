@@ -18,6 +18,24 @@ async function exchange(channel,key,method,arguments_,id = method) {
   return response ? JSON.parse(response) : null;
 }
 
+// 检查生产管道在已配对时仍拒绝固定场景路线，只有常规世界读取可用。
+test('paired production bridge rejects fixed scenario methods', async () => {
+  const channel = randomUUID(), key = 'e'.repeat(64), generation = randomUUID();
+  let reads = 0;
+  const bridge = await openBridge(channel, {
+    read() { ++reads; return {generation}; }, close() {},
+  }, null, key, {partner:{},close(){}});
+  try {
+    for (const [method, args] of [
+      ['inspect.begin', {generation,order:1,place:'hillside'}], ['survey.read', {}],
+      ['question.open', {generation,order:1,question:'1'}], ['control.stop', {generation}],
+    ]) assert.equal(await exchange(channel,key,method,args),null);
+    assert.equal(reads,0);
+    assert.deepEqual((await exchange(channel,undefined,'state.read',{})).state,{generation});
+    assert.equal(reads,1);
+  } finally { await bridge.close(); }
+});
+
 // 同一原工作可给旧 DLL 提供浅层数量读回，版本化读口保留每一次生存模式来源，互不改写。
 test('old and guarded fill receipts share outcomes with different depth limits', async () => {
   const channel = randomUUID(), key = '1'.repeat(64), context = {generation:randomUUID(),order:3,controller:'c'.repeat(32)};

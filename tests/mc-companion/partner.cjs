@@ -4,14 +4,14 @@ const { withPaper } = require('./paper.cjs');
 const { withPlayers, until } = require('./players.cjs');
 const { observeWorld } = require('../../plugins/mc/bridge/world.cjs');
 const { ownerInbox } = require('../../plugins/mc/bridge/chat.cjs');
-const { inspectionService, landmarks } = require('../../plugins/mc/bridge/inspection.cjs');
+const { partnerConnection, landmarks } = require('../../plugins/mc/bridge/partner-connection.cjs');
 
 // 在真实双角色世界用同一技能契约采两类材料，正反两次读数都来自实际游戏。
 // 步骤：接收任意原话 → 执行观察与移动 → 验证两种采集及重投 → 复核失效与私聊。
 async function exercise(fixture, player, fish) {
   const world = observeWorld(fish);
   const inbox = ownerInbox(fish, world, player.player.uuid, true);
-  const actions = inspectionService(fish, world, inbox, landmarks(), null, true, player.player.uuid);
+  const actions = partnerConnection(fish, world, inbox, landmarks(), player.player.uuid);
   let context = { generation: world.read().generation, order: 1, controller: randomUUID().replaceAll('-', '') };
   // 驱动一个授权技能到实际退出，并验证重投不会新开工作。
   async function invoke(skill, args) {

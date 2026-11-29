@@ -1,6 +1,6 @@
 const { Movements, goals } = require('mineflayer-pathfinder');
 const { setTimeout: delay } = require('node:timers/promises');
-const { tellOwner } = require('./chat.cjs');
+const { tellOwner } = require('../../../plugins/mc/bridge/chat.cjs');
 
 // 用抵达后的服务器联合采样及原拾取证据计算仍持有的自采量。
 // 步骤：定位同一角色的新到达样本 → 核对每个来源 → 用途中材料减少及库存上限收紧范围。

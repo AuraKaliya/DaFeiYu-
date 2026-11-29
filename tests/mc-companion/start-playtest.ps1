@@ -14,7 +14,9 @@ if ($Probe -and $PartnerProbe) { throw '请选择一种验收场景' }
 $exe = if ($Probe -or $PartnerProbe) { Join-Path $BuildDirectory "tests/$Configuration/dfy_mc_playtest.exe" } else {
     Join-Path $BuildDirectory "bin/$Configuration/dafeiyu-cli.exe"
 }
-$package = Join-Path $BuildDirectory "plugins/mc/$Configuration/mc.companion"
+$package = if ($Probe) { Join-Path $BuildDirectory "tests/mc-companion/scenario/$Configuration/mc.companion" } else {
+    Join-Path $BuildDirectory "plugins/mc/$Configuration/mc.companion"
+}
 if (-not (Test-Path -LiteralPath $exe)) { throw "请先构建游戏宿主：$exe" }
 if (-not ($Probe -or $PartnerProbe)) {
     if (-not $ModelConfig -and (Test-Path -LiteralPath (Join-Path $root 'partner-model.json'))) { $ModelConfig = Join-Path $root 'partner-model.json' }

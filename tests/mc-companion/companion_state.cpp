@@ -33,6 +33,12 @@ int wmain(int argc, wchar_t** argv) {
         std::atomic_uint calls{0};
         app::Application application({}, root / "packages", root / "user", model::Backend{
             [&](const auto&, const auto&) -> model::Response { ++calls; throw std::runtime_error("unexpected model"); }});
+        // 正式命令不能启用固定测试场景，拒绝时也不得偷偷创建游戏会话。
+        std::ostringstream refused;
+        bool rejected = false;
+        try { app::application_command(application,"/companion scenario mc.companion",refused,std::cerr); }
+        catch (const std::invalid_argument&) { rejected = true; }
+        check(rejected && !application.companion_status(),"fixed scenario exposed in production CLI");
         auto& manager = application.plugins();
         manager.install(argv[1]);
         check(manager.load("mc.companion") == 0, "load failed");

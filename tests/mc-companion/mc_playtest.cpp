@@ -1,5 +1,6 @@
 #include "scenario_request.hpp"
 #include "companion_host.hpp"
+#include "scenario/host.hpp"
 #include "application.hpp"
 #include <algorithm>
 #include <array>
@@ -1725,12 +1726,20 @@ int wmain(int argc, wchar_t** argv) {
             config.model = "fixed-follow";
             config.thinking = true;
         }
-        app::Application host(std::move(config), root / "packages", root / "user", model::Backend{
+        model::Backend backend{
             [partner,wall,gap_group,follow,door,materials,fill_four,combined,water,layered,resupply,craft,pickup,ground_pickup,handoff,gather_handoff,eight,ask,gap,root,mode](const auto&, const auto& formal) {
                 const auto request = dfy::mc_test::scenario_request(formal);
                 if (eight) return eight_stone_sample(request);
                 if (mode == L"--placement-policy-probe") return placement_policy_sample(request);
                 if (mode == L"--cross-life-probe") {
+                    // 检查送入固定模型的真实请求，普通生活交流不能带入固定采石工具。
+                    for (const auto& tool : formal.tools) {
+                        if (!tool.name.starts_with("p_")) continue;
+                        const auto separator = tool.name.find('_', 2);
+                        const auto local = std::string_view(tool.name).substr(separator + 1);
+                        for (const auto fixed : {"inspect","ask","admit","receipt","mine","return","survey"})
+                            if (local == fixed) throw std::runtime_error("scenario tool in prepared partner request");
+                    }
                     const auto& last = request.messages.back();
                     if (last.role == dfy::model::Role::tool && (last.tool_call_id == "target" || last.tool_call_id == "disclose" ||
                         last.tool_call_id == "place" || last.tool_call_id == "report-policy")) return placement_policy_sample(request);
@@ -1762,9 +1771,14 @@ int wmain(int argc, wchar_t** argv) {
                     return response;
                 }
                 return partner ? partner_sample(request,root) : sample_turn(request);
-            }},
-            std::move(run));
-        app::run_companion_host(host, argv[1], root, partner ? app::CompanionMode::partner : app::CompanionMode::scenario);
+            }};
+        if (partner) {
+            app::Application host(std::move(config),root/"packages",root/"user",std::move(backend),std::move(run));
+            app::run_companion_host(host,argv[1],root);
+        } else {
+            app::ScenarioHost host(config,root/"packages",root/"user",backend,std::move(run));
+            app::run_scenario_host(host,argv[1],root);
+        }
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

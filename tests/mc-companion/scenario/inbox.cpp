@@ -1,4 +1,4 @@
-#include "companion_inbox.hpp"
+#include "inbox.hpp"
 #include <nlohmann/json.hpp>
 
 namespace dfy::app {

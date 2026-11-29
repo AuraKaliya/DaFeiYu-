@@ -7,10 +7,10 @@ const { withPaper } = require('./paper.cjs');
 const { withPlayers, until } = require('./players.cjs');
 const { readStream } = require('./origins.cjs');
 const { query } = require('./bridge-world.cjs');
-const { openBridge } = require('../../plugins/mc/bridge/pipe.cjs');
+const { openBridge } = require('./scenario/pipe.cjs');
 const { observeWorld } = require('../../plugins/mc/bridge/world.cjs');
 const { ownerInbox } = require('../../plugins/mc/bridge/chat.cjs');
-const { inspectionService, landmarks, inspectionOffer } = require('../../plugins/mc/bridge/inspection.cjs');
+const { inspectionService, landmarks, inspectionOffer } = require('./scenario/inspection.cjs');
 
 // 真实玩家发出范围明确的查看请求，核对角色实际移动、可见石料与零采掘。
 // 步骤：布置目标与旁路取证 → 验证错身份及无授权拒绝 → 驱动一次查看 → 复用终态并停止。

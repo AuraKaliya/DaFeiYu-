@@ -119,26 +119,11 @@ class Application {
     // 读取最近一次实际状态签发的当前地址。
     std::optional<CompanionAddress> companion_address() const;
     // 允许当前已加载角色接收新玩家消息，从开启后的实际水位开始。
-    void listen_companion(runtime::DomainId session, CompanionMode mode = CompanionMode::partner);
+    void listen_companion(runtime::DomainId session);
     // 返回当前会话内的玩家收件状态。
     std::optional<PlayerInboxStatus> companion_inbox(runtime::DomainId session) const;
-    // 读取玩家委托的查看状态及其实际游戏回执。
-    std::optional<CompanionVisit> companion_visit(runtime::DomainId session) const;
-    // 读取游戏侧和管理中心共用的原问题及状态。
-    std::optional<CompanionQuestion> companion_question(runtime::DomainId session) const;
-    // 由可信管理入口答复原问题并建立一次采集委托。
-    CollectionGrant authorize_companion(const CompanionAddress& address, std::uint64_t question, std::uint64_t revision,
-        std::uint64_t command, std::uint64_t quantity);
-    // 读取仍保留的采集委托回执。
-    std::optional<CollectionGrant> companion_collection(runtime::DomainId session) const;
-    // 查询原游戏实际接单或仍待核实的状态。
-    std::optional<DeliveryStatus> companion_delivery(runtime::DomainId session) const;
-    // 返回原会话最近采掘工作的事实，客户端结束不等于实际入包。
-    std::optional<MiningStatus> companion_mining(runtime::DomainId session) const;
     // 在可信主入口询问位置，返回所用最近观察或新读取编号。
     LocationAnswer locate_companion(runtime::DomainId session, LocationPurpose purpose);
-    // 查询本局最近的探索介入依据与后续答复。
-    std::optional<ExplorationReview> companion_review(runtime::DomainId session) const;
     // 可信入口按原会话和可选任务读取计划板；跨会话查询返回空值。
     std::optional<CompanionBoard> companion_board(runtime::DomainId session, std::optional<std::uint64_t> task = {},
         std::uint64_t after_message = 0) const;

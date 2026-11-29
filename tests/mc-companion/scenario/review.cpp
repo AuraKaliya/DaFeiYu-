@@ -1,4 +1,4 @@
-#include "companion.hpp"
+#include "host.hpp"
 #include <nlohmann/json.hpp>
 
 namespace dfy::app {
@@ -57,7 +57,7 @@ void receive_answer(ExplorationReview& review, CompanionMessages& messages, cons
 
 // 只对原世界、原查看任务的一份新鲜读回做一次判断。重复采样和子会话的文字都不能证明恢复。
 // 步骤：核对来源与样本 → 区分新增覆盖和重复返回 → 重读后向子会话追问 → 用后续观察验证进展。
-void CompanionSession::review_exploration() {
+void ScenarioHost::review_exploration() {
     const auto& state = reader_.state();
     if (!survey_tool_ || !address_ || !visit_ || visit_->address != *address_ || messages_.task() != visit_->task ||
         state.pending || state.request == reviewed_request_ || state.link != CompanionLink::available || !state.last) return;
@@ -115,7 +115,7 @@ void CompanionSession::review_exploration() {
         if (!gained) refresh();
         return;
     }
-    if (queued_ || messages_.awaiting_answer()) return;
+    if (messages_.awaiting_answer()) return;
     const auto prompt = describe + "。现在要去哪里？寻路器最近返回了什么？";
     review_->inquiry = messages_.post(*address_, CompanionSide::primary, CompanionMessageKind::inquiry,
         messages_.next(CompanionSide::primary), review_->report, prompt).revision;

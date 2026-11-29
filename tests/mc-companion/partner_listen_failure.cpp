@@ -36,12 +36,12 @@ void verify(const std::filesystem::path& package,const std::filesystem::path& da
     if (partner_phase(plugin)!=DFY_V2_PARTNER_CLOSED) throw std::runtime_error("unexpected initial phase");
 
     bool rejected=false;
-    try {host.listen_companion(session,app::CompanionMode::partner);}
+    try {host.listen_companion(session);}
     catch(const std::exception&) {rejected=true;}
     const auto actual=partner_phase(plugin);
     const bool accepting=host.companion_inbox(session)->enabled;
     bool blocked=false;
-    try {host.listen_companion(session,app::CompanionMode::scenario);}
+    try {host.listen_companion(session);}
     catch(const std::exception&) {blocked=true;}
     host.stop_companion(session);
     host.advance();

@@ -1,5 +1,5 @@
 #include "scenario_request.hpp"
-#include "application.hpp"
+#include "scenario/host.hpp"
 #include "application_commands.hpp"
 #include <fstream>
 #include <iostream>
@@ -12,7 +12,7 @@ using namespace dfy;
 // 报告正式会话与真实游戏证据不符。
 void check(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
 // 在限定时间内推进正式应用而不直接写游戏、消息或计划。
-void until(app::Application& app, const auto& ready) {
+void until(app::ScenarioHost& app, const auto& ready) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(25);
     while (!ready() && std::chrono::steady_clock::now() < deadline) {
         app.advance_plugins();
@@ -57,12 +57,12 @@ int wmain(int argc, wchar_t** argv) {
         const bool game_answer = takeover || lost_send || lost_receipt || mine_one || (argc == 4 && std::wstring_view(argv[3]) == L"approve-game");
         const bool center_answer = argc == 4 && std::wstring_view(argv[3]) == L"approve-center";
         const std::filesystem::path root = argv[2];
-        app::Application application({}, root / "packages", root / "user", model::Backend{
+        app::ScenarioHost application({}, root / "packages", root / "user", model::Backend{
             [=](const auto&, const auto& request) { return fixture_model(dfy::mc_test::scenario_request(request), skip, tamper); }});
         application.plugins().install(argv[1]);
         check(application.plugins().load("mc.companion") == 0, "plugin load");
         std::ostringstream terminal;
-        check(app::application_command(application, "/companion scenario mc.companion", terminal, std::cerr), "terminal scenario");
+        check(app::scenario_command(application, "/companion scenario mc.companion", terminal, std::cerr), "terminal scenario");
         const auto id = application.companion_status()->session;
         until(application, [&] { return application.companion_inbox(id)->ready; });
         check(application.companion_inbox(id)->cursor == 1, "wrong baseline");
@@ -82,14 +82,14 @@ int wmain(int argc, wchar_t** argv) {
                 "missing original observation");
             std::cout << evidence.dump() << '\n';
         }
-        check(app::application_command(application, "/companion status", terminal, std::cerr), "terminal status");
+        check(app::scenario_command(application, "/companion status", terminal, std::cerr), "terminal status");
         check(terminal.str().find(skip || tamper ? "unverified" : "observed") != std::string::npos, "terminal missing evidence state");
         if (decline) {
             until(application, [&] { const auto q = application.companion_question(id); return q && q->phase == app::QuestionPhase::waiting; });
             const auto original = *application.companion_question(id);
             check(original.owner == visit->owner && original.task == visit->task && original.after >= visit->order && original.revision == 2,
                 "question not bound to original player and observation");
-            app::application_command(application, "/companion status", terminal, std::cerr);
+            app::scenario_command(application, "/companion status", terminal, std::cerr);
             check(terminal.str().find(original.text) != std::string::npos, "trusted surface did not see same question");
             std::cout << "DFY_QUESTION" << std::endl;
             until(application, [&] { return application.companion_question(id)->phase == app::QuestionPhase::declined; });
@@ -105,13 +105,13 @@ int wmain(int argc, wchar_t** argv) {
             if (center_answer) {
                 const auto command = "/companion approve " + std::to_string(id) + " " + std::to_string(q.id) + " " +
                     std::to_string(q.revision) + " 1 16";
-                check(app::application_command(application, command, terminal, std::cerr), "management answer not admitted");
+                check(app::scenario_command(application, command, terminal, std::cerr), "management answer not admitted");
                 const auto pending = application.companion_board(id, visit->task);
                 check(pending && pending->selected && pending->selected->collection &&
                     !pending->selected->collection->delivery && !pending->selected->collection->mining,
                     "board query started delivery or mining");
                 std::ostringstream waiting;
-                app::application_command(application, "/companion board " + std::to_string(id), waiting, std::cerr);
+                app::scenario_command(application, "/companion board " + std::to_string(id), waiting, std::cerr);
                 check(waiting.str().find("暂无投递回执") != std::string::npos && waiting.str().find("游戏已接单") == std::string::npos,
                     "board presented an authorization as game acceptance");
             }
@@ -157,7 +157,7 @@ int wmain(int argc, wchar_t** argv) {
                 const auto mining = application.companion_mining(id);
                 check(mining && mining->index == 2 && mining->lower >= 1 && mining->home.phase == app::ReturnPhase::idle,
                     "late actions or lost prior pickups");
-                app::application_command(application, "/companion status", terminal, std::cerr);
+                app::scenario_command(application, "/companion status", terminal, std::cerr);
                 std::ofstream(root / "control.txt", std::ios::binary) << terminal.str();
                 check(application.plugins().unload("mc.companion") == plugins::ShutdownResult::closed, "unload after local exit");
             }
@@ -201,12 +201,12 @@ int wmain(int argc, wchar_t** argv) {
                         collection.mining->pickup_sources.size() == 16 && collection.mining->home.evidence == home.evidence,
                         "board did not link the delivery to its answer and original observation");
                     std::ostringstream board_text;
-                    app::application_command(application, "/companion board " + std::to_string(id) + " " +
+                    app::scenario_command(application, "/companion board " + std::to_string(id) + " " +
                         std::to_string(visit->task), board_text, std::cerr);
                     check(board_text.str().find(grant.answer) != std::string::npos && board_text.str().find(home.evidence) != std::string::npos,
                         "terminal board omitted original facts");
                     std::ofstream(root / "board.txt", std::ios::binary) << board_text.str();
-                    app::application_command(application, "/companion status", terminal, std::cerr);
+                    app::scenario_command(application, "/companion status", terminal, std::cerr);
                     check(terminal.str().find(loss ? "Self-collected carried 14..14" : "Self-collected carried 16..16") != std::string::npos,
                         "terminal lost actual carried quantity");
                     if (next_visit) {
@@ -226,7 +226,7 @@ int wmain(int argc, wchar_t** argv) {
                 }
             }
         }
-        check(app::application_command(application, "/companion stop " + std::to_string(id), terminal, std::cerr), "terminal stop");
+        check(app::scenario_command(application, "/companion stop " + std::to_string(id), terminal, std::cerr), "terminal stop");
         until(application, [&] { return application.companion_status()->closed; });
         application.conversation().close();
         check(application.close_plugins() == plugins::ShutdownResult::closed, "shutdown failed");

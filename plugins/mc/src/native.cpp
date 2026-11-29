@@ -16,11 +16,13 @@
 
 using SceneBatch = std::array<std::uint64_t,4>;
 
+struct NativeToolExtension;
 struct NativeJob {
     std::uint64_t sequence = 0;
     bool ready = false, success = false, exited = false;
     std::string id, output, model_output, wire, arguments;
-    enum class Method { world, survey, inbox, ask, admit, receipt, control, local } method = Method::world;
+    const NativeToolExtension* extension = nullptr;
+    enum class Method { world, inbox, control, local, extension } method = Method::world;
     std::chrono::steady_clock::time_point next{};
     bool attempted = false;
     bool cancelled = false, control_requested = false;
@@ -38,6 +40,22 @@ struct NativeJob {
     std::unique_ptr<dfy::mc::GameWork> action;
     std::unique_ptr<dfy::mc::PipeExchange> pipe;
 };
+struct NativeToolExtension {
+    std::string_view name, purpose, description, schema;
+    std::uint32_t flags;
+    std::optional<dfy::mc::GameAction> action;
+    // 为本工作生成一帧已校验的协议请求。
+    std::string (*request)(const NativeJob&, std::string_view key) = nullptr;
+    // 核对本工作真实回执，将输出与已产生的效果写回原票据。
+    void (*reply)(NativeJob&, std::string_view wire) = nullptr;
+    bool fallback_world = false;
+};
+#ifdef DFY_MC_NATIVE_TOOL_EXTENSION
+#include DFY_MC_NATIVE_TOOL_EXTENSION
+#else
+namespace dfy::mc::native_tools { constexpr std::array<NativeToolExtension, 0> entries{}; }
+#endif
+
 struct dfy_v2_instance {
     std::uint64_t owner = 0, sequence = 0;
     bool running = false;
@@ -57,6 +75,8 @@ std::atomic_uint64_t serial{0};
 using dfy::mc::PartnerSkill;
 using dfy::mc::SkillKind;
 using dfy::mc::partner_skills;
+using dfy::mc::native_tools::entries;
+constexpr auto skill_offset = 3u + static_cast<uint32_t>(entries.size());
 
 // 伙伴工具成组登记，构建时逐项复核字节上限，避免一条描述超长影响整组可见性。
 static_assert(std::ranges::all_of(partner_skills,[](const PartnerSkill& skill) {
@@ -164,7 +184,7 @@ void DFY_V2_CALL destroy(dfy_v2_instance* raw) noexcept {
 // 活动插件按配对状态公开世界与私有收件读口。
 dfy_v2_status DFY_V2_CALL count(dfy_v2_instance* raw, uint32_t* value, dfy_v2_error* error) noexcept {
     if (!value) return report(DFY_V2_INVALID_ARGUMENT, error);
-    *value = owned(raw) && raw->running ? (raw->config.key.empty() ? 1u : 10u + static_cast<uint32_t>(partner_skills.size())) : 0u;
+    *value = owned(raw) && raw->running ? (raw->config.key.empty() ? 1u : skill_offset + static_cast<uint32_t>(partner_skills.size())) : 0u;
     return report(*value ? DFY_V2_OK : DFY_V2_INVALID_CONTEXT, error);
 }
 // 返回世界状态的无参契约，工具描述与连接寿命无关。
@@ -180,30 +200,13 @@ dfy_v2_status DFY_V2_CALL describe(dfy_v2_instance* raw, uint32_t index, dfy_v2_
         *out = {sizeof(*out), 1, 0, 0, view("inbox"), view("Read messages from the bound player."),
             view(R"({"type":"object","properties":{"generation":{"type":"string"},"after":{"type":"integer"}},"required":["generation","after"],"additionalProperties":false})")};
     } else if (index == 2 && !raw->config.key.empty()) {
-        *out = {sizeof(*out), 1, DFY_V2_TOOL_CHANGES_STATE, 0, view("inspect"), view("Visit the landmark identified by the player's original inspection order."),
-            view(R"({"type":"object","properties":{"generation":{"type":"string"},"order":{"type":"integer"},"place":{"type":"string"}},"required":["generation","order","place"],"additionalProperties":false})")};
-    } else if (index == 3 && !raw->config.key.empty()) {
-        *out = {sizeof(*out), 1, DFY_V2_TOOL_CHANGES_STATE | DFY_V2_TOOL_IDEMPOTENT, 0, view("ask"), view("Ask the bound player about the observed material."),
-            view(R"({"type":"object","properties":{"generation":{"type":"string"},"order":{"type":"integer"},"question":{"type":"string"}},"required":["generation","order","question"],"additionalProperties":false})")};
-    } else if ((index == 4 || index == 5) && !raw->config.key.empty()) {
-        const bool admit = index == 4;
-        *out = {sizeof(*out), 1, admit ? DFY_V2_TOOL_CHANGES_STATE | DFY_V2_TOOL_IDEMPOTENT : 0u, 0,
-            view(admit ? "admit" : "receipt"), view(admit ? "Admit the user's exact collection order." : "Read the original delivery receipt."),
-            view(R"({"type":"object","properties":{"generation":{"type":"string"},"question":{"type":"string"},"grant":{"type":"string"},"owner":{"type":"string"},"order":{"type":"integer"},"quantity":{"type":"integer"},"material":{"type":"string"},"returnPlace":{"type":"string"},"via":{"type":"string"},"command":{"type":"string"}},"required":["generation","question","grant","owner","order","quantity","material","returnPlace","via","command"],"additionalProperties":false})")};
-    } else if (index == 6 && !raw->config.key.empty()) {
-        *out = {sizeof(*out), 1, DFY_V2_TOOL_CHANGES_STATE, 0, view("mine"), view("Mine one block under the admitted material order."),
-            view(R"({"type":"object","properties":{"generation":{"type":"string"},"question":{"type":"string"},"grant":{"type":"string"},"index":{"type":"integer"}},"required":["generation","question","grant","index"],"additionalProperties":false})")};
-    } else if (index == 7 && !raw->config.key.empty()) {
-        *out = {sizeof(*out), 1, DFY_V2_TOOL_CHANGES_STATE, 0, view("return"), view("Return to the agreed meeting point and read the carried quantity."),
-            view(R"({"type":"object","properties":{"generation":{"type":"string"},"question":{"type":"string"},"grant":{"type":"string"}},"required":["generation","question","grant"],"additionalProperties":false})")};
-    } else if (index == 8 && !raw->config.key.empty()) {
-        *out = {sizeof(*out), 1, 0, 0, view("survey"), view("Read the current world and observed exploration coverage."),
-            view(R"({"type":"object","properties":{"order":{"type":"integer"},"inquiry":{"type":"string"}},"additionalProperties":false})")};
-    } else if (index == 9 && !raw->config.key.empty()) {
         *out = {sizeof(*out), 1, DFY_V2_TOOL_CHANGES_STATE | DFY_V2_TOOL_IDEMPOTENT, 0, view("stop"), view("Release control of the original game actor."),
             view(R"({"type":"object","properties":{"generation":{"type":"string"}},"required":["generation"],"additionalProperties":false})")};
-    } else if (index >= 10 && index - 10 < partner_skills.size() && !raw->config.key.empty()) {
-        const auto& skill = partner_skills[index - 10];
+    } else if (index >= 3 && index < skill_offset && !raw->config.key.empty()) {
+        const auto& tool = entries[index - 3];
+        *out = {sizeof(*out), 1, tool.flags, 0, view(tool.name), view(tool.description), view(tool.schema)};
+    } else if (index >= skill_offset && index - skill_offset < partner_skills.size() && !raw->config.key.empty()) {
+        const auto& skill = partner_skills[index - skill_offset];
         try {
             *out = {sizeof(*out), skill.contract_version, skill.changes ? DFY_V2_TOOL_CHANGES_STATE : 0u, 0,
                 view(skill.name), view(skill.description), view(dfy::mc::partner_schema(skill))};
@@ -219,13 +222,8 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
     *ticket = {};
     if (!owned(raw) || !raw->running) return report(DFY_V2_INVALID_CONTEXT, error);
     const bool inbox = text(name) == "inbox" && !raw->config.key.empty();
-    const bool inspect = text(name) == "inspect" && !raw->config.key.empty();
-    const bool ask = text(name) == "ask" && !raw->config.key.empty();
-    const bool admit = text(name) == "admit" && !raw->config.key.empty();
-    const bool receipt = text(name) == "receipt" && !raw->config.key.empty();
-    const bool mine = text(name) == "mine" && !raw->config.key.empty();
-    const bool home = text(name) == "return" && !raw->config.key.empty();
-    const bool survey = text(name) == "survey" && !raw->config.key.empty();
+    const auto extra = std::ranges::find(entries, text(name), &NativeToolExtension::name);
+    const auto* extension = !raw->config.key.empty() && extra != entries.end() ? std::to_address(extra) : nullptr;
     const bool control = text(name) == "stop" && !raw->config.key.empty();
     const auto skill = std::ranges::find(partner_skills,text(name),&PartnerSkill::name);
     const bool partner = !raw->config.key.empty() && skill != partner_skills.end();
@@ -239,12 +237,12 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
     bool local = partner && (skill->kind == SkillKind::task || skill->kind == SkillKind::catalog || skill->kind == SkillKind::knowledge ||
         skill->kind == SkillKind::question || skill->kind == SkillKind::motion_stop || skill->kind == SkillKind::approval_withdraw ||
         skill->kind == SkillKind::action_queue);
-    if (!inbox && !inspect && !ask && !admit && !receipt && !mine && !home && !survey && !control && !partner && text(name) != "world") return report(DFY_V2_NOT_FOUND, error);
+    if (!inbox && !extension && !control && !partner && text(name) != "world") return report(DFY_V2_NOT_FOUND, error);
     if (!call || call->struct_size != sizeof(*call) || call->tool_version != 1) return report(DFY_V2_ABI_MISMATCH, error);
     if (!call->session || !call->run || !call->step || !call->attempt || !call->invocation ||
         text(call->call_id).empty() || call->call_id.length > 128 || (text(name) == "world" && !empty_args(text(call->arguments))))
         return report(DFY_V2_INVALID_ARGUMENT, error);
-    const bool controls_body = inspect || mine || home || (partner &&
+    const bool controls_body = (extension && extension->action) || (partner &&
         (motion_skill || legacy || skill->name == "move" || skill->name == "collect" || skill->name == "place"));
     const bool partner_turn = partner && raw->partner.status().session == call->session;
     if (motion_skill && (!partner_turn || !raw->partner.permits(call->session)))
@@ -264,6 +262,7 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
     try {
         job.id = std::to_string(raw->owner) + "." + std::to_string(raw->sequence + 1);
         job.arguments = text(call->arguments);
+        job.extension = extension;
         job.origin = raw->partner.action_origin(*call);
         std::uint64_t resolves = 0;
         std::optional<bool> pointed = false;
@@ -371,15 +370,11 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
                 job.ready = job.success = true;
                 job.method = NativeJob::Method::local;
             }
-        } else if (inspect || mine || home) {
-            job.action = std::make_unique<dfy::mc::GameWork>(mine ? dfy::mc::GameAction::mine :
-                home ? dfy::mc::GameAction::home : dfy::mc::GameAction::inspect,raw->config,job.id,job.arguments);
-            raw->partner.watch_action(*job.action,job.origin,mine ? "mine" : home ? "return" : "inspect");
-        }
+        } else if (extension && extension->action) {
+            job.action = std::make_unique<dfy::mc::GameWork>(*extension->action, raw->config, job.id, job.arguments);
+            raw->partner.watch_action(*job.action, job.origin, extension->name);
+        } else if (extension) job.wire = extension->request(job, raw->config.key);
         else if (control) job.wire = dfy::mc::control_request(job.id, raw->config.key, job.arguments);
-        else if (survey) job.wire = dfy::mc::survey_request(job.id, raw->config.key, job.arguments);
-        else if (ask) job.wire = dfy::mc::question_request(job.id, raw->config.key, job.arguments);
-        else if (admit || receipt) job.wire = dfy::mc::delivery_request(admit, job.id, raw->config.key, job.arguments);
         else if (!local) job.wire = inbox ? dfy::mc::inbox_request(job.id, raw->config.key, job.arguments) : dfy::mc::world_request(job.id);
         job.resolves = resolves;
         job.pointed_dig = pointed.value_or(false);
@@ -387,10 +382,7 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
     catch (...) { return report(DFY_V2_INVALID_ARGUMENT, error); }
     if (local || pending_approval) job.method = NativeJob::Method::local;
     else if (control) job.method = NativeJob::Method::control;
-    else if (survey) job.method = NativeJob::Method::survey;
-    else if (admit) job.method = NativeJob::Method::admit;
-    else if (receipt) job.method = NativeJob::Method::receipt;
-    else if (ask) job.method = NativeJob::Method::ask;
+    else if (extension) job.method = NativeJob::Method::extension;
     else if (inbox) job.method = NativeJob::Method::inbox;
     if (partner) {
         job.partner_session = call->session;
@@ -508,17 +500,8 @@ dfy_v2_status DFY_V2_CALL poll(dfy_v2_instance* raw, dfy_v2_tool_ticket ticket, 
                     }
                     break;
                 case NativeJob::Method::world: job->output = dfy::mc::world_reply(*reply, job->id); break;
-                case NativeJob::Method::survey: job->output = dfy::mc::world_reply(*reply, job->id, true); break;
                 case NativeJob::Method::inbox: job->output = dfy::mc::inbox_reply(*reply, job->id, job->arguments); break;
-                case NativeJob::Method::ask:
-                    job->output = dfy::mc::question_reply(*reply, job->id, job->arguments);
-                    job->effect = DFY_V2_TOOL_APPLIED;
-                    break;
-                case NativeJob::Method::admit:
-                case NativeJob::Method::receipt:
-                    job->output = dfy::mc::delivery_reply(job->method == NativeJob::Method::admit, *reply, job->id, job->arguments);
-                    if (job->method == NativeJob::Method::admit && job->output != "null") job->effect = DFY_V2_TOOL_APPLIED;
-                    break;
+                case NativeJob::Method::extension: job->extension->reply(*job, *reply); break;
                 case NativeJob::Method::local: break;
                 }
                 job->success = job->ready = true;
@@ -527,14 +510,14 @@ dfy_v2_status DFY_V2_CALL poll(dfy_v2_instance* raw, dfy_v2_tool_ticket ticket, 
             if (job->method==NativeJob::Method::control && job->attempted)
                 raw->partner.log_control(job->origin,job->id,job->arguments,"unconfirmed");
             // 旧桥接只提供普通世界快照，缺少探索依据时仍保留位置查询。
-            if (job->method == NativeJob::Method::survey) {
+            if (job->method == NativeJob::Method::extension && job->extension->fallback_world) {
                 try {
                     job->pipe.reset(); job->wire = dfy::mc::world_request(job->id); job->method = NativeJob::Method::world;
                     *out = {sizeof(*out), 0, 0, DFY_V2_TOOL_NOT_APPLIED, 0, 0, {}};
                     return report(DFY_V2_OK, error);
                 } catch (...) {}
             }
-            if ((job->method == NativeJob::Method::ask || job->method == NativeJob::Method::admit || job->method == NativeJob::Method::control) && job->attempted)
+            if (((job->extension && (job->extension->flags & DFY_V2_TOOL_CHANGES_STATE)) || job->method == NativeJob::Method::control) && job->attempted)
                 job->effect = DFY_V2_TOOL_UNKNOWN;
             job->ready = true;
         }
@@ -550,7 +533,7 @@ dfy_v2_status DFY_V2_CALL cancel(dfy_v2_instance* raw, dfy_v2_tool_ticket ticket
     if (reason < DFY_V2_CANCEL_USER || reason > DFY_V2_CANCEL_DEADLINE) return report(DFY_V2_INVALID_ARGUMENT, error);
     if (!job->ready) {
         job->cancelled = true;
-        if ((job->method == NativeJob::Method::ask || job->method == NativeJob::Method::admit || job->method == NativeJob::Method::control) && job->attempted)
+        if (((job->extension && (job->extension->flags & DFY_V2_TOOL_CHANGES_STATE)) || job->method == NativeJob::Method::control) && job->attempted)
             job->effect = DFY_V2_TOOL_UNKNOWN;
         if (!job->action) job->ready = true;
     }
@@ -602,13 +585,10 @@ dfy_v2_status DFY_V2_CALL route(dfy_v2_instance* raw, dfy_v2_string_view purpose
         }
         if (text(purpose) == "player.inbox") *out = view("inbox");
         else if (text(purpose) == "control.release") *out = view("stop");
-        else if (text(purpose) == "search.progress") *out = view("survey");
-        else if (text(purpose) == "visit.inspect") *out = view("inspect");
-        else if (text(purpose) == "question.open") *out = view("ask");
-        else if (text(purpose) == "collect.admit") *out = view("admit");
-        else if (text(purpose) == "collect.receipt") *out = view("receipt");
-        else if (text(purpose) == "collect.mine") *out = view("mine");
-        else if (text(purpose) == "collect.return") *out = view("return");
+        else {
+            const auto extra = std::ranges::find(entries, text(purpose), &NativeToolExtension::purpose);
+            if (extra != entries.end()) *out = view(extra->name);
+        }
     }
     return report(out->data ? DFY_V2_OK : DFY_V2_NOT_FOUND, error);
 }

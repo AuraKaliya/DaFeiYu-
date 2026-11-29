@@ -87,7 +87,7 @@ int run(const std::vector<std::filesystem::path>& args) {
             run.trace_directory = root;
             dfy::app::Application application(dfy::model::load_config(args[2]), root / "packages", root / "user",
                 dfy::model::Backend{dfy::model::complete_response},std::move(run));
-            dfy::app::run_companion_host(application, args[3], root, dfy::app::CompanionMode::partner);
+            dfy::app::run_companion_host(application, args[3], root);
             return software->exiting(0);
         }
         if (args.size() == 4 && args[1] == "--complete") {

@@ -6,10 +6,10 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { withPaper } = require('./paper.cjs');
 const { withPlayers, until } = require('./players.cjs');
-const { openBridge } = require('../../plugins/mc/bridge/pipe.cjs');
+const { openBridge } = require('./scenario/pipe.cjs');
 const { observeWorld } = require('../../plugins/mc/bridge/world.cjs');
 const { ownerInbox } = require('../../plugins/mc/bridge/chat.cjs');
-const { inspectionService, landmarks } = require('../../plugins/mc/bridge/inspection.cjs');
+const { inspectionService, landmarks } = require('./scenario/inspection.cjs');
 const { readStream } = require('./origins.cjs');
 
 // 为独立原生宿主提供实际游戏适配器及本次玩家的原消息。

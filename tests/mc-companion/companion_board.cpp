@@ -1,4 +1,4 @@
-#include "application.hpp"
+#include "scenario/host.hpp"
 #include "application_commands.hpp"
 #include <atomic>
 #include <iostream>
@@ -18,14 +18,14 @@ int wmain(int argc, wchar_t** argv) {
         check(argc == 3, "package and workspace required");
         const std::filesystem::path root = argv[2];
         std::atomic_uint calls{0};
-        app::Application host({}, root / "packages", root / "user", model::Backend{
+        app::ScenarioHost host({}, root / "packages", root / "user", model::Backend{
             [&](const auto&, const auto&) { ++calls; return model::Response{{model::Role::assistant, "只有文字回执"}}; }});
         host.plugins().install(argv[1]);
         check(host.plugins().load("mc.companion") == 0, "load failed");
         const auto session = host.open_companion("mc.companion");
         const auto empty = host.companion_board(session);
         check(empty && empty->tasks.empty() && !empty->selected && !host.companion_board(session + 1), "wrong initial board");
-        host.listen_companion(session, app::CompanionMode::scenario);
+        host.listen_companion(session);
 
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (host.companion_messages(session, 0).latest < 80 && std::chrono::steady_clock::now() < deadline) {
@@ -44,7 +44,7 @@ int wmain(int argc, wchar_t** argv) {
         const auto repeated = host.companion_board(session, 63, 80).value();
         check(repeated.messages.messages.empty() && repeated.selected->visit.task == 63 && calls == 40, "query advanced work");
         std::ostringstream out;
-        app::application_command(host, "/companion board " + std::to_string(session) + " 61", out, std::cerr);
+        app::scenario_command(host, "/companion board " + std::to_string(session) + " 61", out, std::cerr);
         check(out.str().find("保留窗口") != std::string::npos, "eviction was hidden");
 
         host.stop_companion(session);

@@ -8,7 +8,7 @@ const { withPaper } = require('./paper.cjs');
 const { withPlayers, until } = require('./players.cjs');
 const { observeWorld } = require('../../plugins/mc/bridge/world.cjs');
 const { ownerInbox } = require('../../plugins/mc/bridge/chat.cjs');
-const { inspectionService, landmarks } = require('../../plugins/mc/bridge/inspection.cjs');
+const { partnerConnection, landmarks } = require('../../plugins/mc/bridge/partner-connection.cjs');
 const { openBridge } = require('../../plugins/mc/bridge/pipe.cjs');
 
 // 同一独立协议玩家连续发送两批重复原话，按原话和投递号对照宿主 Trace 与玩家实收。
@@ -23,7 +23,7 @@ async function check(fixture, player, fish) {
   fs.writeFileSync(path.join(settings, 'settings.json'), JSON.stringify({ channel, bridgeKey: key }));
   const world = observeWorld(fish);
   const inbox = ownerInbox(fish, world, player.player.uuid, true, 32, undefined, true);
-  const actions = inspectionService(fish, world, inbox, landmarks(), null, true, player.player.uuid);
+  const actions = partnerConnection(fish, world, inbox, landmarks(), player.player.uuid);
   const batched = { ...inbox, read(generation, after) {
     const batch = inbox.read(generation, after);
     // 控制宿主读到两条原话的时点，内容和序号均取自玩家协议。
