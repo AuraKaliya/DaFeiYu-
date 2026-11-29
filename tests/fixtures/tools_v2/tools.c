@@ -5,8 +5,11 @@
 // 根据该渠道的配置快照解码原始业务记录，结果由当前插件实例独占。
 int dfy_channel_decode(dfy_v2_string_view config,char* output,size_t capacity);
 #endif
+#include "partner_fault_mode.h"
+#include <dafeiyu/companion_abi_v2.h>
+
 typedef struct job { uint64_t sequence; uint32_t alive, increment, ready, succeeded, effect, exited, cancel; char output[32]; } job;
-struct dfy_v2_instance { uint32_t alive, running; uint64_t owner, next_job, value; dfy_v2_query_interface_fn host; job jobs[2];
+struct dfy_v2_instance { uint32_t alive, running, partner_phase; uint64_t owner, next_job, value; dfy_v2_query_interface_fn host; job jobs[2];
 #ifdef DFY_CHANNEL_FIXTURE
     char reading[4097];
 #endif
@@ -155,6 +158,33 @@ static dfy_v2_status DFY_V2_CALL release(dfy_v2_instance* raw, dfy_v2_tool_ticke
     if (mode == 1) { mode = 0; return report(DFY_V2_FAILED,error); }
     work->alive = 0; ++releases; return report(DFY_V2_OK,error);
 }
+// 声明已有的只读工具，缺少信箱的伙伴仅由显式故障模式启用。
+static dfy_v2_status DFY_V2_CALL describe_companion(dfy_v2_instance* raw,dfy_v2_companion_description* out,dfy_v2_error* error) {
+    if (!active(owned(raw)) || !out || out->struct_size!=sizeof(*out)) return report(DFY_V2_INVALID_ARGUMENT,error);
+    out->state_tool=view("read"); out->state_topic=view("state"); return report(DFY_V2_OK,error);
+}
+// 模拟可信角色宣告启动成功但没有绑定双向信箱。
+static dfy_v2_status DFY_V2_CALL listen_partner(dfy_v2_instance* raw,dfy_v2_error* error) {
+    if (!active(owned(raw))) return report(DFY_V2_INVALID_HANDLE,error);
+    raw->partner_phase=DFY_V2_PARTNER_LISTENING; return report(DFY_V2_OK,error);
+}
+// 接纳停止命令，实际退出留给受控的同实例状态读回。
+static dfy_v2_status DFY_V2_CALL stop_partner(dfy_v2_instance* raw,dfy_v2_error* error) {
+    if (!active(owned(raw))) return report(DFY_V2_INVALID_HANDLE,error);
+    if (mode==DFY_TEST_PARTNER_REJECT_FIRST_STOP) {mode=DFY_TEST_PARTNER_MISSING_MAILBOX; return report(DFY_V2_BUSY,error);}
+    if (raw->partner_phase==DFY_V2_PARTNER_LISTENING) raw->partner_phase=DFY_V2_PARTNER_STOPPING;
+    return report(DFY_V2_OK,error);
+}
+// 退出闸门未开放时多次读状态均保持 STOPPING，开放后回报真实 CLOSED。
+static dfy_v2_status DFY_V2_CALL partner_status(dfy_v2_instance* raw,dfy_v2_partner_status* out,dfy_v2_error* error) {
+    if (!active(owned(raw)) || !out) return report(DFY_V2_INVALID_ARGUMENT,error);
+    if (mode==DFY_TEST_PARTNER_ALLOW_EXIT && raw->partner_phase==DFY_V2_PARTNER_STOPPING)
+        raw->partner_phase=DFY_V2_PARTNER_CLOSED;
+    memset(out,0,sizeof(*out)); out->phase=raw->partner_phase ? raw->partner_phase : DFY_V2_PARTNER_CLOSED;
+    return report(DFY_V2_OK,error);
+}
+static const dfy_v2_companion_api companion={{sizeof(dfy_v2_companion_api),1},describe_companion};
+static const dfy_v2_companion_partner_api partner={{sizeof(dfy_v2_companion_partner_api),1},listen_partner,stop_partner,partner_status};
 static const dfy_v2_lifecycle_api lifecycle = {{sizeof(dfy_v2_lifecycle_api),1},create,start,stop,stopped,destroy};
 static const dfy_v2_tool_api tools = {{sizeof(dfy_v2_tool_api),1},count,describe,begin,poll,cancel,release};
 // 查询精确版本的静态能力，不创建实例或执行工作。
@@ -163,6 +193,10 @@ static dfy_v2_status DFY_V2_CALL query(dfy_v2_string_view name, uint32_t version
     if (version != 1) return report(DFY_V2_UNSUPPORTED,error);
     if (equal(name,DFY_V2_LIFECYCLE_INTERFACE)) *output = &lifecycle;
     else if (equal(name,DFY_V2_TOOL_INTERFACE)) *output = &tools;
+    else if (mode==DFY_TEST_PARTNER_MISSING_MAILBOX || mode==DFY_TEST_PARTNER_ALLOW_EXIT || mode==DFY_TEST_PARTNER_REJECT_FIRST_STOP) {
+        if (equal(name,DFY_V2_COMPANION_INTERFACE)) *output=&companion;
+        else if (equal(name,DFY_V2_COMPANION_PARTNER_INTERFACE)) *output=&partner;
+    }
     return report(*output ? DFY_V2_OK : DFY_V2_UNSUPPORTED,error);
 }
 static const dfy_v2_plugin_api plugin = {sizeof(dfy_v2_plugin_api),DFY_V2_ABI_VERSION,DFY_V2_ARCH_X64,0,query};
