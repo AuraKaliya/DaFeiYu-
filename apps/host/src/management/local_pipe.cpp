@@ -49,14 +49,15 @@ std::wstring user_sid(HANDLE process) {
 }
 
 // 用目录的卷号与文件编号归并路径别名，同一 Windows 用户共享该端点。
-std::wstring pipe_name(const std::filesystem::path& profile, const std::wstring& sid) {
+std::wstring pipe_name(const std::filesystem::path& profile, const std::wstring& sid, PipeLane lane) {
     auto directory = own(CreateFileW(profile.c_str(),FILE_READ_ATTRIBUTES,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
         nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr),"management profile");
     BY_HANDLE_FILE_INFORMATION info{};
     if (!GetFileInformationByHandle(directory.get(),&info)) fail(GetLastError(),"management profile identity");
     if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) fail(ERROR_DIRECTORY,"management profile");
     return L"\\\\.\\pipe\\DaFeiYu.Management.1."+sid+L"."+std::to_wstring(info.dwVolumeSerialNumber)+
-        L"."+std::to_wstring(info.nFileIndexHigh)+L"."+std::to_wstring(info.nFileIndexLow);
+        L"."+std::to_wstring(info.nFileIndexHigh)+L"."+std::to_wstring(info.nFileIndexLow)+
+        (lane==PipeLane::archive ? L".Archive" : lane==PipeLane::published ? L".Snapshot" : L"");
 }
 
 // 将剩余绝对期限转换为 Windows 等待时长，超期时立即返回。
@@ -134,6 +135,14 @@ void send_frame(HANDLE pipe, const std::string& value, std::size_t limit, Deadli
 struct LocalPipe::State { Handle pipe; };
 struct ProfileLease::State { Handle file; };
 
+// 订阅、分页、原件和聊天轮询依赖档案水位，房间与运行状态独立读取已发布的内存快照。
+PipeLane request_lane(std::string_view type) noexcept {
+    if (type=="messages.subscribe" || type=="messages.read" || type=="messages.receipt" ||
+        type=="messages.tasks" || type=="dialogue.read") return PipeLane::archive;
+    if (type=="room.read" || type=="state.read") return PipeLane::published;
+    return PipeLane::ordered;
+}
+
 // 用独占文件句柄协调所有会创建本体的产品入口和目录别名。
 // 步骤：准备数据目录 → 请求独占写入资格 → 区分已被占用和其他系统错误。
 ProfileLease::ProfileLease(const std::filesystem::path& profile, app::SoftwareLog* log) : state_(std::make_unique<State>()) {
@@ -163,10 +172,10 @@ ProfileLease::~ProfileLease() = default;
 
 // 以当前用户专属访问表创建唯一实例，在同一目录重复启动时由系统拒绝。
 // 步骤：定位或建立用户目录 → 构造当前用户的访问表 → 独占创建本地命名管道。
-LocalPipe::LocalPipe(const std::filesystem::path& profile) : state_(std::make_unique<State>()) {
+LocalPipe::LocalPipe(const std::filesystem::path& profile, PipeLane lane) : state_(std::make_unique<State>()) {
     std::filesystem::create_directories(profile);
     const auto sid = user_sid(GetCurrentProcess());
-    const auto name = pipe_name(profile,sid);
+    const auto name = pipe_name(profile,sid,lane);
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     const auto rules = L"D:P(A;;GA;;;"+sid+L")";
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(rules.c_str(),SDDL_REVISION_1,&descriptor,nullptr))
@@ -215,10 +224,10 @@ bool LocalPipe::serve_one(std::chrono::milliseconds wait, const Handler& handle)
 
 // 连接同一用户的管道服务，核对实际服务进程后再发送请求。
 // 步骤：定位目录并等待可用实例 → 核对服务进程用户 → 交换有界帧并确认已读。
-std::string local_request(const std::filesystem::path& profile, const std::string& request, std::chrono::milliseconds timeout, const PeerReply& before_ack) {
+std::string local_request(const std::filesystem::path& profile, const std::string& request, std::chrono::milliseconds timeout, const PeerReply& before_ack, PipeLane lane) {
     const auto end = Clock::now()+timeout;
     const auto sid = user_sid(GetCurrentProcess());
-    const auto name = pipe_name(profile,sid);
+    const auto name = pipe_name(profile,sid,lane);
     Handle pipe;
     for (;;) {
         HANDLE raw = CreateFileW(name.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,

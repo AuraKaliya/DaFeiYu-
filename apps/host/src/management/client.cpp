@@ -105,9 +105,12 @@ bool Client::post(const Json& request, Reply reply) {
     std::lock_guard lock(mutex_);
     if (thread_.get_stop_token().stop_requested() || pending_.size()>=16 || bytes>request_limit ||
         queued_bytes_+bytes>2*request_limit) return false;
-    pending_.push_back({request,std::move(reply),bytes});
+    const auto lane=request_lane(request.at("type").get_ref<const std::string&>());
+    const auto barrier=ordered_posted_+(lane==PipeLane::ordered ? 1 : 0);
+    pending_.push_back({request,std::move(reply),bytes,lane,barrier});
+    ordered_posted_=barrier;
     queued_bytes_ += bytes;
-    changed_.notify_one();
+    changed_.notify_all();
     return true;
 }
 
@@ -118,7 +121,7 @@ void Client::advance() {
         std::lock_guard lock(mutex_);
         completed.swap(completed_);
     }
-    changed_.notify_one();
+    changed_.notify_all();
     for (auto& entry : completed) entry.deliver(entry.message);
 }
 
@@ -137,20 +140,21 @@ void Client::close() noexcept {
     thread_.request_stop();
     std::erase_if(pending_,[&](const auto& entry) {
         const auto& type = entry.message.at("type").template get_ref<const std::string&>();
-        if (!type.ends_with(".read") && type!="mailbox.list" && type!="plugins.list" && type!="plugins.receipt" && type!="settings.receipt") return false;
+        if (entry.lane==PipeLane::ordered && !type.ends_with(".read") && type!="mailbox.list" && type!="plugins.list" && type!="plugins.receipt" && type!="settings.receipt") return false;
         queued_bytes_ -= entry.bytes;
         return true;
     });
-    changed_.notify_one();
+    changed_.notify_all();
 }
 
-// 在同一观察身份下顺序交付请求，未知的写入结果留给原命令核对。
+// 在同一观察身份下分派有依赖的原命令、固定水位分页与已发布快照，写入结果未知时沿原命令核对。
 // 步骤：取得观察身份 → 分派本窗诊断或后台请求 → 缓存回包并在停止后解除绑定。
 void Client::run(std::stop_token stop, const std::filesystem::path& profile, const std::string& definition, const Launch& start, const Logs& logs) {
     std::string client, instance, error;
-    PollLog polls(software_);
+    bool read_lanes=false;
     try {
         auto connection = connect_or_launch(stop,profile,definition,start,software_);
+        read_lanes = connection.read_lanes;
         client = std::move(connection.client);
         instance = std::move(connection.instance);
         if (software_) {
@@ -165,15 +169,30 @@ void Client::run(std::stop_token stop, const std::filesystem::path& profile, con
         if (const auto* system = dynamic_cast<const std::system_error*>(&ex)) fields.system_error = system->code().value();
         if (software_) software_->record(app::SoftwareEvent::client_connected,app::SoftwareResult::failed,fields);
     }
-    for (;;) {
+    // 同类请求保持 FIFO；只读请求须等本窗口此前的顺序操作结束，旧后台始终使用单队列。
+    const auto drain = [&](std::stop_token leave,PipeLane lane) {
+      PollLog polls(software_);
+      const std::stop_callback wake(leave,[this] {
+          std::lock_guard lock(mutex_);
+          changed_.notify_all();
+      });
+      for (;;) {
         Entry item;
         {
             std::unique_lock lock(mutex_);
-            changed_.wait(lock,[&] { return stop.stop_requested() || (!pending_.empty() && completed_.size()<2); });
-            if (pending_.empty() && stop.stop_requested()) break;
-            item = std::move(pending_.front());
-            pending_.pop_front();
-            queued_bytes_ -= item.bytes;
+            const auto next = [&] {
+                if (!read_lanes) return pending_.begin();
+                return std::ranges::find_if(pending_,[&](const Entry& entry) {
+                    return entry.lane==lane && (lane==PipeLane::ordered || entry.barrier<=ordered_finished_);
+                });
+            };
+            changed_.wait(lock,[&] { return leave.stop_requested() || stop.stop_requested() ||
+                (completed_.size()<2 && next()!=pending_.end()); });
+            const auto selected=next();
+            if (leave.stop_requested() || selected==pending_.end()) break;
+            item=std::move(*selected);
+            pending_.erase(selected);
+            queued_bytes_-=item.bytes;
         }
         const auto& type = item.message.at("type");
         std::optional<app::SoftwareEvent> poll;
@@ -194,15 +213,35 @@ void Client::run(std::stop_token stop, const std::filesystem::path& profile, con
                 const auto reply = request_stop(profile,instance,client,software_);
                 stop_accepted_ = true;
                 item.message = {{"event","host.stopping"},{"version","1"},{"request",item.message.at("request")},{"state",reply.at("state")}};
-            } else item.message = resident_request(profile,{{"op","request"},{"client",client},{"body",item.message}});
+            } else item.message = resident_request(profile,{{"op","request"},{"client",client},{"body",item.message}},lane);
             if (poll) polls.success(*poll);
         } catch (const std::exception& ex) {
             if (poll) polls.failure(*poll,ex);
             item.message = {{"event","management.error"},{"version","1"},{"request",item.message.at("request")},{"reason",ex.what()}};
         }
-        std::lock_guard lock(mutex_);
-        if (!stop.stop_requested()) completed_.push_back(std::move(item));
+        {
+            std::unique_lock lock(mutex_);
+            if (item.lane==PipeLane::ordered) ordered_finished_=item.barrier;
+            changed_.notify_all();
+            changed_.wait(lock,[&] { return stop.stop_requested() || leave.stop_requested() || completed_.size()<2; });
+            if (!stop.stop_requested() && !leave.stop_requested()) completed_.push_back(std::move(item));
+        }
+        changed_.notify_all();
+      }
+    };
+    std::jthread archive, published;
+    if (read_lanes) {
+        try {
+            archive=std::jthread(drain,PipeLane::archive);
+            published=std::jthread(drain,PipeLane::published);
+        } catch (const std::system_error&) {
+            if (archive.joinable()) { archive.request_stop(); archive.join(); }
+            read_lanes=false;
+        }
     }
+    drain({},PipeLane::ordered);
+    if (archive.joinable()) archive.join();
+    if (published.joinable()) published.join();
     if (!client.empty()) {
         try { (void)resident_request(profile,{{"op","disconnect"},{"client",client}}); } catch (const std::exception&) {}
     }

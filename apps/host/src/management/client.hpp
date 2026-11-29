@@ -1,5 +1,6 @@
 #pragma once
 #include "resident_watch.hpp"
+#include "local_pipe.hpp"
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -32,13 +33,14 @@ class Client {
     // 查询连接线程是否已完成分离。
     bool exited() const noexcept { return exited_; }
   private:
-    struct Entry { nlohmann::json message; Reply deliver; std::size_t bytes; };
+    struct Entry { nlohmann::json message; Reply deliver; std::size_t bytes; PipeLane lane; std::uint64_t barrier; };
     // 握手后按顺序交换请求，关闭时释放自己的客户端身份。
     void run(std::stop_token stop, const std::filesystem::path& profile, const std::string& definition, const Launch& start, const Logs& logs);
     mutable std::mutex mutex_;
     std::condition_variable changed_;
     std::deque<Entry> pending_, completed_;
     std::size_t queued_bytes_ = 0;
+    std::uint64_t ordered_posted_ = 0, ordered_finished_ = 0;
     std::atomic_bool exited_ = false;
     app::SoftwareLog* software_;
     std::shared_ptr<ResidentWatch> watch_;

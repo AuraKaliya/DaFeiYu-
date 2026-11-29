@@ -33,9 +33,9 @@ std::string startup_identity(const std::filesystem::path& model, const std::file
 }
 
 // 在独立连接内交换一条请求，显式校验回包版本和业务拒绝。
-nlohmann::json resident_request(const std::filesystem::path& profile, Json request) {
+nlohmann::json resident_request(const std::filesystem::path& profile, Json request, PipeLane lane) {
     request["v"] = 1;
-    return decode(local_request(profile,request.dump()));
+    return decode(local_request(profile,request.dump(),std::chrono::seconds(5),{},lane));
 }
 
 // 在管道确认前取得原进程和显式退出事件的观察权，兼容只返回身份的旧后台。
@@ -50,6 +50,7 @@ ResidentConnection connect_resident(const std::filesystem::path& profile, const 
             if (value.contains("pid") && value.at("pid")!=pid) throw std::runtime_error("management: handshake process differs");
             result.instance = value.at("instance");
             result.client = value.at("client");
+            result.read_lanes = value.contains("readLanes") && value.at("readLanes")==1;
             result.watch = std::make_shared<ResidentWatch>(process,pid,result.instance,value.value("stopWatch",false));
         } catch (...) { failure = std::current_exception(); }
     });

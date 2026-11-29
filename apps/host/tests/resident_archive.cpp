@@ -83,6 +83,26 @@ void formal(const fs::path& profile,const fs::path& config,const fs::path& packa
     Window history(profile,definition), other(profile,definition);
     const Json room{{"type","room.read"}};
     const auto sub=history.ask({{"type","messages.subscribe"}},"messages.subscribed");
+    // 旧客户只使用最初的端点，仍能建立订阅并在同一端点核对原水位。
+    const auto legacy=management::resident_request(profile,{{"op","connect"},{"definition",definition}});
+    const auto old_client=legacy.at("client");
+    const auto request_on = [&](Json body,management::PipeLane lane=management::PipeLane::ordered) {
+        body.update(Json{{"version","1"},{"request","legacy-read"}});
+        return management::resident_request(profile,{{"op","request"},{"client",old_client},{"body",std::move(body)}},lane);
+    };
+    (void)request_on({{"type","messages.subscribe"}});
+    check(request_on(page(sub)).at("records").size()==64,"legacy archive endpoint stopped serving pages");
+    bool refused=false;
+    try { (void)request_on(page(sub),management::PipeLane::published); }
+    catch (const std::runtime_error&) { refused=true; }
+    check(refused,"published endpoint accepted a dependent archive request");
+    (void)management::resident_request(profile,{{"op","disconnect"},{"client",old_client}});
+    // 同窗先投订阅、再立即投固定水位读页，分页必须等原订阅落定。
+    Window joining(profile,definition);
+    auto join=joining.post({{"type","messages.subscribe"}});
+    auto joined_page=joining.post(page(sub));
+    (void)joining.receive(join,"messages.subscribed");
+    check(joining.receive(joined_page,"messages.page").at("records").size()==64,"page overtook its subscription");
     (void)other.ask(room,"room.snapshot");
     check(history.client.observe().pid==pid && other.client.observe().pid==pid,"different formal host");
     ArchiveLock lock(profile);
@@ -109,11 +129,11 @@ void formal(const fs::path& profile,const fs::path& config,const fs::path& packa
             const std::string message=error.what();
             phase=message.substr(0,message.find(':'))+"("+std::to_string(error.code().value())+")";
         }
+        (void)other.receive(second,"room.snapshot");
+        const auto second_ms=ms(second_start);
         std::this_thread::sleep_until(start+85ms);
         const auto lock_ms=ms(start);
         lock.sql("ROLLBACK");
-        (void)other.receive(second,"room.snapshot");
-        const auto second_ms=ms(second_start);
         const auto reply=history.receive(first);
         const auto page_event=reply.at("event").get<std::string>();
         if (page_event=="messages.page") check(reply==baseline,"same watermark returned a different history page");
@@ -208,18 +228,27 @@ void worker(const fs::path& root) {
     check(gate.entered.try_acquire_for(3s),"actual historical SQL not reached");
     const auto start=Clock::now();
     auto second=other.post({{"type","room.read"}});
+    auto poll=history.post({{"type","dialogue.read"},{"command",""},{"revision",""}});
+    auto same_window=history.post({{"type","room.read"}});
     finish.release();
     long long released_ms=0;
-    // 由独立观察线程归还查询，两个窗口均照常推进，也允许状态快照先于慢页返回。
+    std::binary_semaphore rooms_done{0};
+    bool independent=false;
+    // 此时已进入真实分页 SQL；等两扇窗的房间均有回包才放行，超时释放以留下可读断言。
     std::jthread release([&] {
+        independent=rooms_done.try_acquire_for(2s);
         std::this_thread::sleep_until(start+420ms);
         released_ms=ms(start);
         gate.resume.release();
     });
     (void)other.receive(second,"room.snapshot");
     const auto second_ms=ms(start);
+    (void)history.receive(same_window,"room.snapshot");
+    rooms_done.release();
     release.join();
+    check(independent,"published snapshots in the same or second client waited for archive SQL");
     (void)history.receive(first,"messages.page");
+    (void)history.receive(poll,"dialogue.snapshot");
     Json rows;
     do {
         sub=history.ask({{"type","messages.subscribe"}},"messages.subscribed");
@@ -234,7 +263,7 @@ void worker(const fs::path& root) {
     check(code==0,"resident failed to exit");
 
     auto report=progress(trace,std::stoull(reply.at("session").get<std::string>()),std::stoull(reply.at("turn").get<std::string>()));
-    report.update(Json{{"probe","worker"},{"controlledSqlMs",released_ms},{"secondRoomMs",second_ms},{"rows",rows.size()}});
+    report.update(Json{{"probe","worker"},{"controlledSqlMs",released_ms},{"secondRoomMs",second_ms},{"bothRoomsBeforeSqlExit",independent},{"rows",rows.size()}});
     std::cout << report.dump() << '\n';
 }
 }
