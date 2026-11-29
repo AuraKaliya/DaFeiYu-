@@ -19,6 +19,13 @@ void message_db::index_delivery(sqlite3* db, std::int64_t id, const nlohmann::js
 namespace {
 using Json = nlohmann::json;
 
+// 取当前档案锁内已提交的最新修订，独立轮询和固定分页沿用同一读法。
+std::int64_t latest_revision(sqlite3* db) {
+    Statement query(db,"SELECT coalesce(max(rev),0) FROM receipts");
+    query.next();
+    return query.number(0);
+}
+
 // 从共享列顺序解码一份持久消息和指定修订的回执。
 StoredMessage row(const Statement& query) {
     return {query.number(0),query.number(1),query.number(2),query.text(3),query.text(4),
@@ -670,17 +677,18 @@ void MessageStore::update(std::int64_t message, const Json& receipt) {
 // 只返回已经成功提交的修订上界。
 std::int64_t MessageStore::watermark() const {
     std::lock_guard lock(state_->mutex);
-    Statement query(state_->db,"SELECT coalesce(max(rev),0) FROM receipts");
-    query.next();
-    return query.number(0);
+    return latest_revision(state_->db);
 }
 
 // 分页时同时约束记录数与正文大小，历史行使用指定水位以内的最后一份回执。
 // 步骤：固定查询边界 → 按方向选择索引和修订 → 在预算内拷贝并探测下一页。
 MessagePage MessageStore::page(bool history, std::int64_t cursor, std::int64_t through, unsigned limit) const {
-    if (limit==0 || limit>64 || cursor<0 || through<0 || (!history && cursor>through) || through>watermark())
+    if (limit==0 || limit>64 || cursor<0 || through<0 || (!history && cursor>through))
         throw std::invalid_argument("messages: invalid page bounds");
     std::lock_guard lock(state_->mutex);
+    MessagePage result;
+    result.watermark = latest_revision(state_->db);
+    if (through>result.watermark) throw std::invalid_argument("messages: invalid page bounds");
     Statement query(state_->db,history ?
         "SELECT m.id,r.rev,m.utc,m.source,m.submission,m.envelope,r.body FROM messages m JOIN receipts r "
         "ON r.rev=(SELECT max(rev) FROM receipts WHERE message=m.id AND rev<=?2) WHERE m.id<=?1 ORDER BY m.id DESC LIMIT ?3" :
@@ -689,7 +697,6 @@ MessagePage MessageStore::page(bool history, std::int64_t cursor, std::int64_t t
     query.bind(1,history ? (cursor ? std::min(through,cursor-1) : through) : cursor);
     query.bind(2,through);
     query.bind(3,limit+1);
-    MessagePage result;
     std::size_t bytes = 0;
     while (query.next()) {
         bytes += sqlite3_column_bytes(query.stmt,5)+sqlite3_column_bytes(query.stmt,6);

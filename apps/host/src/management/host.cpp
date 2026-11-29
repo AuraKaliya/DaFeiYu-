@@ -155,13 +155,21 @@ Host::Host(Open open, Drive drive, app::SoftwareLog* software, std::shared_ptr<a
         run(stop,open,drive,std::move(recall));
       }) {}
 
-// 在同一窗口锁内登记订阅和采样水位，之后的提交可按客户端自己的游标续读。
-std::optional<std::int64_t> Host::message_watermark(const std::string& client, bool subscribe) const {
+// 在状态锁内核对本次请求的订阅，档案由宿主持有至所有调用结束。
+const app::MessageStore* Host::subscribed_messages(const std::string& client, bool subscribe) const {
+    if (!messages_) throw std::invalid_argument("messages: storage unavailable");
     std::lock_guard lock(mutex_);
     const auto owner = clients_.find(client);
-    if (!messages_ || owner==clients_.end()) return {};
+    if (owner==clients_.end()) return nullptr;
     if (subscribe) owner->second.subscribed = true;
-    return owner->second.subscribed ? std::optional(messages_->watermark()) : std::nullopt;
+    return owner->second.subscribed ? messages_.get() : nullptr;
+}
+
+// 在状态锁以外采样档案，其他窗口可继续读取本体快照。
+std::optional<std::int64_t> Host::message_watermark(const std::string& client) const {
+    if (!messages_) return {};
+    const auto* archive = subscribed_messages(client,false);
+    return archive ? std::optional(archive->watermark()) : std::nullopt;
 }
 
 // 在通知业务线程前固定本次停止是否源自显式退出。
@@ -253,9 +261,9 @@ DialogueReceipt Host::current_receipt(const CommandRecord& record) const {
 }
 
 // 返回共享快照，原回执受客户端身份与独立水位约束。
-// 步骤：核对客户端 → 复制已发布快照 → 查找该客户端原命令或过期状态。
+// 步骤：核对客户端 → 复制快照及原命令身份 → 在状态锁外查持久回执。
 DialogueView Host::dialogue(std::uint64_t command, const std::string& client) const {
-    std::lock_guard lock(mutex_);
+    std::unique_lock lock(mutex_);
     const auto owner = clients_.find(client);
     if (owner == clients_.end()) return {};
     owner->second.seen = std::chrono::steady_clock::now();
@@ -263,7 +271,13 @@ DialogueView Host::dialogue(std::uint64_t command, const std::string& client) co
     if (command && command <= owner->second.latest) {
         const auto& commands = owner->second.commands;
         const auto record = std::ranges::find_if(commands,[&](const auto& item) { return item.receipt.command==command; });
-        view.receipt = record != commands.end() ? current_receipt(*record) : DialogueReceipt{command,DialogueCommandState::expired,{}};
+        if (record==commands.end()) {
+            view.receipt = DialogueReceipt{command,DialogueCommandState::expired,{}};
+        } else {
+            const auto original = *record;
+            lock.unlock();
+            view.receipt = current_receipt(original);
+        }
     }
     return view;
 }
@@ -290,7 +304,7 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
         fingerprint = platform::sha256(identity.dump());
     }
 
-    std::lock_guard lock(mutex_);
+    std::unique_lock lock(mutex_);
     const auto owner = clients_.find(command.client);
     if (owner == clients_.end()) return {command.id,State::unavailable,{}};
     owner->second.seen = std::chrono::steady_clock::now();
@@ -301,7 +315,9 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
         if (record->action != command.action || record->target != command.target || record->message != command.message ||
             record->fingerprint != fingerprint)
             return {command.id,State::conflict,{}};
-        return current_receipt(*record);
+        const auto original = *record;
+        lock.unlock();
+        return current_receipt(original);
     }
     if (!display_ || exited_ || worker_.get_stop_token().stop_requested()) return {command.id,State::unavailable,{}};
 

@@ -6,6 +6,9 @@
 #include <iostream>
 #include <semaphore>
 
+// 核验归档响应和另一窗口的状态读取可以独立推进。
+void verify_archive_reads(const std::filesystem::path& root);
+
 namespace {
 using namespace dfy;
 using Json = nlohmann::json;
@@ -25,6 +28,12 @@ void verify(const std::filesystem::path& root) {
     const auto original = call(first,{{"type","messages.subscribe"}});
     Json page{{"type","messages.read"},{"conversation",original.at("conversation")},{"direction","history"},
         {"cursor","0"},{"through",original.at("watermark")},{"limit",8}};
+    const auto expect_no_access = [&](const auto& window) {
+        try { (void)call(window,page); }
+        catch (const std::invalid_argument&) { return; }
+        throw std::runtime_error("archive read accepted without a current subscription");
+    };
+    expect_no_access(second);
     const auto recent = call(first,page);
     if (recent.at("records").size()!=8 || recent.at("more")!=true || recent.at("records").front().at("message")!="19")
         throw std::runtime_error("wrong history page");
@@ -36,7 +45,8 @@ void verify(const std::filesystem::path& root) {
         const auto middle = call(window,page);
         page["cursor"] = middle.at("next");
         const auto oldest = call(window,page);
-        if (oldest.at("records").size()!=3 || oldest.at("records").back().at("receipt").at("state")!="pending" || oldest.at("more")!=false)
+        if (oldest.at("records").size()!=3 || oldest.at("records").back().at("receipt").at("state")!="pending" ||
+            oldest.at("more")!=false || oldest.at("watermark")!="21" || oldest.at("through")!="19")
             throw std::runtime_error("old snapshot changed while paging");
         Json delta = page;
         delta.update(Json{{"cursor","19"},{"through","21"},{"direction","changes"}});
@@ -47,6 +57,8 @@ void verify(const std::filesystem::path& root) {
         if (call(window,{{"type","dialogue.read"},{"command",""},{"revision","unchanged"}}).at("messageWatermark")!="21")
             throw std::runtime_error("poll missed message watermark");
     }
+    host.close_client(first);
+    expect_no_access(first);
 }
 
 // 等待宿主发布实际业务快照，每次检查均有独立期限。
@@ -129,6 +141,7 @@ int wmain(int argc, wchar_t** argv) {
         const auto root = std::filesystem::path(argv[1])/std::to_string(GetCurrentProcessId())/std::to_string(GetTickCount64());
         verify(root/"windows");
         admission(root/"capacity");
+        verify_archive_reads(root/"archive");
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

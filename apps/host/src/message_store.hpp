@@ -25,7 +25,7 @@ struct StoredMessage {
     nlohmann::json envelope, receipt;
 };
 struct MessageAdmission { StoredMessage message; bool created; };
-struct MessagePage { std::vector<StoredMessage> records; bool more = false; };
+struct MessagePage { std::vector<StoredMessage> records; bool more = false; std::int64_t watermark = 0; };
 struct MemoryChange { std::int64_t revision; bool changed, review_due; std::string reference; };
 struct ChildBinding { std::int64_t owner; std::string shared_source; };
 struct TaskResumeTarget {std::string reader, expected, prior_readback;};

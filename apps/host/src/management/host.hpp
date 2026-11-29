@@ -53,12 +53,12 @@ class Host {
     void close_client(const std::string& client);
     // 提供仅由原生终端协议使用的命令与输出通道。
     TerminalHost& terminal() noexcept { return terminal_; }
-    // 返回本实例在独占目录中打开的消息库，旧内嵌宿主可为空。
-    app::MessageStore* messages() const noexcept { return messages_.get(); }
+    // 核对订阅后借出只读档案；本次请求的读取在宿主状态锁之外执行。
+    const app::MessageStore* subscribed_messages(const std::string& client, bool subscribe) const;
     // 返回绑定当前运行时会话及回合的原实例身份。
     const std::string& instance() const noexcept { return instance_; }
-    // 为指定窗口登记或读取其订阅，水位只采样已经写盘的提交。
-    std::optional<std::int64_t> message_watermark(const std::string& client, bool subscribe = false) const;
+    // 给已订阅窗口报告已写盘的水位，兼容没有档案的内嵌宿主。
+    std::optional<std::int64_t> message_watermark(const std::string& client) const;
     // 读取共享对话与指定客户端自己的命令水位和回执。
     DialogueView dialogue(std::uint64_t command = 0, const std::string& client = {}) const;
     // 核对命令编号、种类、目标和原话，复用同一命令的回执。
