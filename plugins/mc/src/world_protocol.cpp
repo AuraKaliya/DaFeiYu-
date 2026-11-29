@@ -172,8 +172,21 @@ void verify_shore(const Json& sample) {
     throw std::invalid_argument("MC: unsupported shoreline conclusion");
 }
 
-// 核对本人生命与空气样本的游戏来源、时间和量纲，未采样的字段只能报告未知。
-// 步骤：绑定工作与现场 → 分别核对源包和采样时刻 → 验证生命、饥饿或有符号空气刻数。
+// 核对客户端物理刻和独立可缺失的接地、垂直速度字段，过期读数不能作为当前运动。
+void verify_motion(const Json& motion, std::uint64_t read_at) {
+    if (motion.at("state") == "unknown" && motion.size() == 1) return;
+    const auto& ground = motion.at("onGround");
+    const auto& speed = motion.at("verticalBlocksPerTick");
+    if (motion.at("state") != "sampled" || motion.size() != 5 || motion.at("source") != "client.physicsTick" ||
+        !motion.at("sampledAtMs").is_number_unsigned() || (!ground.is_null() && !ground.is_boolean()) ||
+        (!speed.is_null() && (!speed.is_number() || !std::isfinite(speed.get<double>()))) || (ground.is_null() && speed.is_null()))
+        throw std::invalid_argument("MC: invalid self motion sample");
+    const auto sampled_at = motion.at("sampledAtMs").get<std::uint64_t>();
+    if (sampled_at > read_at || read_at - sampled_at > 250) throw std::invalid_argument("MC: stale self motion sample");
+}
+
+// 核对本人生命、空气和运动样本的来源、时间与量纲，未采样字段保持未知。
+// 步骤：绑定工作与现场 → 核对服务端源包 → 校验可选的空气记录、运动与岸线。
 void verify_vitals(const Json& sample, std::string_view id, const Json& generation) {
     if (sample.at("id").get_ref<const std::string&>() != id || sample.at("generation") != generation ||
         !game_uuid(sample.at("actor")) || !dimension(sample.at("dimension")) || !sample.at("entityId").is_number_unsigned() ||
@@ -193,6 +206,7 @@ void verify_vitals(const Json& sample, std::string_view id, const Json& generati
             throw std::invalid_argument("MC: invalid air sample");
     }
     if (sample.contains("airEpisode")) verify_air_episode(sample.at("airEpisode"),sample.at("air"));
+    if (sample.contains("motion")) verify_motion(sample.at("motion"),sample.at("readAtMs").get<std::uint64_t>());
     if (sample.contains("shore")) verify_shore(sample);
 }
 

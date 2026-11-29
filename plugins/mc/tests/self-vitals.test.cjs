@@ -8,12 +8,13 @@ const { observationInput } = require('../bridge/partner-observe.cjs');
 
 // 使用可控的出生代次和协议包核对来源，保留公共氧气属性作为旁人污染的对照。
 function fixture() {
-  const bot = { _client: new EventEmitter(), entity: { id: 17 }, game: { dimension: 'overworld' },
+  const bot = Object.assign(new EventEmitter(), { _client: new EventEmitter(), entity: { id: 17 }, game: { dimension: 'overworld' },
     player: { uuid: '00112233-4455-6677-8899-aabbccddeeff' }, oxygenLevel: 20,
-    registry: { entitiesByName: { player: { metadataKeys: ['flags','air_supply'] } } } };
+    registry: { entitiesByName: { player: { metadataKeys: ['flags','air_supply'] } } } });
+  let at = 1000;
   let world = 'a';
-  const vitals = trackSelfVitals(bot,() => world);
-  return { bot, vitals, read: () => vitals.read('inspect',world), spawn: () => { world = 'b'; },
+  const vitals = trackSelfVitals(bot,() => world,() => at);
+  return { bot, vitals, read: () => vitals.read('inspect',world), advance: ms => { at += ms; }, spawn: () => { world = 'b'; },
     air: (entityId,value,key = 1) => bot._client.emit('entity_metadata',{ entityId, metadata: [{ key,value }] }),
     health: (health,food) => bot._client.emit('update_health',{ health,food }) };
 }
@@ -34,6 +35,50 @@ test('self vitals only use packets for the current body and named air field', ()
   assert.deepEqual(f.read().health,sample.health);
   assert.equal(observationInput({ mode:'vitals' }).mode,'vitals');
   assert.throws(() => observationInput({ mode:'vitals', around:'player' }),{ code:'observe_vitals_parameters' });
+});
+
+// 按本人最近物理刻读取接地与垂直速度，逾时、传送或换实体后等待新刻。
+// 步骤：核对独立字段和来源 → 隔离过期与失效的读数 → 关闭后检查监听归还。
+test('motion keeps its physics tick and body across repeated vitals reads', () => {
+  const f = fixture(), unknown = { state:'unknown' };
+  const tick = (ground, y) => {
+    f.bot.entity.onGround = ground;
+    f.bot.entity.velocity = { y };
+    f.bot.emit('physicsTick');
+  };
+  assert.deepEqual(f.read().motion,unknown);
+  tick(false,-0.5);
+  const falling = { state:'sampled', source:'client.physicsTick', sampledAtMs:1000, onGround:false, verticalBlocksPerTick:-0.5 };
+  assert.deepEqual(f.read().motion,falling);
+  f.advance(250);
+  assert.deepEqual(f.read().motion,falling);
+  f.advance(1);
+  assert.deepEqual(f.read().motion,unknown);
+  tick(true,NaN);
+  assert.deepEqual([f.read().motion.onGround,f.read().motion.verticalBlocksPerTick],[true,null]);
+  tick(undefined,0);
+  assert.deepEqual([f.read().motion.onGround,f.read().motion.verticalBlocksPerTick],[null,0]);
+  tick(undefined,Infinity);
+  assert.deepEqual(f.read().motion,unknown);
+  for (const event of ['forcedMove','mount','death']) {
+    tick(true,0);
+    f.bot.emit(event);
+    assert.deepEqual(f.read().motion,unknown);
+  }
+  f.bot.physicsEnabled = false;
+  tick(true,0);
+  f.bot.physicsEnabled = true;
+  assert.deepEqual(f.read().motion,unknown);
+  tick(true,0);
+  f.bot.entity = { id:17 };
+  assert.deepEqual(f.read().motion,unknown);
+  tick(true,0);
+  f.spawn();
+  assert.deepEqual(f.read().motion,unknown);
+  tick(false,0.2);
+  assert.equal(f.read().motion.verticalBlocksPerTick,0.2);
+  f.vitals.close();
+  assert.deepEqual(f.bot.eventNames(),[]);
 });
 
 // 让同一本人的余气包分别遇到干岸、封闭水体和缺失地形，核对纯观察的证据边界。
