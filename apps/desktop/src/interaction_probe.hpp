@@ -66,6 +66,8 @@ class InteractionProbe : public std::enable_shared_from_this<InteractionProbe> {
     void check_dialogue_queue(std::shared_ptr<tests::UiDialogueGate> gate);
     // 模拟待发命令或回执在刷新边界丢失，核对原身份和实际生效次数。
     void check_dialogue_recovery();
+    // 通过正式窗口追加真实撤权，刷新后沿原件核对实效、送模与草稿。
+    void check_memory_revocation(std::shared_ptr<tests::UiDialogueGate> gate);
 #endif
     struct Step { std::string name; std::wstring method; Json parameters; bool frame; std::function<void(const Json&)> check; std::function<bool()> ready; };
     // 添加固定协议调用，不接收来自插件的脚本或方法名。

@@ -132,6 +132,47 @@ void InteractionProbe::start_history(std::wstring_view mode, const std::filesyst
         expect("unknown is rechecked under the original submission without resending",R"JS(rechecked.length===1 &&
             rechecked[0].source==='desktop' && rechecked[0].submission==='interrupted-original' && writes===0 &&
             document.querySelector('[data-receipt=unknown]')?.textContent.includes('已核对，结果仍未知'))JS");
+        std::ifstream proof(data/"revoke-intent.json",std::ios::binary);
+        const auto dialogue=Json::parse(proof);
+        call("enable document lifecycle events for receipt recovery",L"Page.enable",Json::object());
+        call("restore the original submission and observe only its WebView traffic",L"Page.addScriptToEvaluateOnNewDocument",
+            {{"source","(()=>{const dialogue="+dialogue.dump()+R"JS(;
+                history.replaceState({...history.state,dialogue},'');
+                sessionStorage.setItem('dafeiyu.panel.draft',dialogue.draft);
+                window.revocationTraffic=[];
+                document.addEventListener('readystatechange',()=>{
+                    if(document.readyState!=='interactive') return;
+                    const bridge=window.chrome.webview, post=bridge.postMessage.bind(bridge);
+                    Object.defineProperty(bridge,'postMessage',{configurable:true,value:fields=>{
+                        if(fields.submission===dialogue.commands[0].submission) revocationTraffic.push(fields.type);
+                        post(fields);
+                    }});
+                });
+            })())JS"}});
+        call("reload after the original host exited",L"Page.reload",Json::object());
+        expect("revocation recovery preserves the newer draft","document.querySelector('#dialogue-draft')?.value==='刷新前编辑的另一段草稿'");
+        expect("revocation recovery completes its matching intent","history.state?.dialogue?.commands.length===0");
+        expect("unknown delivery has its distinct composer notice",
+            "document.querySelector('.panel-compose output')?.textContent.includes('已撤回记忆读取权') && "
+            "document.querySelector('.panel-compose output').textContent.includes('投递结果待核对')");
+        expect("unknown historic revocation can be checked by original ID",R"JS([...document.querySelectorAll('[data-receipt=unknown]')]
+            .some(el=>el.textContent.includes('已撤回记忆读取权') && el.querySelector('button')))JS");
+        expect("identical text on a different source message cannot inherit the revocation",R"JS((()=>{
+            const rows=[...document.querySelectorAll('.outgoing[data-stored-message]')].filter(el=>el.querySelector('p')?.textContent.startsWith('撤回记忆 '));
+            return rows.length===2 && rows[0].dataset.storedMessage!==rows[1].dataset.storedMessage &&
+                rows[0].querySelector('p').textContent===rows[1].querySelector('p').textContent &&
+                rows.filter(el=>el.textContent.includes('已撤回记忆读取权')).length===1 &&
+                rows.some(el=>el.querySelector('[data-receipt=stale]') && !el.textContent.includes('已撤回记忆读取权'));
+        })())JS");
+        expect("restored window only read the original submission",
+            "window.revocationTraffic?.length>0 && revocationTraffic.every(type=>type==='messages.receipt')");
+        evaluate("check original permission and delivery again",R"JS((()=>{
+            window.beforeManualRead=revocationTraffic.length;
+            [...document.querySelectorAll('[data-receipt=unknown]')].find(el=>el.textContent.includes('已撤回记忆读取权')).querySelector('button').click(); return true;
+        })())JS");
+        expect("manual lookup retains the separation of effects without a new submission",R"JS(
+            revocationTraffic.length>beforeManualRead && revocationTraffic.every(type=>type==='messages.receipt') && [...document.querySelectorAll('[data-receipt=unknown]')]
+                .some(el=>el.textContent.includes('已撤回记忆读取权') && el.textContent.includes('原消息的投递结果仍未知')))JS");
     }
     next();
 }

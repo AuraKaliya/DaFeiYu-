@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryRevocationLabel, useMessageHistory } from '../src/message-history.ts';
 import { messageTimeline } from '../src/message-timeline.ts';
-import { originalReceipt } from '../src/dialogue-recovery.ts';
+import { originalReceipt, recoverDialogue, rememberDialogue } from '../src/dialogue-recovery.ts';
 
 // 仅凭权限事务留下的原始回执显示实效，投递取消和重启后的未知状态可独立存在。
 test('memory revocation stays visible independently of model admission', () => {
@@ -96,15 +96,45 @@ test('recovered submissions agree with native command receipts', () => {
   for (const [expected, states] of Object.entries({ pending:['pending','dispatching'], accepted:['accepted','waiting','queued','submitted'],
     full:['full','limit'], stale:['stale','closed','removed'], unavailable:['unknown','unavailable'],
     rejected:['cancelled','deadline','failed','rejected','future-unrecognized-state'] })) {
-    for (const state of states) assert.equal(originalReceipt(fields,{ ...row, receipt:{state} }),expected,state);
+    for (const state of states) assert.deepEqual(originalReceipt(fields,{ ...row, receipt:{state} }),{state:expected,effect:''},state);
   }
-  assert.equal(originalReceipt(fields,{ ...row, sourceUtcMs:81 }), 'conflict');
-  assert.equal(originalReceipt(fields,{ ...row, target:{ ...row.target, instance:'replacement' } }), 'conflict');
+  assert.equal(originalReceipt(fields,{ ...row, sourceUtcMs:81 }).state, 'conflict');
+  assert.equal(originalReceipt(fields,{ ...row, target:{ ...row.target, instance:'replacement' } }).state, 'conflict');
   const prefix = `${'a'.repeat(32)}/task/`;
   const original = { ...sample(1), resumeTask: prefix + '1' };
   const resume = { type:'dialogue.submit', command:'10', submission:original.submission, text:original.text, resumeTask:original.resumeTask };
-  assert.equal(originalReceipt(resume,original),'accepted');
-  assert.equal(originalReceipt(resume,{ ...original, resumeTask:prefix + '2' }),'conflict');
+  assert.equal(originalReceipt(resume,original).state,'accepted');
+  assert.equal(originalReceipt(resume,{ ...original, resumeTask:prefix + '2' }).state,'conflict');
+});
+
+// 用原提交匹配已撤回但未送模的命令，同文的另一份消息不能代为结算草稿。
+test('matched revocation settles its original intent independently of delivery', () => {
+  const fields = { type:'dialogue.append', command:'9', text:'撤回记忆 archive/1', submission:'original',
+    sourceUtcMs:80, instance:'first-host', session:'3', turn:'8' };
+  const effect = {reference:'archive/1',revision:'2',changed:true};
+  const row = { ...sample(1), submission:fields.submission, text:fields.text, sourceUtcMs:80, route:'append',
+    target:{instance:fields.instance,session:fields.session,turn:fields.turn}, receipt:{state:'cancelled',memoryRevocation:effect} };
+  assert.deepEqual(originalReceipt(fields,row),{state:'rejected',effect:'已撤回记忆读取权（权限修订 2）。本轮已停止，补充未带入'});
+  assert.deepEqual(originalReceipt(fields,{...row,receipt:{state:'unknown',memoryRevocation:effect}}),
+    {state:'unavailable',effect:'已撤回记忆读取权（权限修订 2）。投递结果待核对'});
+  assert.deepEqual(originalReceipt(fields,{...row,submission:'other',message:'2'}),{state:'conflict',effect:''});
+  assert.deepEqual(originalReceipt(fields,{...row,receipt:{state:'unknown',memoryRevocation:{}}}),{state:'unavailable',effect:''});
+});
+
+// 操作已知持久号随原窗口恢复，旧版草稿和无关命令号均可按原规则读取。
+test('reloading only restores the observed storage identity of pending text', () => {
+  fixture();
+  const savedHistory = Object.getOwnPropertyDescriptor(globalThis,'history');
+  Object.defineProperty(globalThis,'history',{configurable:true,value:{state:{},replaceState(state){this.state=state;}}});
+  try {
+    const command={type:'dialogue.submit',command:'8',text:'原稿',submission:'original'};
+    rememberDialogue('新草稿',[command],'archive',new Map([['8','9007199254740993'],['9','4']]));
+    assert.deepEqual(recoverDialogue(),{draft:'新草稿',commands:[command],conversation:'archive',stored:{8:'9007199254740993'}});
+    delete history.state.dialogue.stored;
+    assert.deepEqual(recoverDialogue().stored,{});
+  } finally {
+    if (savedHistory) Object.defineProperty(globalThis,'history',savedHistory); else delete globalThis.history;
+  }
 });
 
 // 手动核对与恢复只读同一原号；断连及迟到的旧文档回复不能表示记录不存在。
