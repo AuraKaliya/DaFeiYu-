@@ -73,6 +73,10 @@ async function run(exe, pkg, temp, scenario = '', alternateBridge) {
     const companion = await until(() => bot.entity && bot.players.DfyGuestCheck &&
       server.players.find(p => p.username === 'DfyCompanion'),'双角色进入同一地图',30000);
     pairChat(server.players.find(p => p.uuid === guest.player.uuid),companion);
+    if (scenario === 'rest-baseline') {
+      await require('./loopback-rest.cjs').checkRestBaseline(server,bot,guest,config,root);
+      return;
+    }
     if (scenario === 'game-mode') {
       await require('./loopback-game-mode.cjs').checkGameMode(server,companion,bot,guest,config,root);
       return;
