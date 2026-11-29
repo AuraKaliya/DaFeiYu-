@@ -1898,7 +1898,8 @@ int wmain(int argc, wchar_t** argv) {
         const bool interrupt = argc == 4 && std::wstring_view(argv[3]) == L"partner-interrupt";
         const bool suspend = argc == 4 && std::wstring_view(argv[3]).starts_with(L"partner-follow-collect");
         const bool recovery = argc == 4 && std::wstring_view(argv[3]) == L"partner-follow-recovery";
-        const bool follow = suspend || recovery || (argc == 4 && std::wstring_view(argv[3]) == L"partner-follow");
+        const bool active_log = argc==4 && std::wstring_view(argv[3])==L"partner-log-active";
+        const bool follow = active_log || suspend || recovery || (argc == 4 && std::wstring_view(argv[3]) == L"partner-follow");
         const bool motion = follow || (argc == 4 && std::wstring_view(argv[3]) == L"partner-motion");
         const bool confirm = argc == 4 && std::wstring_view(argv[3]) == L"partner-confirm";
         const bool departure = argc == 4 && std::wstring_view(argv[3]) == L"partner-departure";
@@ -2008,6 +2009,12 @@ int wmain(int argc, wchar_t** argv) {
                 if (interrupt) interruption_seen = work.at("order") == 2;
                 return {{Role::assistant,"movement stopped"}};
             }
+            if (active_log && input.at("trigger")=="task.continue") {
+                const auto queue=std::ranges::find_if(request.tools,[](const auto& item) { return item.name.ends_with("_queue_actions"); });
+                if (queue==request.tools.end()) throw std::runtime_error("missing follow queue");
+                return {{Role::assistant,"",{{"queue",queue->name,R"({"operation":"append","steps":[{"skill":"follow","arguments":{}}]})"}}},
+                    FinishReason::tool_calls};
+            }
             if (task && input.at("trigger") == (scene ? "scene.changed" : "task.continue")) {
                 if (!input.at("events").empty() || input.at("task").at("goal") != "resume the wall" ||
                     input.at("task").at("detail") != "check the corner" || input.at("task").at("revision") != 1 ||
@@ -2067,6 +2074,11 @@ int wmain(int argc, wchar_t** argv) {
             if (request.tools.size() != 9 || std::ranges::none_of(request.tools,[](const auto& tool) {
                 return tool.name.ends_with("_queue_actions");
             })) throw std::runtime_error("initial scope lost queue control or leaked detailed actions");
+            if (active_log) {
+                const auto tool=std::ranges::find_if(request.tools,[](const auto& item) { return item.name.ends_with("_task_update"); });
+                if (tool==request.tools.end()) throw std::runtime_error("missing task update");
+                return {{Role::assistant,"",{{"goal",tool->name,R"({"goal":"follow the paired player","next":"continue"})"}}},FinishReason::tool_calls};
+            }
             if (follow) {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& item) { return item.name.ends_with("_follow"); });
                 if (tool == request.tools.end()) throw std::runtime_error("follow missing from initial scope");

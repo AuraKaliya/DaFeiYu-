@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { once } = require('node:events');
 const fs = require('node:fs');
@@ -145,13 +145,14 @@ function refusedGround() {
 // 用独立目录的插件配置把真实 DLL 接到受控世界来源。
 // 步骤：签发管道短名并保存用户设置 → 运行原生安装与执行探针 → 核对调用数并关闭。
 async function main() {
-  const [exe, packagePath, temp, variant] = process.argv.slice(2);
+  const [exe, packagePath, temp, variant, logCli] = process.argv.slice(2);
   const boardWindow = variant === 'board-window';
   const controllerRestart = variant === 'partner-controller-restart';
   const interrupt = variant === 'partner-interrupt';
   const suspend = variant?.startsWith('partner-follow-collect');
   const recovery = variant === 'partner-follow-recovery';
-  const follow = suspend || recovery || variant === 'partner-follow';
+  const activeLog = variant === 'partner-log-active';
+  const follow = activeLog || suspend || recovery || variant === 'partner-follow';
   const motion = follow || variant === 'partner-motion';
   const confirm = variant === 'partner-confirm';
   const refusedCollection = variant?.startsWith('partner-refused-collection');
@@ -1576,15 +1577,30 @@ async function main() {
         assert.equal(actions.length, 1, '原跟随和续段共用一次逻辑接纳');
         const [action] = actions;
         assert.deepEqual(action.content, {action:'follow', arguments:{distance:suspend ? 4 : 3}});
-        assert.equal(action.trigger.kind, 'passive');
-        assert.ok(action.trigger.event === 'player.message' || action.trigger.event === 'game.batch');
+        assert.equal(action.trigger.kind, activeLog ? 'active' : 'passive');
+        assert.ok(activeLog ? action.trigger.event === 'task.continue' : ['player.message','game.batch'].includes(action.trigger.event));
         assert.ok(action.work && action.session && action.turn && action.step && action.attempt && action.invocation);
         if (!recovery) {
           const trace = fs.readFileSync(path.join(root, 'trace', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
           assert.equal(trace[0].instance, action.instance);
           const sameStep = row => row.session === action.session && row.run === action.turn && row.step === action.step && row.attempt === action.attempt;
           assert.ok(trace.some(row => sameStep(row) && row.kind === 'tool.admitted' && row.invocation === action.invocation));
-          if (!suspend) assert.equal(trace.filter(row => sameStep(row) && row.kind === 'tool.candidate' && row.name.endsWith('_follow')).length, 2);
+          if (!activeLog && !suspend) assert.equal(trace.filter(row => sameStep(row) && row.kind === 'tool.candidate' && row.name.endsWith('_follow')).length, 2);
+          if (logCli) {
+            const query = ['--log-query',dir,'--type','plugin.mc.companion','--field','content.action=follow',
+              '--from',new Date(action.utcMs-1000).toISOString(),'--to',new Date(action.utcMs+1000).toISOString()];
+            const run = ['--log-turn',dir,'--trace',path.join(root,'trace','events.jsonl'),'--instance',action.instance,
+              '--session',String(action.session),'--turn',String(action.turn)];
+            // 用开发者的两种查询入口读同一个已关闭证据包并核对原行。
+            const read = args => execFileSync(logCli,args,{encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+            const found = read(query), turn = read(run);
+            assert.deepEqual(read(query),found);
+            assert.deepEqual(read(run),turn);
+            assert.equal(found.at(-1).matched,1);
+            const linked = turn.find(item => item.source === 'software' && item.record.work === action.work);
+            assert.deepEqual([linked.file,linked.line],[found[0].file,found[0].line]);
+            assert.ok(turn.some(item => item.source === 'trace' && item.record.kind === 'tool.admitted' && item.record.invocation === action.invocation));
+          }
         }
       }
     }
