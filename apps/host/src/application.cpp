@@ -145,7 +145,7 @@ agent::InputReceipt Application::append_dialogue(agent::RunId expected, std::str
     const auto receipt = session_.append_input(expected,std::move(received.first),event_utc_ms,source_message);
     if (run_log_ && receipt.state == agent::InputAdmission::accepted) {
         const auto& input = conversation_.current_->inputs().back();
-        run_log_->mail("mail.dispatched",dialogue_mailbox_.value,dialogue_sender_,received.second,"dialogue.append",input.text,expected);
+        run_log_->mail("mail.dispatched",dialogue_mailbox_.value,dialogue_sender_,received.second,"dialogue.append",input.text,expected,input.source_message);
         nlohmann::json record{{"session",expected.session},{"run",expected.sequence},{"message",input.message},{"body",input.text}};
         if (input.source_message) record["channelMessage"] = std::to_string(input.source_message);
         run_log_->append("dialogue.input_accepted",record);
@@ -170,17 +170,18 @@ std::pair<std::string,events::EventId> Application::receive_dialogue(const std::
     return {std::string(original),event.id};
 }
 
-// 在原工作退出后用已收原文启动新轮，排队项只在入队时投递一次。
-agent::TurnDiagnostics Application::begin_dialogue(const std::string& text, events::EventId mail, std::optional<std::int64_t> event_utc_ms,
+// 在原工作退出后启动新轮，本次进程的事件号和跨重启的渠道原件号各自保留。
+// 步骤：复核可接纳状态 → 复用信封或在当前实例签收原话 → 记录两件来源所属的回合。
+agent::TurnDiagnostics Application::begin_dialogue(const std::string& text, std::optional<events::EventId> queued_mail, std::optional<std::int64_t> event_utc_ms,
     bool include_mail, std::uint64_t source_message) {
     if (conversation_.busy() || !conversation_.accepting()) throw std::logic_error("session: wait for the current request to finish");
-    const auto received = mail.sequence ? std::pair{text,mail} : receive_dialogue(text,"dialogue.text");
+    const auto category = queued_mail ? "dialogue.enqueue" : "dialogue.text";
+    const auto received = queued_mail && queued_mail->sequence ? std::pair{text,*queued_mail} : receive_dialogue(text,category);
     // 显式收录和旧任务私聊单独入轮，待收信件保留在原信箱。
-    const bool capture = main_messages_ && !mail.sequence && memory_capture_topic(received.first).has_value();
+    const bool capture = main_messages_ && !queued_mail && memory_capture_topic(received.first).has_value();
     const auto result = mailbox_intake_.submit_dialogue(received.first,event_utc_ms,include_mail && !capture,source_message);
     if (run_log_) run_log_->mail("mail.dispatched",dialogue_mailbox_.value,dialogue_sender_,received.second,
-        mail.sequence ? "dialogue.enqueue" : "dialogue.text",received.first,
-        agent::RunId{result.session,result.turn});
+        category,received.first,agent::RunId{result.session,result.turn},source_message);
     return result;
 }
 

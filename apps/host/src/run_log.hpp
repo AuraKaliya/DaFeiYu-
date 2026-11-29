@@ -25,9 +25,9 @@ class RunLog final : public std::enable_shared_from_this<RunLog> {
     agent::RunCaptureSinks sinks(std::string source, bool compare_projection = false);
     // 在宿主线程追加已核对的事件，记录失败独立于业务处理。
     void append(std::string_view kind, nlohmann::json fields) noexcept;
-    // 记录本体文本信件的原地址、发送者、接纳序号及可选目标回合。
+    // 记录本体文本信件的原地址、发送者、接纳序号、回合及来源渠道签发的持久消息号。
     void mail(std::string_view kind, runtime::DomainId mailbox, runtime::DomainId sender, events::EventId id,
-        std::string_view category, std::string_view body, std::optional<agent::RunId> run = {}) noexcept;
+        std::string_view category, std::string_view body, std::optional<agent::RunId> run = {}, std::uint64_t channel_message = 0) noexcept;
     // 记录首次接纳的工作修订及所属绑定，写入失败独立于业务回执。
     void work_fact(runtime::DomainId owner, runtime::DomainId session, bool retired, const plugins::SubagentWorkFact& fact,
         std::uint64_t receipt) noexcept;

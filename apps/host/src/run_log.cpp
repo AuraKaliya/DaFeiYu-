@@ -142,9 +142,10 @@ void RunLog::work_fact(runtime::DomainId owner, runtime::DomainId session, bool 
 
 // 保存本体收到的原文本和关联身份，记录失败不影响原队列及主会话。
 void RunLog::mail(std::string_view kind, runtime::DomainId mailbox, runtime::DomainId sender, events::EventId id,
-    std::string_view category, std::string_view body, std::optional<agent::RunId> run) noexcept {
+    std::string_view category, std::string_view body, std::optional<agent::RunId> run, std::uint64_t channel_message) noexcept {
     try {
         Json fields{{"mailbox",mailbox},{"sender",sender},{"domain",id.domain},{"message",id.sequence},{"category",category},{"body",body}};
+        if (channel_message) fields["channelMessage"] = std::to_string(channel_message);
         if (run) {
             fields["session"] = run->session;
             fields["run"] = run->sequence;

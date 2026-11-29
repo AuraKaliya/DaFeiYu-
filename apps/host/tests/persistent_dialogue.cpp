@@ -2,6 +2,7 @@
 #include "application.hpp"
 #include "main_messages.hpp"
 #include "trace_commands.hpp"
+#include "trace_read.hpp"
 #include <algorithm>
 #include <sstream>
 #include <windows.h>
@@ -22,6 +23,46 @@ void drain(app::Application& application) {
         std::this_thread::yield();
     } while (application.conversation().busy() || !application.conversation().display().queue.empty());
 }
+// 核对重开队首或新发原话与房间信件同轮时，两件来源各自可追到原件。
+// 步骤：准备一条持久原话和一封信 → 固定模型实收 → 按原回合逐件核对 Trace。
+void verify_mail_sources(const std::filesystem::path& data, bool restart) {
+    auto store = std::make_shared<app::MessageStore>(data);
+    const std::string original = "今天的安排是什么？";
+    if (restart) {
+        const auto envelope = app::user_envelope("enqueue",original,"previous",{3,7},1234);
+        store->put("desktop","previous-queue",envelope,{{"state","queued"}});
+    }
+    bool mixed = false;
+    app::Application host({},data/"empty",data,model::Backend{[&](const auto&,const model::Request& request) {
+        const auto& message = dfy::test::business_messages(request).back();
+        const auto envelope = Json::parse(message.content);
+        mixed = message.source==model::MessageSource::mailbox && !message.source_message &&
+            envelope.at("dialogue")==original && envelope.at("category")=="room.addressed" && !envelope.contains("channelMessage");
+        return model::Response{{model::Role::assistant,"收到。"}};
+    }},app::ApplicationRunConfig{.wake_for_room_address=false,.trace_directory=data/"trace"});
+    host.bind_messages(store,"current",nullptr);
+    const auto room = host.post_room_event(app::RoomEvent::addressed,"room","房间来信");
+    if (restart) {
+        const auto& queue = host.conversation().display().queue;
+        if (queue.size()!=1 || !host.resume_dialogue_queue(queue.front().message)) throw std::runtime_error("queue not recoverable");
+    } else host.main_messages()->terminal("direct",original);
+    drain(host);
+    const auto row = restart ? store->find("desktop","previous-queue") : store->find("terminal","direct");
+    if (!mixed || !row || row->receipt.at("state")!="accepted") throw std::runtime_error("mixed mail not received");
+    const auto run = host.conversation().display().turns.back().run;
+    bool human_dispatch=false, room_dispatch=false, queue_received=false;
+    app::read_trace(host.trace_file(),[&](const Json& event) {
+        if (event.at("kind")=="mail.received" && event.value("category","")=="dialogue.enqueue" &&
+            event.at("body")==original) queue_received=true;
+        if (event.at("kind")!="mail.dispatched" || event.at("session")!=run.session || event.at("run")!=run.sequence) return;
+        if (event.at("category")=="room.addressed") room_dispatch = event.at("message")==room.event.sequence && !event.contains("channelMessage");
+        if (event.at("body")==original) human_dispatch = event.at("category")== (restart ? "dialogue.enqueue" : "dialogue.text") &&
+            event.value("channelMessage","")==std::to_string(row->id);
+    });
+    if (!room_dispatch || !human_dispatch || (restart && !queue_received))
+        throw std::runtime_error(restart ? "restored queue has no original route and channel identity" : "mixed dialogue has no distinct channel identity");
+}
+
 // 在关闭 Trace 的真实应用上验证长历史、同文异号、追加实收和队列去向。
 // 步骤：提交并移除不同消息 → 等待实际带入与下一轮 → 超过显示保留窗口 → 清空上下文后核对独立历史。
 void verify(const std::filesystem::path& data) {
@@ -258,6 +299,8 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2) return 2;
         const auto root = std::filesystem::path(argv[1])/std::to_string(GetCurrentProcessId())/std::to_string(GetTickCount64());
+        verify_mail_sources(root/"restored-mail",true);
+        verify_mail_sources(root/"mixed-mail",false);
         verify(root/"long-history");
         verify_output(root/"output");
         verify_styles(root/"styles");

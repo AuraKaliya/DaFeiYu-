@@ -222,8 +222,8 @@ class Application {
     void advance_verification();
     // 经过同一直接对话信箱接纳并取出原话与真实信封号。
     std::pair<std::string,events::EventId> receive_dialogue(const std::string& text, const char* category);
-    // 从新收件或已经接收的队首原信启动主回合。
-    agent::TurnDiagnostics begin_dialogue(const std::string& text, events::EventId mail = {}, std::optional<std::int64_t> event_utc_ms = {},
+    // 队首可带本次进程收到的信封，重开档案后仍按原队列路线启动。
+    agent::TurnDiagnostics begin_dialogue(const std::string& text, std::optional<events::EventId> queued_mail, std::optional<std::int64_t> event_utc_ms = {},
         bool include_mail = true, std::uint64_t source_message = 0);
     // 在应用推进点核对前驱结果及实际退出，再从队首启动一个新回合。
     void advance_dialogue_queue();
