@@ -44,7 +44,7 @@ add_test(NAME app.replay_task COMMAND dfy_tool_verification_tests "$<TARGET_FILE
   "${PROJECT_BINARY_DIR}/tests/tool-verification-replay/$<CONFIG>" --capture app_task_reconnect)
 set_tests_properties(app.tool_verification app.replay_task PROPERTIES TIMEOUT 15)
 dfy_test_executable(dfy_task_memory_tests task_memory.cpp)
-target_sources(dfy_task_memory_tests PRIVATE task_execution_fixture.cpp task_resume.cpp tone_replay.cpp task_understanding_cases.cpp understanding_recall.cpp comparison_archive.cpp channel_observations.cpp task_memory_fixture.hpp)
+target_sources(dfy_task_memory_tests PRIVATE task_execution_fixture.cpp task_resume.cpp tone_replay.cpp task_understanding_cases.cpp understanding_recall.cpp comparison_archive.cpp comparison_clarification.cpp channel_observations.cpp task_memory_fixture.hpp)
 add_dependencies(dfy_task_memory_tests dfy_status_example dfy_tools_fixture dfy_freight_fixture dfy_museum_fixture)
 if(BUILD_CLI)
   add_dependencies(dfy_terminal_entry_fixture dfy_task_memory_tests)
@@ -88,6 +88,9 @@ set_tests_properties(app.comparison_paraphrases PROPERTIES TIMEOUT 120)
 add_test(NAME app.comparison_term_changes COMMAND dfy_task_memory_tests "$<TARGET_FILE_DIR:dfy_status_example>" "$<TARGET_FILE_DIR:dfy_tools_fixture>"
   "${PROJECT_SOURCE_DIR}/apps/host/tests/memory_recall/comparison_term_changes.jsonl" "${PROJECT_BINARY_DIR}/tests/comparison-term-changes/$<CONFIG>" --case-recall)
 set_tests_properties(app.comparison_term_changes PROPERTIES TIMEOUT 120)
+add_test(NAME app.comparison_clarification COMMAND dfy_task_memory_tests "$<TARGET_FILE_DIR:dfy_status_example>" "$<TARGET_FILE_DIR:dfy_tools_fixture>"
+  "${PROJECT_SOURCE_DIR}/apps/host/tests/memory_recall/comparison_clarification.jsonl" "${PROJECT_BINARY_DIR}/tests/comparison-clarification/$<CONFIG>" --case-clarification)
+set_tests_properties(app.comparison_clarification PROPERTIES TIMEOUT 60)
 add_test(NAME app.comparison_history_budget COMMAND dfy_task_memory_tests "$<TARGET_FILE_DIR:dfy_status_example>" "$<TARGET_FILE_DIR:dfy_tools_fixture>"
   "${PROJECT_SOURCE_DIR}/apps/host/tests/memory_recall/long_case_queries.jsonl" "${PROJECT_BINARY_DIR}/tests/comparison-history/$<CONFIG>" --long-case)
 set_tests_properties(app.comparison_history_budget PROPERTIES TIMEOUT 90)
