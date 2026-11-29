@@ -109,4 +109,4 @@ async function checkRestDll(server,actor,bot,guest,ask,root,legacy) {
   }
 }
 
-module.exports = {checkRestBaseline,checkRestDll};
+module.exports = {checkRestBaseline,checkRestDll,setBed};
