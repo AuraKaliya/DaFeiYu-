@@ -704,6 +704,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
       else if (r.skill === 'eat_bread') await eatBread(bot,world,inbox,job,args);
       else if (r.skill === 'craft') await craftPlanks(bot, args, check, result);
       else if (r.skill === 'place' || r.skill === 'fill_target') {
+        const readMode = () => world.placementMode(r.generation);
         if (args.sourceMessage !== undefined) {
           if (args.sourceMode === 'approach') {
             const source = inbox.get(r.generation, args.sourceMessage)?.sceneAtMessage;
@@ -715,8 +716,8 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
         if (r.skill === 'fill_target') {
           if (!Array.isArray(args.cells) || !args.cells.length || args.cells.length > 16) throw new Error('原目标方格不可用');
           const points = args.cells.map(cell => targetPoint(bot, cell));
-          await placeTarget(bot, points, blockType(bot, args.block), check, walk, result);
-        } else await placeBlock(bot, targetPoint(bot, args), blockType(bot, args.block), check, walk, result);
+          await placeTarget(bot, points, blockType(bot, args.block), check, walk, result,readMode);
+        } else await placeBlock(bot, targetPoint(bot, args), blockType(bot, args.block), check, walk, result,readMode);
       }
       else throw new Error('未知游戏能力');
       check();

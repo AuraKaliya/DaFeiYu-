@@ -10,6 +10,7 @@ function dayTick(time) {
 // 步骤：划定地图与出生代次 → 分别接收服端状态 → 按当前维度读取末次报告 → 关闭时释放监听。
 function trackWorldConditions(bot, now = () => Math.floor(performance.now())) {
   let pendingMap = false, generation = null;
+  let mode = null, modeRevision = 0;
   const readings = new Map();
   // 只记录当前或即将出生的地图，不借用客户端默认时间、降雨或雷暴值。
   function record(key,source,fields) {
@@ -25,8 +26,17 @@ function trackWorldConditions(bot, now = () => Math.floor(performance.now())) {
     if (Number.isFinite(packet.tick_rate) && packet.tick_rate > 0 && typeof packet.is_frozen === 'boolean')
       record('ticking','set_ticking_state',{targetTicksPerSecond:packet.tick_rate,frozen:packet.is_frozen});
   };
+  // 权限只沿真实模式包更新；重复播报相同模式不会遮盖曾切出再切回的经历。
+  function recordMode(value,source) {
+    if (!pendingMap && !generation) return;
+    const names = ['survival','creative','adventure','spectator'];
+    const name = Number.isInteger(value) ? names[value] : value;
+    if (!mode || !names.includes(name) || name !== mode.value) ++modeRevision;
+    mode = names.includes(name) ? {value:name,source,revision:modeRevision,sampledAtMs:now()} : null;
+  }
   // 降雨起止和渐变强度分开记录，主世界的天气消息不用于推定脚下生物群系的降水。
   function weather({reason,gameMode}) {
+    if (reason === 3 || reason === 'change_game_mode') { recordMode(gameMode,'change_game_mode'); return; }
     if (bot.game?.dimension !== 'overworld') return;
     const name = ({1:'start_raining',2:'stop_raining',7:'rain_level_change',8:'thunder_level_change'})[reason] ?? reason;
     if (name === 'start_raining' || name === 'stop_raining') record('rain',name,{active:name === 'start_raining'});
@@ -36,13 +46,17 @@ function trackWorldConditions(bot, now = () => Math.floor(performance.now())) {
   const packets = [['update_time',time],['set_ticking_state',ticking],['game_state_change',weather]];
   for (const [event,listener] of packets) bot._client?.on(event,listener);
   // 离场后拒绝新采样，直到收到下一张地图或完成一次新出生。
-  function clear() { generation = null; pendingMap = false; readings.clear(); }
+  function clear() { generation = null; pendingMap = false; mode = null; ++modeRevision; readings.clear(); }
   return {
     // 每个登录或重生包都使旧地图失效，包括同一类型的另一张地图。
-    map() { clear(); pendingMap = true; },
+    map(packet,source) { clear(); pendingMap = true; recordMode(packet.worldState?.gamemode,source); },
     // 将出生前暂存的本图包绑定到新代次；没有新地图包的重复出生会清除旧采样。
-    spawn(next) { if (!pendingMap) readings.clear(); generation = next; pendingMap = false; },
+    spawn(next) { if (!pendingMap) clear(); generation = next; pendingMap = false; },
     clear,
+    // 仅交付同代服务端权限与客户端实际模式一致的样本，丢失其中任一侧时保持未知。
+    mode(scope) {
+      return scope && scope === generation && mode && mode.value === bot.game?.gameMode ? {...mode} : {value:'unknown'};
+    },
     // 返回各来源自己的采样时刻与区域覆盖，查询时不外推时间或当地天气。
     read(id,scope,actor,level) {
       const dimension = bot.game?.dimension;

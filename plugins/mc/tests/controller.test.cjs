@@ -6,6 +6,34 @@ const { test } = require('node:test');
 const { controllerLease } = require('../bridge/controller.cjs');
 const { openBridge, pipeName } = require('../bridge/pipe.cjs');
 
+// 通过实际命名管道提交一帧，明确断开的拒绝结果。
+// 步骤：连接 → 写入完整帧 → 读取回执或无回包拒绝。
+async function exchange(channel,key,method,arguments_,id = method) {
+  const socket = createConnection(pipeName(channel));
+  let response = '';
+  await once(socket,'connect');
+  socket.end(JSON.stringify({version:1,id,key,method,...arguments_})+'\n');
+  try { for await (const chunk of socket) response += chunk; }
+  catch (error) { if (error.code !== 'ECONNRESET') throw error; }
+  return response ? JSON.parse(response) : null;
+}
+
+// 同一原工作可给旧 DLL 提供浅层数量读回，版本化读口保留每一次生存模式来源，互不改写。
+test('old and guarded fill receipts share outcomes with different depth limits', async () => {
+  const channel = randomUUID(), key = '1'.repeat(64), context = {generation:randomUUID(),order:3,controller:'c'.repeat(32)};
+  const sample = {value:'survival',revision:3,source:'login',sampledAtMs:2};
+  const cell = {x:2,y:90,z:0,status:'placed',material:{before:6,after:5,mode:{start:sample,latest:sample}}};
+  const receipt = {...context,skill:'fill_target',exited:true,result:{status:'done',cells:[cell]}};
+  const bridge = await openBridge(channel,{close(){}},null,key,{partner:{call:() => receipt},close(){}});
+  const read = skill => exchange(channel,key,'partner.receipt',{context,skill,arguments:{}},'work');
+  try {
+    const old = (await read('fill_target')).action;
+    assert.deepEqual(old.result.cells[0].material,{before:6,after:5,revision:3});
+    assert.deepEqual((await read('survival_fill_target')).action,receipt);
+    assert.equal(receipt.result.cells[0].material.mode.start.source,'login');
+  } finally { await bridge.close(); }
+});
+
 // 用同一个私有读口竞争角色，原工作完成前保留旧实例及回执。
 // 步骤：读取和登记 → 退出时等待原工作 → 新实例接管并重试旧释放。
 test('a scoped detach waits for work and cannot release the next controller', async t => {
@@ -35,17 +63,7 @@ test('a scoped detach waits for work and cannot release the next controller', as
     // 桥接级接管始终独立于普通控制权交接。
     execution() { return { mode: 'partner', state: globallyReleased ? 'released' : 'ready' }; },
   });
-  // 通过实际命名管道提交一帧，明确断开的拒绝结果。
-  // 步骤：连接 → 写入完整帧 → 读取回执或无回包拒绝。
-  async function query(method, arguments_, id = method) {
-    const socket = createConnection(pipeName(channel));
-    let response = '';
-    await once(socket, 'connect');
-    socket.end(JSON.stringify({ version: 1, id, key, method, ...arguments_ }) + '\n');
-    try { for await (const chunk of socket) response += chunk; }
-    catch (error) { if (error.code !== 'ECONNRESET') throw error; }
-    return response ? JSON.parse(response) : null;
-  }
+  const query = (method,args,id) => exchange(channel,key,method,args,id);
   // 查看属于该实例的已读状态和控制就绪。
   const listen = controller => query('partner.listen', { generation, after: 0, controller });
   // 用相同短号检验新旧实例的工作回执各自独立。

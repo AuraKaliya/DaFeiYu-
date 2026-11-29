@@ -28,7 +28,7 @@ function pairChat(guest, companion) {
 
 // 在内存回环世界测试实体落地，游戏客户端、角色桥接、DLL 与固定模型均走正式入口。
 // 步骤：启动独立双角色并配对 → 服务端布置碰撞面 → 玩家逐轮询问 → 核对实收与业务回执后关闭。
-async function run(exe, pkg, temp) {
+async function run(exe, pkg, temp, scenario = '', alternateBridge) {
   assert.ok(exe && pkg && temp && fs.existsSync(exe) && fs.existsSync(pkg),'需要已构建的固定模型宿主、MC 插件目录和独立证据目录');
   fs.mkdirSync(temp,{recursive:true});
   const root = fs.mkdtempSync(path.join(temp,'run-'));
@@ -58,7 +58,9 @@ async function run(exe, pkg, temp) {
     fs.writeFileSync(path.join(settings,'settings.json'),JSON.stringify({channel:config.channel,bridgeKey:config.bridgeKey}));
     const bridgeFile = path.join(root,'bridge.json');
     fs.writeFileSync(bridgeFile,JSON.stringify(config));
-    session = await launch(bridgeFile);
+    const dllPlacement = scenario.startsWith('placement-dll-');
+    const start = dllPlacement && alternateBridge ? require(path.resolve(alternateBridge,'start.cjs')).launch : launch;
+    session = await start(bridgeFile);
     const bot = session.bot, replies = [], receipts = [], effectReceipts = [], mealReceipts = [], conditionsReceipts = [];
     guest.on('messagestr',text => replies.push(text));
     bot.on('partnerSkillExit',e => {
@@ -70,7 +72,11 @@ async function run(exe, pkg, temp) {
     const companion = await until(() => bot.entity && bot.players.DfyGuestCheck &&
       server.players.find(p => p.username === 'DfyCompanion'),'双角色进入同一地图',30000);
     pairChat(server.players.find(p => p.uuid === guest.player.uuid),companion);
-    host = spawn(exe,[pkg,root,'--vitals-probe'],{stdio:['ignore','pipe','inherit'],windowsHide:true});
+    if (scenario === 'placement') {
+      await require('./loopback-placement.cjs').checkPlacement(server,companion,bot,guest,config,root);
+      return;
+    }
+    host = spawn(exe,[pkg,root,dllPlacement ? '--placement-policy-probe' : '--vitals-probe'],{stdio:['ignore','pipe','inherit'],windowsHide:true});
     hostExit = once(host,'close');
     lines = createInterface({input:host.stdout});
     let listening = false, settled = 0;
@@ -85,6 +91,17 @@ async function run(exe, pkg, temp) {
       guest.chat(question);
       await until(() => settled === order && replies.slice(firstReply).includes(answer),'玩家实收游戏答复：'+answer);
       return {order,question,answer};
+    }
+    // 等待正式宿主自行结算并关闭，混合版本与普通验收采用相同的退出条件。
+    async function stopHost() {
+      fs.writeFileSync(path.join(root,'stop'),'');
+      await until(() => host.exitCode !== null,'固定模型宿主关闭');
+      assert.equal(host.exitCode,0);
+    }
+    if (dllPlacement) {
+      await require('./loopback-placement.cjs').checkPlacementDll(server,companion,bot,guest,ask,root,pkg,scenario,alternateBridge);
+      await stopHost();
+      return;
     }
     const cases = [
       {x:0.5,y:90,question:'你现在踩着什么方块？',answer:'我脚底接触的是石头。',blocks:['stone']},
@@ -124,9 +141,7 @@ async function run(exe, pkg, temp) {
       return {...turn,work:e.work,environment:e.result.environment};
     });
     fs.writeFileSync(path.join(root,'conditions.json'),JSON.stringify({version:bot.version,conditions},null,2));
-    fs.writeFileSync(path.join(root,'stop'),'');
-    await until(() => host.exitCode !== null,'固定模型宿主关闭');
-    assert.equal(host.exitCode,0);
+    await stopHost();
   } finally {
     if (host && host.exitCode === null) host.kill();
     if (hostExit) await hostExit;

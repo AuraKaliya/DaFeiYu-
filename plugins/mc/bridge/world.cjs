@@ -19,12 +19,13 @@ function observeWorld(bot) {
   const enter = () => { generation = randomUUID(); conditions.spawn(generation); spawnMaps.clear(); signal(); };
   const leave = () => { generation = null; spawnMaps.clear(); };
   // 从服务端出生信息读取实际地图名，区分同维度类型的不同地图。
-  const readLevel = packet => { level = packet.worldState?.name || null; conditions.map(); };
+  const readLevel = (packet, source = 'respawn') => { level = packet.worldState?.name || null; conditions.map(packet,source); };
   // 新登录隔离上一条连接，即使两个服务器选用了相同的地图名。
-  const login = packet => { maps.clear(); readLevel(packet); };
+  const login = packet => { maps.clear(); readLevel(packet,'login'); };
+  const respawn = packet => readLevel(packet,'respawn');
   const disconnect = () => { leave(); conditions.clear(); maps.clear(); level = null; };
   bot._client?.on('login', login);
-  bot._client?.on('respawn', readLevel);
+  bot._client?.on('respawn', respawn);
   bot.on('spawn', enter);
   bot.on('respawn', leave);
   bot.on('end', disconnect);
@@ -39,6 +40,8 @@ function observeWorld(bot) {
     conditions(id,scope) {
       return conditions.read(id,scope === generation ? scope : null,bot.player?.uuid,level);
     },
+    // 供普通放置在走位、选物及逐格发包前重新核对本次出生的游戏模式。
+    placementMode(scope) { return conditions.mode(scope === generation ? scope : null); },
     // 为同一连接到过的地图提供可复用的对象身份。
     // 步骤：核对出生和维度 → 或按地图名、或按本次出生保留独立身份。
     space() {
@@ -65,7 +68,7 @@ function observeWorld(bot) {
       conditions.close();
       disconnect();
       bot._client?.removeListener('login', login);
-      bot._client?.removeListener('respawn', readLevel);
+      bot._client?.removeListener('respawn', respawn);
       bot.removeListener('spawn', enter);
       bot.removeListener('respawn', leave);
       bot.removeListener('end', disconnect);

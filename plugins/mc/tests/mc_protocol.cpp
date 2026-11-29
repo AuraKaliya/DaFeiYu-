@@ -248,6 +248,33 @@ void conditions_protocol() {
     command["arguments"]["mode"] = "vitals"; rejects(read);
 }
 
+// 验证新宿主不能接受创造零耗料、返回生存后的新修订或没有模式来源的“放置成功”。
+void survival_placement_protocol() {
+    const std::string world = "00112233-4455-6677-8899-aabbccddeeff", controller(32,'b');
+    const Json context{{"generation",world},{"order",3}}, point{{"x",2},{"y",90},{"z",0}};
+    Json args = point; args["block"] = "dirt";
+    const auto request = Json{{"context",context},{"arguments",args}}.dump();
+    const dfy::mc::BridgeConfig config{"channel",std::string(64,'a'),controller};
+    if (Json::parse(dfy::mc::partner_request("partner.begin","work",config,"place",request)).at("skill") != "survival_place" ||
+        Json::parse(dfy::mc::partner_request("partner.begin","work",config,"fill_target",request)).at("skill") != "survival_fill_target" ||
+        !dfy::mc::placement_policy_reply(R"({"version":1,"id":"work","policy":"survival_material_v1"})","work") ||
+        dfy::mc::placement_policy_reply(R"({"version":1,"id":"work","policy":"other"})","work"))
+        throw std::runtime_error("placement dispatch lost the guarded protocol");
+    Json block = point; block["block"] = "dirt";
+    Json action = context; action.update(Json{{"skill","place"},{"controller",controller},{"exited",true}});
+    Json frame{{"version",1},{"id","work"},{"action",action}};
+    const Json start{{"value","survival"},{"source","login"},{"revision",1},{"sampledAtMs",2}};
+    auto& result = frame["action"]["result"] = {{"status","done"},{"placed",true},{"placementAttempted",true},
+        {"blocks",Json::array({block})},{"placementMode",{{"start",start},{"latest",start}}},{"materialBefore",6},{"materialAfter",6}};
+    const auto read = [&] { return dfy::mc::partner_reply(frame.dump(),"work",controller,"place",request); };
+    rejects(read);
+    result["materialAfter"] = 5;
+    if (!read().placement_verified) throw std::runtime_error("survival placement and material debit lost");
+    result["placementMode"]["latest"]["revision"] = 3; rejects(read);
+    result["placementMode"]["latest"] = start; result["placementMode"]["latest"]["value"] = "creative"; rejects(read);
+    result.erase("placementMode"); rejects(read);
+}
+
 // 回放进食工作从已提交到部分及完整证据的回执，拒绝未同时核实的成功结果。
 void meal_protocol() {
     const std::string world = "00112233-4455-6677-8899-aabbccddeeff", controller(32,'c');
@@ -802,6 +829,7 @@ int main() {
         handoff_protocol();
         vitals_protocol();
         conditions_protocol();
+        survival_placement_protocol();
         meal_protocol();
         const auto source = Json{{"generation","00112233-4455-6677-8899-aabbccddeeff"},{"order",2}};
         const auto config = dfy::mc::configured_bridge(Json{{"channel","test"},{"bridgeKey",std::string(64,'a')}}.dump());
@@ -871,10 +899,12 @@ int main() {
         receipt["action"]["order"] = 1;
         rejects([&] { dfy::mc::partner_reply(receipt.dump(),"work",config.controller,"collect",envelope); });
         const auto placement = Json{{"context",source},{"arguments",{{"block","minecraft:oak_door"},{"x",1},{"y",-60},{"z",3}}}}.dump();
+        const Json survival{{"value","survival"},{"revision",1},{"source","login"},{"sampledAtMs",2}};
+        const Json mode{{"start",survival},{"latest",survival}};
         action = source;
         action["controller"] = config.controller;
         action.update(Json{{"skill","place"},{"exited",true},{"result",{{"status","interrupted"},{"placementAttempted",true},
-            {"placed",true},{"blocks",Json::array({{{"block","oak_door"},{"x",1},{"y",-60},{"z",3},{"half","lower"}},
+            {"placed",true},{"placementMode",mode},{"materialBefore",1},{"materialAfter",0},{"blocks",Json::array({{{"block","oak_door"},{"x",1},{"y",-60},{"z",3},{"half","lower"}},
                 {{"block","oak_door"},{"x",1},{"y",-59},{"z",3},{"half","upper"}}})}}}});
         receipt["action"] = action;
         const auto placed = dfy::mc::partner_reply(receipt.dump(),"work",config.controller,"place",placement);
@@ -895,15 +925,19 @@ int main() {
         auto blocked = first;
         blocked.update(Json{{"before","air"},{"block","air"},{"status","blocked"},{"reasonCode","no_support"}});
         auto complete = second;
-        complete.update(Json{{"before","air"},{"block","dirt"},{"status","placed"}});
+        complete.update(Json{{"before","air"},{"block","dirt"},{"status","placed"},{"material",{{"mode",mode},{"before",1},{"after",0}}}});
         auto change = second;
         change.update(Json{{"before","air"},{"after","dirt"}});
         action = source;
         action["controller"] = config.controller;
         action.update(Json{{"skill","fill_target"},{"exited",true},{"result",{{"status","blocked"},{"placementAttempted",true},
             {"sourceMessage",1},{"taskRevision",2},{"cells",Json::array({blocked,complete})},{"changes",Json::array({change})}}}});
+        action["result"]["placementMode"] = mode;
         receipt["action"] = action;
         if (!dfy::mc::partner_reply(receipt.dump(),"work",config.controller,"fill_target",fill).changed) return 1;
+        receipt["action"]["result"]["cells"][1]["material"]["after"] = 1;
+        rejects([&] { dfy::mc::partner_reply(receipt.dump(),"work",config.controller,"fill_target",fill); });
+        receipt["action"] = action;
         receipt["action"]["result"]["cells"][0]["x"] = 2;
         rejects([&] { dfy::mc::partner_reply(receipt.dump(),"work",config.controller,"fill_target",fill); });
         receipt["action"] = action;
