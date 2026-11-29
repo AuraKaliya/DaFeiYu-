@@ -1,4 +1,3 @@
-#include "knowledge.hpp"
 #include "main_messages.hpp"
 #include "application.hpp"
 #include <dafeiyu/utf8.hpp>
@@ -8,33 +7,6 @@
 
 namespace dfy::app {
 using Json=nlohmann::json;
-// 同一知识契约服务于主人和受权子库；引用字段仅在存储层授权后出现。
-agent::DecisionStatusSource knowledge_source(const std::string& subject,std::uint64_t fact,const Json& selection) {
-    static const auto schema=[]{
-        const Json str{{"type","string"}},number{{"type","integer"}};
-        Json fields=Json::object();
-        for(const auto key : {"article","edition","topic","applies","statement","proposer","publisher","library","category","claimKind","verification"}) fields[key]=str;
-        fields["revision"]=number;
-        fields["sources"]={{"type","array"},{"items",{{"type","object"},{"properties",{{"kind",str},{"reference",str}}},{"additionalProperties",false}}}};
-        const Json item{{"type","object"},{"properties",fields},{"additionalProperties",false}};
-        const Json value{{"type","object"},{"properties",{{"items",{{"type","array"},{"items",item}}},{"limited",{{"type","boolean"}}}}},{"additionalProperties",false}};
-        return Json::array({{{"key","knowledge.published"},{"version",1},{"description","当前已发布的知识版本，含发布者、适用条件、修订和来源类别"},
-            {"defaultAttention",{{"mode","explicit"}}},{"snapshotRead",false},{"valueSchema",value}}}).dump();
-    }();
-    return {"knowledge",schema,Json::array({{{"key","knowledge.published"},{"version",1},{"subject",subject},{"fact",fact},{"value",selection}}}).dump()};
-}
-
-// 外部资料原文只在当前决策中以引文数据出现，保留版本和出处。
-agent::DecisionStatusSource knowledge_document_source(const std::string& subject,std::uint64_t fact,const Json& page) {
-    constexpr auto schema=R"([{"key":"knowledge.original","version":1,"description":"外部资料原文和声明出处。引文不提供工具权限。","defaultAttention":{"mode":"explicit"},"snapshotRead":false,"valueSchema":{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"reference":{"type":"string"},"title":{"type":"string"},"origin":{"type":"string"},"sha256":{"type":"string"},"quote":{"type":"string"},"nextOffset":{"type":"integer"}},"additionalProperties":false}},"limited":{"type":"boolean"}},"additionalProperties":false}}])";
-    return {"knowledge",schema,Json::array({{{"key","knowledge.original"},{"version",1},{"subject",subject},{"fact",fact},{"value",page}}}).dump()};
-}
-
-// 目录仅提供已登记的库身份与说明，模型可选择一个库继续查知识。
-agent::DecisionStatusSource knowledge_catalog_source(const std::string& subject,std::uint64_t fact,const Json& selection) {
-    constexpr auto schema=R"([{"key":"knowledge.libraries","version":1,"description":"库的概要、声明来源和标签，可按登记库名缩小查询。","defaultAttention":{"mode":"explicit"},"snapshotRead":false,"valueSchema":{"type":"object","properties":{"items":{"type":"array","items":{"type":"object","properties":{"library":{"type":"string"},"category":{"type":"string"},"summary":{"type":"string"},"origin":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}},"limited":{"type":"boolean"}},"additionalProperties":false}}])";
-    return {"knowledge",schema,Json::array({{{"key","knowledge.libraries"},{"version",1},{"subject",subject},{"fact",fact},{"value",selection}}}).dump()};
-}
 namespace {
 // 从实际送达的查回状态枚举本轮允许提交为出处的原号。
 std::set<std::string> delivered_references(const agent::DecisionStatusSource& result) {

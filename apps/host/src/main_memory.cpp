@@ -3,6 +3,7 @@
 #include "knowledge.hpp"
 #include "application.hpp"
 #include <algorithm>
+#include <tuple>
 #include <utility>
 
 namespace dfy::app {
@@ -242,14 +243,11 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
         Json result;
         agent::DecisionStatusSource source;
         if (document) {
-            result = store_->knowledge_document_page(topics.front(),offset);
-            source = knowledge_document_source(topics.front()+"/"+std::to_string(offset),turn,result);
+            std::tie(result,source) = read_knowledge_document(*store_,topics.front(),offset,turn);
         } else if (view=="knowledge_catalog") {
-            result = store_->search_knowledge_catalog(topics,take);
-            source = knowledge_catalog_source(profile,turn,result);
+            std::tie(result,source) = read_knowledge_catalog(*store_,topics,take,turn);
         } else if (view=="knowledge") {
-            result = store_->search_knowledge(topics,take,0,false,nullptr,library);
-            source = knowledge_source(profile,turn,result);
+            std::tie(result,source) = read_published_knowledge(*store_,topics,take,library,turn);
         } else if (view=="themes") {
             result = store_->search_memory_themes(topics,take);
             source = theme_source(profile,turn,result);

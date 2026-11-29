@@ -1,5 +1,6 @@
 #pragma once
 #include "comparison_tag.hpp"
+#include "owner_knowledge_reader.hpp"
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -31,14 +32,14 @@ enum class IdleQueue : unsigned {cross_tool,tool_family,letter_digest};
 constexpr IdleQueue following_queue(IdleQueue queue) {return static_cast<IdleQueue>((static_cast<unsigned>(queue)+1)%3);}
 
 // 每个数据目录拥有一个跨启动的主会话，原文与有序投递回执在同一库内提交。
-class MessageStore {
+class MessageStore : private OwnerKnowledgeReader {
   public:
     // 打开系统 SQLite，事务内初始化首次使用的数据结构与逻辑会话号。
     explicit MessageStore(const std::filesystem::path& profile);
     // 在最后一个使用者释放后关闭数据库连接。
     ~MessageStore();
     // 返回已写入此目录且跨启动稳定的逻辑会话标识。
-    const std::string& conversation() const noexcept;
+    const std::string& conversation() const noexcept override;
     // 按来源和稳定提交身份读取原文与最新回执。
     std::optional<StoredMessage> find(std::string_view source, std::string_view submission) const;
     // 原命令轮询只读取小份最新回执，不提取消息正文。
@@ -98,14 +99,16 @@ class MessageStore {
     // 审阅指定库或浏览当前档案中一页已登记的知识库。
     nlohmann::json knowledge_libraries(std::string_view library) const;
     // 按主题、库名、来源或标签查找少量库的登记说明。
-    nlohmann::json search_knowledge_catalog(const std::vector<std::string>& topics,unsigned count) const;
+    nlohmann::json search_knowledge_catalog(const std::vector<std::string>& topics,unsigned count) const override;
+    // 主人读口固定受众，共用发布版、来源和撤权检查。
+    nlohmann::json owner_knowledge(const std::vector<std::string>& topics,unsigned count,std::string_view library) const override;
     // 本档案保存外部文件的不可变快照，返回版本化原件号。
     nlohmann::json import_knowledge_document(std::string_view id,std::string_view version,const std::string& title,
         const std::string& origin,const std::string& body);
     // 只给主人按完整编号返回仍有权查阅的原件。
     nlohmann::json inspect_knowledge_document(const std::string& reference) const;
     // 按当前授权和完整版本号生成一页外部原件证据。
-    nlohmann::json knowledge_document_page(const std::string& reference,std::size_t offset) const;
+    nlohmann::json knowledge_document_page(const std::string& reference,std::size_t offset) const override;
     // 停用外部原件并推进授权修订，使引用它的版本一并退出检索。
     bool withdraw_knowledge_document(const std::string& reference);
     // 在同一事务校验当前版本及全部原件后发布或撤下，变更只由管理入口发起。
@@ -118,8 +121,8 @@ class MessageStore {
     // 管理入口读取版本清单或可审阅的具体草案。
     nlohmann::json inspect_knowledge(const std::string& article,const std::string& edition) const;
     // 核实当前发布状态、源权限及目标受众后按主题投影，内部保留撤权依赖。
-    nlohmann::json search_knowledge(const std::vector<std::string>& topics,unsigned count,std::int64_t child=0,bool outward=false,
-        std::vector<std::string>* dependencies=nullptr,std::string_view library="") const;
+    nlohmann::json search_knowledge(const std::vector<std::string>& topics,unsigned count,std::int64_t child,bool outward,
+        std::vector<std::string>* dependencies,std::string_view library="") const;
     // 登记不可变的比较对象、观测量、单位、适用条件及比较口径。
     void define_case(const std::string& name,const nlohmann::json& scope);
     // 为比较维护主人认可的检索别名，原范围与出处保持稳定。

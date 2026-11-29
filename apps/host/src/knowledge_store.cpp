@@ -467,6 +467,11 @@ Json MessageStore::inspect_knowledge(const std::string& article,const std::strin
     return result;
 }
 
+// 主人查询固定为本档案的私聊读权，发布版本与子会话共用同一套来源复核。
+Json MessageStore::owner_knowledge(const std::vector<std::string>& topics,unsigned count,std::string_view library) const {
+    return search_knowledge(topics,count,0,false,nullptr,library);
+}
+
 // 仅投影当前已发布且全部原件仍获准的版本。子库接收发布文本和来源类别，原件号保留给主人。
 Json MessageStore::search_knowledge(const std::vector<std::string>& topics,unsigned count,std::int64_t child,bool outward,
     std::vector<std::string>* dependencies,std::string_view library) const {

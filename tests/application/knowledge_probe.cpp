@@ -4,9 +4,12 @@
 #include <dafeiyu/digest.hpp>
 #include <fstream>
 #include <sstream>
+#include <type_traits>
 
 namespace dfy::tests {
 using task_memory::require;
+// 一般持有档案的调用者不能取得仅授权给主聊天的知识读口。
+static_assert(!std::is_convertible_v<app::MessageStore*,const app::OwnerKnowledgeReader*>);
 // 使用实际接收的原件号，保留语料中独立指定的错误身份。
 std::string KnowledgeProbe::resolve(const std::string& alias) const {
     const auto found=references.find(alias); return found==references.end() ? alias : found->second;
