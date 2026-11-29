@@ -109,6 +109,8 @@ model::Response KnowledgeProbe::answer(const model::Request& input) {
             const auto& page=found->at("value").at("items");
             const auto& spec=row.at("openSource"),&item=page.at(0);
             const auto original=spec.at("text").get<std::string>()+std::string(spec.value("padding",0u),'x');
+            require(found->at("subject")==resolve(spec.at("ref"))+"/"+std::to_string(document_text.size()),
+                "source evidence lost its document or byte offset");
             require(page.size()==1 && page.dump().size()<=2048 && item.at("reference")==resolve(spec.at("ref")) &&
                 item.at("title")==spec.at("title") && item.at("origin")==spec.at("origin") && item.at("sha256")==platform::sha256(original),"wrong document evidence");
             document_text+=item.at("quote").get<std::string>();

@@ -186,6 +186,7 @@ std::unique_ptr<agent::ToolWork> MainMessages::consider_memory(const agent::Tool
 }
 
 // 按实际受众和本轮额度签发检索，允许浅层引用进入同回合的深查。
+// 步骤：核对当轮来源及续读资格 → 按视图取件并签发同一页来源 → 发布证据并交付简要回执。
 std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolInvocation& call) {
     if (!owner_memory_turn_ || tone_read_)
         return memory_receipt({{"state","unavailable"}},agent::ToolEffect::not_applied,false);
@@ -232,34 +233,56 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
             search_step_=call.attempt.step.sequence;
             return memory_receipt({{"state","ready"},{"count",1},{"limited",false}},agent::ToolEffect::not_applied);
         }
-        auto result = document ? store_->knowledge_document_page(topics.front(),offset) :
-            view=="knowledge_catalog" ? store_->search_knowledge_catalog(topics,take) :
-            view=="themes" ? store_->search_memory_themes(topics,take) :
-            page_text ? store_->recent_original(topics.front(),offset) :
-            view=="observations" ? store_->compare_observations(topics) :
-            view=="comparisons" ? store_->search_cases(topics,take,offset) :
-            view=="knowledge" ? store_->search_knowledge(topics,take,0,false,nullptr,library) : view=="letters" ? store_->search_letters(topics,take,offset) :
-            view=="understanding" ? store_->search_understandings(topics,take,offset) :
-            view=="tasks" ? store_->search_tasks(topics,take,offset) :
-            own ? store_->search_experience(topics,take,view) : store_->search_memory(topics,take,view);
-        if (result.is_null()) result={{"items",Json::array()},{"limited",false}};
-        if (exact_text && !page_text && result.at("items").empty()) {
-            auto original=store_->recent_original(topics.front());
-            if (!original.is_null()) result=std::move(original);
+        // 每个视图在同一分支取回获准材料并签发来源，工具回执共用该页的数量和限制。
+        const auto turn = call.attempt.step.run.sequence;
+        const auto& profile = store_->conversation();
+        Json result;
+        agent::DecisionStatusSource source;
+        if (document) {
+            result = store_->knowledge_document_page(topics.front(),offset);
+            source = knowledge_document_source(topics.front()+"/"+std::to_string(offset),turn,result);
+        } else if (view=="knowledge_catalog") {
+            result = store_->search_knowledge_catalog(topics,take);
+            source = knowledge_catalog_source(profile,turn,result);
+        } else if (view=="knowledge") {
+            result = store_->search_knowledge(topics,take,0,false,nullptr,library);
+            source = knowledge_source(profile,turn,result);
+        } else if (view=="themes") {
+            result = store_->search_memory_themes(topics,take);
+            source = theme_source(profile,turn,result);
+        } else if (view=="observations") {
+            result = store_->compare_observations(topics);
+            source = observation_source(turn,result);
+        } else if (view=="comparisons") {
+            result = store_->search_cases(topics,take,offset);
+            source = case_source(turn,result);
+        } else if (view=="letters") {
+            result = store_->search_letters(topics,take,offset);
+            source = letter_source(turn,result);
+        } else if (view=="understanding") {
+            result = store_->search_understandings(topics,take,offset);
+            source = understanding_source(turn,result);
+        } else if (view=="tasks") {
+            result = store_->search_tasks(topics,take,offset);
+            source = task_source(turn,result);
+        } else if (own) {
+            result = store_->search_experience(topics,take,view);
+            source = experience_source(turn,result);
+        } else if (page_text) {
+            result = store_->recent_original(topics.front(),offset);
+            if (result.is_null()) result = {{"items",Json::array()},{"limited",false}};
+            source = matches_source(topics.front()+"/"+std::to_string(offset),turn,result);
+        } else {
+            result = store_->search_memory(topics,take,view);
+            if (exact_text && result.at("items").empty()) {
+                auto original = store_->recent_original(topics.front());
+                if (!original.is_null()) result = std::move(original);
+            }
+            source = matches_source(profile,turn,result);
         }
+
         const auto size = result.at("items").size();
-        search_result_ = document ? knowledge_document_source(topics.front()+"/"+std::to_string(offset),call.attempt.step.run.sequence,result) :
-            view=="knowledge_catalog" ? knowledge_catalog_source(store_->conversation(),call.attempt.step.run.sequence,result) :
-            view=="themes" ? theme_source(store_->conversation(),call.attempt.step.run.sequence,result) :
-            view=="observations" ? observation_source(call.attempt.step.run.sequence,result) :
-            view=="comparisons" ? case_source(call.attempt.step.run.sequence,result) :
-            view=="knowledge" ? knowledge_source(store_->conversation(),call.attempt.step.run.sequence,result) :
-            view=="letters" ? letter_source(call.attempt.step.run.sequence,result) :
-            view=="understanding" ? understanding_source(call.attempt.step.run.sequence,result) :
-            view=="tasks" ? task_source(call.attempt.step.run.sequence,result) :
-            own ? experience_source(call.attempt.step.run.sequence,result) :
-            matches_source(page_text ? topics.front()+"/"+std::to_string(offset) : store_->conversation(),
-                call.attempt.step.run.sequence,result);
+        search_result_ = std::move(source);
         search_step_ = call.attempt.step.sequence;
         return memory_receipt({{"state",size ? "ready" : result.value("ambiguous",false) ? "ambiguous" : result.at("limited")==true ? "limited" : "no_match"},
             {"count",size},{"limited",result.at("limited")}},agent::ToolEffect::not_applied);
