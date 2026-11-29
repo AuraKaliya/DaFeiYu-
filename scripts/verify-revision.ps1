@@ -1,4 +1,4 @@
-# 从给定提交单独检出源码，执行项目预设的全量离线测试并留下可核对的证据。
+﻿# 从给定提交单独检出源码，执行项目预设的全量离线测试并留下可核对的证据。
 # 步骤：固定 Git 对象 → 在新目录配置与构建 → 对照登记清单和 JUnit → 保存分阶段结果。
 param(
     [string]$Revision = 'HEAD',
@@ -33,9 +33,15 @@ function Invoke-CheckStage([string]$Name,[string]$Command,[string[]]$Arguments,[
     $summary.stages[$Name] = $item
     Write-Output "[$Name] $run"
     try {
-        & $Command @Arguments > (Join-Path $run $Log) 2> (Join-Path $run "$Name.stderr.log")
-        $item.exitCode = $LASTEXITCODE
-        if ($LASTEXITCODE -ne 0) { throw "$Name 退出码 $LASTEXITCODE，见 $run" }
+        $program = (Get-Command $Command -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+        # Windows PowerShell 将原生 stderr 转成错误流；Git 进度及 CMake 警告由进程退出码判定。
+        $previousPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            & $program @Arguments > (Join-Path $run $Log) 2> (Join-Path $run "$Name.stderr.log")
+            $item.exitCode = $LASTEXITCODE
+        } finally { $ErrorActionPreference = $previousPreference }
+        if ($item.exitCode -ne 0) { throw "$Name 退出码 $($item.exitCode)，见 $run" }
     } finally { $item.finished = [DateTimeOffset]::Now.ToString('o') }
 }
 
