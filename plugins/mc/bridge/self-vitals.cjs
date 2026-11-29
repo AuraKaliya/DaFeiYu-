@@ -46,12 +46,16 @@ function trackSelfVitals(bot, currentGeneration, now = () => Math.floor(performa
     return { generation, entity: bot.entity, entityId: bot.entity.id, actor: bot.player.uuid, dimension: bot.game.dimension,
       reading: { state: 'sampled', sampledAtMs: now(), ...reading } };
   }
+  // 仅活着、已启用物理且处于徒步状态时才能把物理刻归给本人。
+  function hasOwnPhysics() {
+    return !bot.vehicle && bot.isAlive !== false && bot.physicsEnabled !== false;
+  }
   // 同一客户端物理刻读取接地标记和垂直速度，个别字段缺失时分别保留未知。
   function onPhysicsTick() {
     const onGround = typeof bot.entity?.onGround === 'boolean' ? bot.entity.onGround : null;
     const y = bot.entity?.velocity?.y;
     const verticalBlocksPerTick = Number.isFinite(y) ? y : null;
-    motion = (onGround !== null || verticalBlocksPerTick !== null) && bot.isAlive !== false && bot.physicsEnabled !== false
+    motion = (onGround !== null || verticalBlocksPerTick !== null) && hasOwnPhysics()
       ? capture({ source:'client.physicsTick', onGround, verticalBlocksPerTick }) : undefined;
   }
   // 位置被纠正、死亡或上坐骑后，旧物理刻不能描述当前身体。
@@ -88,7 +92,7 @@ function trackSelfVitals(bot, currentGeneration, now = () => Math.floor(performa
   bot._client?.on('update_health',onHealth);
   bot._client?.on('entity_metadata',onMetadata);
   bot.on('physicsTick',onPhysicsTick);
-  const motionResets = ['forcedMove','death','mount'];
+  const motionResets = ['forcedMove','death','mount','dismount'];
   for (const event of motionResets) bot.on(event,clearMotion);
 
   return {
@@ -108,7 +112,7 @@ function trackSelfVitals(bot, currentGeneration, now = () => Math.floor(performa
       const same = entry => belongs(entry,generation) ? { ...entry.reading } : { state: 'unknown' };
       const readAtMs = now();
       // 未加载区块可停止物理更新，五个标称游戏刻后不再沿用最后速度。
-      const recent = belongs(motion,generation) && bot.isAlive !== false && bot.physicsEnabled !== false &&
+      const recent = belongs(motion,generation) && hasOwnPhysics() &&
         readAtMs - motion.reading.sampledAtMs <= 250;
       return { id, generation, actor, entityId: entity.id, dimension, readAtMs, motion:recent ? { ...motion.reading } : { state:'unknown' },
         health: same(health), air: same(air), ...(belongs(air,generation) && air.episode && { airEpisode: { ...air.episode } }) };

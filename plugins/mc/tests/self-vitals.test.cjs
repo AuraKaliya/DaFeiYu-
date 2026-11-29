@@ -70,6 +70,17 @@ test('motion keeps its physics tick and body across repeated vitals reads', () =
   f.bot.physicsEnabled = true;
   assert.deepEqual(f.read().motion,unknown);
   tick(true,0);
+  f.bot.vehicle = {id:31};
+  assert.deepEqual(f.read().motion,unknown);
+  f.bot.emit('mount');
+  f.bot.emit('forcedMove');
+  tick(false,-0.5);
+  assert.deepEqual(f.read().motion,unknown);
+  f.bot.vehicle = null;
+  f.bot.emit('dismount');
+  assert.deepEqual(f.read().motion,unknown);
+  tick(true,0);
+  assert.equal(f.read().motion.onGround,true);
   f.bot.entity = { id:17 };
   assert.deepEqual(f.read().motion,unknown);
   tick(true,0);
