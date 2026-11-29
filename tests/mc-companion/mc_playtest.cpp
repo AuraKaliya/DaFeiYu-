@@ -1130,8 +1130,8 @@ dfy::model::Response gather_handoff_sample(const dfy::model::Request& request) {
     return {{Role::assistant,R"({"internal":"waiting for the original gathering work"})"}};
 }
 
-// 用固定响应查询原角色的服务端生命与空气，随两次现场读回回答水下和恢复状态。
-// 步骤：按玩家问题选择只读入口 → 核对各自的游戏读数 → 返回能由另一位玩家复核的答复。
+// 用固定响应读取原角色生命包、空气包与客户端运动，回答玩家本轮问题。
+// 步骤：按原话选择只读入口 → 核对本次来源和读数 → 根据覆盖给出答复。
 dfy::model::Response vitals_sample(const dfy::model::Request& request) {
     using namespace dfy::model;
     using Json = nlohmann::json;
@@ -1146,6 +1146,12 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
         if (!input.at("events").empty()) {
             const auto question = input.at("events").back().value("text","");
+            if (question == "你踩到地面了吗？" || question == "你还在往下落吗？") {
+                const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
+                if (tool == request.tools.end() || tool->parameters.find("verticalBlocksPerTick") == std::string::npos)
+                    throw std::runtime_error("motion: active observation schema missing");
+                return {{Role::assistant,"",{{"self-motion",tool->name,R"({"mode":"vitals"})"}}},FinishReason::tool_calls};
+            }
             if (question == "你现在还有多少血和空气？" || question == "上岸后空气恢复了吗？" ||
                 question == "刚才真的耗尽空气了吗？" || question == "从水里能上哪边的岸？") {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
@@ -1158,6 +1164,15 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
     } else if (last.role == Role::tool) {
         const auto result = Json::parse(last.content.substr(last.content.find('{')));
         const auto& sample = result.at("vitals");
+        if (last.tool_call_id == "self-motion") {
+            if (!sample.contains("motion") || sample.at("motion").at("state") == "unknown") return {{Role::assistant,"还没有新的运动读数。"}};
+            const auto& motion = sample.at("motion");
+            if (motion.at("source") != "client.physicsTick") throw std::runtime_error("motion: incorrect source");
+            if (motion.at("onGround") == true) return {{Role::assistant,"刚才的物理刻显示我已接地。"}};
+            if (motion.at("onGround") == false && motion.at("verticalBlocksPerTick").is_number() &&
+                motion.at("verticalBlocksPerTick").get<double>() < 0) return {{Role::assistant,"刚才我还在空中，速度朝下。"}};
+            return {{Role::assistant,"这次读数还不能确认是否在下落。"}};
+        }
         if (sample.at("health").at("state") != "sampled" || sample.at("air").at("state") != "sampled")
             throw std::runtime_error("vitals: actor packets unavailable");
         if (last.tool_call_id == "bank" && sample.at("shore").at("status") == "reachable")

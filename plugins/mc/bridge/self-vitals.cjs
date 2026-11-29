@@ -29,22 +29,38 @@ function advanceAirEpisode(prior, reading, nextId) {
   return next;
 }
 
-// 监听服务端给当前角色的生命包及空气元数据，两类读数各自保留实际收包时间。
-// 步骤：绑定当前出生和实体 → 分别记录本人读数 → 查询时核对同一现场 → 关闭后归还监听。
-function trackSelfVitals(bot, currentGeneration) {
-  let health, air, closed = false;
+// 监听本人生命包、空气元数据与客户端物理刻，各读数保留自己的来源和时间。
+// 步骤：绑定出生与实体 → 分别记录样本 → 查询时核对现场与运动时效 → 关闭后归还监听。
+function trackSelfVitals(bot, currentGeneration, now = () => Math.floor(performance.now())) {
+  let health, air, motion, closed = false;
   let episode = 0, sequence = 0, lastNotice;
   // 核对已记录样本与正在读取的出生、实体对象和地图一致。
   function belongs(entry,generation) {
     return entry && entry.generation === generation && entry.entity === bot.entity && entry.entityId === bot.entity?.id &&
       entry.actor === bot.player?.uuid && entry.dimension === bot.game?.dimension;
   }
-  // 把一次收包与当时的角色对象、出生代次和维度固定在一起。
+  // 把一次采样与当时的角色对象、出生代次和维度固定在一起。
   function capture(reading) {
     const generation = currentGeneration();
     if (!generation || !Number.isInteger(bot.entity?.id) || !bot.player?.uuid || !bot.game?.dimension) return;
     return { generation, entity: bot.entity, entityId: bot.entity.id, actor: bot.player.uuid, dimension: bot.game.dimension,
-      reading: { state: 'sampled', sampledAtMs: Math.floor(performance.now()), ...reading } };
+      reading: { state: 'sampled', sampledAtMs: now(), ...reading } };
+  }
+  // 仅活着、已启用物理且处于徒步状态时才能把物理刻归给本人。
+  function hasOwnPhysics() {
+    return !bot.vehicle && bot.isAlive !== false && bot.physicsEnabled !== false;
+  }
+  // 同一客户端物理刻读取接地标记和垂直速度，个别字段缺失时分别保留未知。
+  function onPhysicsTick() {
+    const onGround = typeof bot.entity?.onGround === 'boolean' ? bot.entity.onGround : null;
+    const y = bot.entity?.velocity?.y;
+    const verticalBlocksPerTick = Number.isFinite(y) ? y : null;
+    motion = (onGround !== null || verticalBlocksPerTick !== null) && hasOwnPhysics()
+      ? capture({ source:'client.physicsTick', onGround, verticalBlocksPerTick }) : undefined;
+  }
+  // 位置被纠正、死亡或上坐骑后，旧物理刻不能描述当前身体。
+  function clearMotion() {
+    motion = undefined;
   }
   // 生命与饥饿来自本连接的同一份 update_health 包。
   function onHealth(packet) {
@@ -75,6 +91,9 @@ function trackSelfVitals(bot, currentGeneration) {
   }
   bot._client?.on('update_health',onHealth);
   bot._client?.on('entity_metadata',onMetadata);
+  bot.on('physicsTick',onPhysicsTick);
+  const motionResets = ['forcedMove','death','mount','dismount'];
+  for (const event of motionResets) bot.on(event,clearMotion);
 
   return {
     // 按独立游标重读最近一次耗尽或恢复边界，连续低值只在原事件中累计。
@@ -91,15 +110,21 @@ function trackSelfVitals(bot, currentGeneration) {
           !Number.isInteger(entity?.id) || entity.id < 0 || entity.id > 2147483647)
         throw Object.assign(new Error('当前出生或角色不可用于读取生命状态'), { code: 'observe_vitals_unavailable' });
       const same = entry => belongs(entry,generation) ? { ...entry.reading } : { state: 'unknown' };
-      return { id, generation, actor, entityId: entity.id, dimension, readAtMs: Math.floor(performance.now()),
+      const readAtMs = now();
+      // 未加载区块可停止物理更新，五个标称游戏刻后不再沿用最后速度。
+      const recent = belongs(motion,generation) && hasOwnPhysics() &&
+        readAtMs - motion.reading.sampledAtMs <= 250;
+      return { id, generation, actor, entityId: entity.id, dimension, readAtMs, motion:recent ? { ...motion.reading } : { state:'unknown' },
         health: same(health), air: same(air), ...(belongs(air,generation) && air.episode && { airEpisode: { ...air.episode } }) };
     },
-    // 结束连接时释放两个协议监听及关联的实体。
+    // 结束连接时归还协议与角色监听，并释放关联实体。
     close() {
       closed = true;
       bot._client?.removeListener('update_health',onHealth);
       bot._client?.removeListener('entity_metadata',onMetadata);
-      health = air = lastNotice = undefined;
+      bot.removeListener('physicsTick',onPhysicsTick);
+      for (const event of motionResets) bot.removeListener(event,clearMotion);
+      health = air = motion = lastNotice = undefined;
     },
   };
 }
