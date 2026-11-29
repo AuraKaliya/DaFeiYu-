@@ -43,10 +43,10 @@ test('指箱回执只接受原消息命中的普通单箱', () => {
   bot.players.owner.entity.yaw = Math.PI;
   tell();
   assert.deepEqual(inbox.pointedChest(generation,2).cell,target.cell);
-  assert.equal(inbox.chestWork(generation,2),null);
+  assert.equal(inbox.itemWork(generation,2),null);
   const first = {controller:'first',work:'same'};
-  assert.deepEqual(inbox.chestWork(generation,2,first),first);
-  assert.deepEqual(inbox.chestWork(generation,2,{controller:'second',work:'same'}),first);
+  assert.deepEqual(inbox.itemWork(generation,2,first),first);
+  assert.deepEqual(inbox.itemWork(generation,2,{controller:'second',work:'same'}),first);
   assert.equal(inbox.pointedChest(generation,3).cell.z,2);
   const blockAt = bot.blockAt;
   bot.blockAt = p => ({...blockAt(p),getProperties:() => ({type:'left'})});

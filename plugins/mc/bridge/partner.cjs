@@ -6,6 +6,7 @@ const { playerFocus } = require('./player-focus.cjs');
 const { observationInput, observeWindow } = require('./partner-observe.cjs');
 const { observeShore } = require('./shore.cjs');
 const { readSupport } = require('./self-support.cjs');
+const { eatBread } = require('./eat-bread.cjs');
 const { observeDrops, readDropTarget } = require('./dropped-items.cjs');
 const { trackBreakDrop, pickupShortfall } = require('./collect-drops.cjs');
 const { pickupDrop, pickupRemainder } = require('./pickup-drop.cjs');
@@ -314,6 +315,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
     if (!active || active.receipt.exited) return;
     active.cancelled = true;
     active.abort?.abort();
+    if (active.receipt.skill === 'eat_bread') return;
     bot.pathfinder.setGoal(null);
     if (bot.targetDigBlock) bot.stopDigging();
     bot.clearControlStates();
@@ -385,7 +387,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
       const text = inbox.get(receipt.generation,order)?.text;
       if (order === receipt.order && inventoryOrder(text)) throw chestError('chest_delivery_not_authorized','本条取出委托只授权放进伙伴背包');
       if (!deliveryOrder(text)) continue;
-      const claim = inbox.chestWork(receipt.generation,order);
+      const claim = inbox.itemWork(receipt.generation,order);
       if (!args.withdrawalWork || args.withdrawalWork !== claim?.work || claim.controller !== receipt.controller)
         throw chestError('chest_delivery_source_required','请先查回本条委托的取出工作，再按实取数量交付');
     }
@@ -394,7 +396,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
     const proof = chestProof(original);
     if (!original?.receipt.exited || original.receipt.skill !== 'withdraw_item' || !proof || !inbox.inPresence(receipt.generation,proof.sourceMessage) ||
         !inbox.get(receipt.generation,proof.sourceMessage)?.text) throw chestError('chest_delivery_unconfirmed','原取出工作不在当前玩家委托范围');
-    const claim = inbox.chestWork(receipt.generation,proof.sourceMessage);
+    const claim = inbox.itemWork(receipt.generation,proof.sourceMessage);
     if (!claim || claim.work !== original.id || claim.controller !== receipt.controller) throw chestError('chest_delivery_unconfirmed','原取出工作身份已失效');
     if (claim.giveWork) {
       result.originalWork = claim.giveWork;
@@ -670,7 +672,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
       }
       else if (r.skill === 'store_item' || r.skill === 'withdraw_item') {
         const withdraw = r.skill === 'withdraw_item';
-        const existing = inbox.chestWork(r.generation,r.order);
+        const existing = inbox.itemWork(r.generation,r.order);
         if (existing) {
           result.originalWork = existing.work;
           throw chestError('chest_already_started','本条委托已接纳，请查原箱内转移工作');
@@ -690,13 +692,14 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
         });
         if (pending) { result.originalWork = pending.id; throw chestError('chest_recheck_original','先查回原箱内转移工作未决的数量'); }
         await transferItem(bot,openChest,source,args,job,() => {
-          const claim = inbox.chestWork(r.generation,r.order,{controller:r.controller,work:job.id});
+          const claim = inbox.itemWork(r.generation,r.order,{controller:r.controller,work:job.id});
           if (claim.work !== job.id || claim.controller !== r.controller) {
             result.originalWork = claim.work;
             throw chestError('chest_already_started','本条委托已接纳，请查原箱内转移工作');
           }
         },check,withdraw,deliverTo);
       }
+      else if (r.skill === 'eat_bread') await eatBread(bot,world,inbox,job,args);
       else if (r.skill === 'craft') await craftPlanks(bot, args, check, result);
       else if (r.skill === 'place' || r.skill === 'fill_target') {
         if (args.sourceMessage !== undefined) {
@@ -719,7 +722,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
     } catch (error) {
       result.status = job.cancelled ? 'interrupted' : 'blocked';
       result.reason = String(error.message).slice(0, 240);
-      if (['collect', 'pickup_drop', 'give_item', 'store_item', 'withdraw_item', 'place', 'fill_target', 'craft', 'observe', 'route', 'move'].includes(r.skill) && error.code) result.reasonCode = error.code;
+      if (['collect', 'pickup_drop', 'give_item', 'store_item', 'withdraw_item', 'eat_bread', 'place', 'fill_target', 'craft', 'observe', 'route', 'move'].includes(r.skill) && error.code) result.reasonCode = error.code;
     } finally {
       if (builtSpace && world.space() === builtSpace) {
         if (r.skill === 'collect') built.removed(result.changes ?? []);
@@ -730,7 +733,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
         }
       }
       r.exited = true;
-      if (['move', 'route', 'follow', 'collect', 'pickup_drop', 'give_item', 'store_item', 'withdraw_item', 'place', 'fill_target', 'craft'].includes(r.skill))
+      if (['move', 'route', 'follow', 'collect', 'pickup_drop', 'give_item', 'store_item', 'withdraw_item', 'eat_bread', 'place', 'fill_target', 'craft'].includes(r.skill))
         previous = { controller: r.controller, action: { ...result, generation: r.generation, order: r.order, skill: r.skill } };
       bot.emit('partnerSkillExit', { work: job.id, ...r, arguments: args });
     }
@@ -786,7 +789,7 @@ function partnerService(bot, world, inbox, places, owner, witness = null) {
       records.set(key, job);
       if (controlsBody) {
         active = job;
-        if (['give_item','store_item','withdraw_item'].includes(skill)) job.abort = new AbortController();
+        if (['give_item','store_item','withdraw_item','eat_bread'].includes(skill)) job.abort = new AbortController();
         const timer = setInterval(() => {
           if (active === job && (!lease.owns(context.controller) || !inbox.inPresence(context.generation, context.order) ||
               performance.now() - job.polled > 4000)) cancel();

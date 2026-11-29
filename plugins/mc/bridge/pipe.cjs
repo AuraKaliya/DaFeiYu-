@@ -61,7 +61,7 @@ function readReply(input, world, inbox, key, actions) {
       request.arguments.resumeWork.length > 0 && request.arguments.resumeWork.length <= 128;
     const skill = guarded ? 'collect' : linked ? 'give_item' : resume ? 'pickup_drop' : request.skill;
     if (!['partner.begin', 'partner.read', 'partner.stop', 'partner.receipt'].includes(request.method) ||
-      !['observe', 'move', 'route', 'follow', 'collect', 'pickup_drop', 'give_item', 'store_item', 'withdraw_item', 'place', 'fill_target', 'craft', 'reply'].includes(skill)) throw new Error('不是伙伴会话的能力');
+      !['observe', 'move', 'route', 'follow', 'collect', 'pickup_drop', 'give_item', 'store_item', 'withdraw_item', 'eat_bread', 'place', 'fill_target', 'craft', 'reply'].includes(skill)) throw new Error('不是伙伴会话的能力');
     const receipt = actions.partner.call(request.method, request.id, request.context, skill, request.arguments);
     return { version: 1, id: request.id, action: receipt };
   }
