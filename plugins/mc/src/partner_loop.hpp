@@ -319,6 +319,7 @@ class PartnerLoop {
         bool pausing = false, suspended = false, needs_route_check = false;
         FollowAttention attention;
         bool attention_pending = false;
+        bool accepted = false;
         ActionOrigin origin;
     };
     std::optional<Follow> follow_;

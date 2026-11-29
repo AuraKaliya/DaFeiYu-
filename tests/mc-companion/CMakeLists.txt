@@ -125,7 +125,7 @@ if(DFY_MC_NODE)
         partner-log-inventory-meal partner-log-inventory-meal-refused partner-log-inventory-meal-interrupted
         partner-log-inventory-pickup partner-log-inventory-pickup-refused partner-revision-navigation-restart
         partner-refused-collection partner-refused-collection-queue partner-refused-collection-plan
-        partner-log-queue-clear partner-log-queue-replace)
+        partner-log-queue-clear partner-log-queue-replace partner-follow-collect partner-follow-collect-blocked)
       add_test(NAME app.log_analysis.${scenario} COMMAND "${DFY_MC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/native-world.cjs"
         "$<TARGET_FILE:dfy_mc_plugin_partner_tests>" "$<TARGET_FILE_DIR:dfy_mc_companion>" "${PROJECT_BINARY_DIR}/tests/mc-partner" "${scenario}" "$<TARGET_FILE:dafeiyu-cli>")
       set_tests_properties(app.log_analysis.${scenario} PROPERTIES TIMEOUT 25)

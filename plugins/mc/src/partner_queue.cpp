@@ -127,8 +127,10 @@ bool PartnerLoop::interrupt_follow(std::uint64_t session, std::uint64_t invocati
 // 终止已经交出移动控制的逻辑跟随，归档原工作并保留最后已证的执行边界。
 void PartnerLoop::end_suspended_follow(std::string_view reason) noexcept {
     if (!follow_) return;
-    write_action("action.stop_requested",follow_->origin,follow_->id,"follow",follow_->arguments,"stopping",reason,"unknown");
-    write_action("action.finished",follow_->origin,follow_->id,"follow",follow_->arguments,"stopped",reason,"unknown");
+    if (follow_->accepted) {
+        write_action("action.stop_requested",follow_->origin,follow_->id,"follow",follow_->arguments,"stopping",reason,"unknown");
+        write_action("action.finished",follow_->origin,follow_->id,"follow",follow_->arguments,"stopped",reason,"unknown");
+    } else log_refusal(follow_->origin,follow_->id,"follow",follow_->arguments,reason);
     follow_.reset();
 }
 

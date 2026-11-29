@@ -1290,6 +1290,7 @@ void PartnerLoop::adopt_motion(std::uint64_t invocation, std::string_view skill,
     if (skill == "follow") {
         follow_ = Follow{order_,request_,invocation,1,work,Json::parse(envelope).at("arguments")};
         follow_->origin=origin;
+        follow_->accepted=true;
     }
     motion_.emplace(Motion{order_,session_,request_,invocation,session_world_,work,skill,std::move(action)});
     motion_->pointed = pointed;

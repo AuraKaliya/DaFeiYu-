@@ -66,11 +66,11 @@ void PartnerLoop::watch_action(GameWork& work, const ActionOrigin& origin, std::
     try {
         const auto envelope = nlohmann::json::parse(work.arguments());
         auto args = envelope.value("arguments",envelope);
-        const bool resumed = !logical_id.empty();
-        if (!resumed) logical_id = work.id();
+        const bool previously_accepted = !logical_id.empty() && follow_ && follow_->id==logical_id && follow_->accepted;
+        if (logical_id.empty()) logical_id = work.id();
         const bool transfer = logical=="give_item" || logical=="store_item" || logical=="withdraw_item";
         work.observe_action([this,origin,args=std::move(args),skill=std::string(logical),id=std::move(logical_id),
-            segment=work.id(),transfer,accepted=resumed,ended=false,degraded=false,invalid=false,unknown=false,stop=false]
+            segment=work.id(),transfer,accepted=previously_accepted,ended=false,degraded=false,invalid=false,unknown=false,stop=false]
             (ActionSignal signal, std::string_view detail, GameEffect effect) mutable {
             if (ended) return;
             const auto emit = [&](auto event, auto status, auto reason, auto state) {
@@ -95,6 +95,7 @@ void PartnerLoop::watch_action(GameWork& work, const ActionOrigin& origin, std::
                 if (!unknown && !transfer) emit("action.exit_unconfirmed","exit_unconfirmed","","unknown");
                 unknown=true;
             } else if (signal==ActionSignal::refused) {
+                if (in_motion && follow_->pausing) return;
                 log_refusal(origin,id,skill,args,detail);
                 ended=true;
             } else if (transfer && signal == ActionSignal::exited) {
@@ -114,7 +115,10 @@ void PartnerLoop::watch_action(GameWork& work, const ActionOrigin& origin, std::
                     (body.contains("meal") && body.at("meal").value("attempted",false)) ||
                     (body.contains("pickup") && body.at("pickup").is_object() && body.at("pickup").value("approachAttempted",false));
                 if (!accepted && (running || attempted || status=="done" || status=="arrived" || effect==GameEffect::observed)) {
-                    if (follow) log_follow(origin,id,args);
+                    if (follow) {
+                        log_follow(origin,id,args);
+                        if (in_motion) follow_->accepted=true;
+                    }
                     else emit("action.accepted","accepted","","unknown");
                     accepted=true;
                 }
