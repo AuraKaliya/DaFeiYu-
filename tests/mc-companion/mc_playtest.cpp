@@ -1136,7 +1136,9 @@ dfy::model::Response meal_answer(const nlohmann::json& result) {
     const auto& meal = result.at("meal");
     if (meal.at("state") == "verified") return {{Role::assistant,"吃了一块面包，主手库存和饥饿值都核对过了。"}};
     if (result.value("reasonCode","") == "bread_order_required") return {{Role::assistant,"要我吃一块面包的话，请明确告诉我。"}};
-    if (meal.at("state") == "partial" && !meal.at("stockAfter").is_null() && meal.at("foodAfter").is_null())
+    if (meal.at("state") == "unconfirmed") return {{Role::assistant,"已经尝试吃面包，还没收到完成、库存或饥饿的确认。"}};
+    if (meal.at("state") == "partial" && meal.at("handAfter") == meal.at("before").at("hand").get<int>()-1 &&
+        meal.at("stockAfter") == meal.at("before").at("stock").get<int>()-1 && meal.at("foodAfter").is_null())
         return {{Role::assistant,"主手面包少了一块，饥饿值变化还没收到确认。"}};
     throw std::runtime_error("meal: missing receipt evidence");
 }
