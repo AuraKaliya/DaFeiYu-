@@ -1870,6 +1870,47 @@ int verify_refused_collection(const std::filesystem::path& package, const std::f
 }
 }
 
+// 用固定模型响应依次提交原委托、取箱、按实取给物和原号复查。
+// 步骤：展开库存工具 → 提交独立工作 → 按原号复查 → 结束回合。
+dfy::model::Response transfer_sample(const dfy::model::Request& request, const std::filesystem::path& root,
+    int& stage, bool empty, bool late, bool partial) {
+    using namespace dfy::model;
+    using Json = nlohmann::json;
+    const auto& last = request.messages.back();
+    const Response quiet{{Role::assistant,R"({"internal":"receipt read"})"}};
+    const auto call = [&](std::string_view suffix, Json args) -> Response {
+        const auto tool = std::ranges::find_if(request.tools,[&](const auto& t) { return t.name.ends_with(suffix); });
+        if (tool==request.tools.end()) throw std::runtime_error("missing transfer tool: "+std::string(suffix));
+        return {{Role::assistant,"",{{std::to_string(++stage),tool->name,args.dump()}}},FinishReason::tool_calls};
+    };
+    if (stage==0) {
+        const auto input=Json::parse(last.content);
+        if (input.at("events").empty() || input.at("events").back().at("type")!="player.message") return quiet;
+        return call("_skills",{{"categories",{"inventory"}}});
+    }
+    if (stage==1) {
+        if (std::ranges::none_of(request.tools,[](const auto& t) { return t.name.ends_with("_withdraw_item"); })) return quiet;
+        return call("_withdraw_item",{{"sourceMessage",2},{"observation","box"},{"item","cobblestone"},
+            {"destination","companion_inventory"},{"count",8}});
+    }
+    std::string work;
+    if (late && stage==2) {
+        std::ifstream(root/"withdrawal-id") >> work;
+        return call("_observe",{{"mode","chest_receipt"},{"work",work}});
+    }
+    if (stage==(late ? 3 : 2) && !empty) {
+        std::ifstream(root/"withdrawal-id") >> work;
+        return call("_give_item",{{"recipient","fff01234-1234-1234-1234-123456789abc"},{"item","cobblestone"},
+            {"count",late || partial ? 8 : 3},{"observation","offer"},{"withdrawalWork",work}});
+    }
+    if (late && (stage==4 || stage==5)) {
+        std::ifstream(root/"handoff-id") >> work;
+        return call("_observe",{{"mode","handoff_receipt"},{"work",work}});
+    }
+    if (partial && !std::filesystem::exists(root/"handoff-id")) return quiet;
+    return call("_reply",{{"text","checked"},{"finish",true}});
+}
+
 // 通过真实 DLL、命名管道与可控后端验证插件拥有一条完整的回复链路。
 // 步骤：安装并启动原角色 → 等待在场和原话回合 → 核对真实技能回执 → 停止并卸载。
 int wmain(int argc, wchar_t** argv) {
@@ -1898,6 +1939,9 @@ int wmain(int argc, wchar_t** argv) {
         const bool interrupt = argc == 4 && std::wstring_view(argv[3]) == L"partner-interrupt";
         const bool suspend = argc == 4 && std::wstring_view(argv[3]).starts_with(L"partner-follow-collect");
         const bool recovery = argc == 4 && std::wstring_view(argv[3]) == L"partner-follow-recovery";
+        const auto variant = argc==4 ? std::wstring_view(argv[3]) : std::wstring_view{};
+        const bool transfer = variant.starts_with(L"partner-log-chest-");
+        int transfer_stage = 0;
         const bool active_log = argc==4 && std::wstring_view(argv[3])==L"partner-log-active";
         const bool follow = active_log || suspend || recovery || (argc == 4 && std::wstring_view(argv[3]) == L"partner-follow");
         const bool motion = follow || (argc == 4 && std::wstring_view(argv[3]) == L"partner-motion");
@@ -1905,13 +1949,13 @@ int wmain(int argc, wchar_t** argv) {
         const bool departure = argc == 4 && std::wstring_view(argv[3]) == L"partner-departure";
         const bool scene = argc == 4 && std::wstring_view(argv[3]) == L"partner-scene";
         const bool task = scene || (argc == 4 && std::wstring_view(argv[3]) == L"partner-task");
-        if (argc != 3 && !interrupt && !motion && !confirm && !task && !departure) throw std::runtime_error("package and test directory required");
+        if (argc != 3 && !interrupt && !motion && !confirm && !task && !departure && !transfer) throw std::runtime_error("package and test directory required");
         const std::filesystem::path root = argv[2];
         std::atomic_bool actual_reply = false, interruption_seen = false;
         std::atomic_bool left_observed = false, late_model = false;
         std::string follow_work, resumed_work;
         app::ApplicationRunConfig logging;
-        auto software=follow ? std::make_shared<app::SoftwareLog>(root/"user",app::SoftwareRole::host) : nullptr;
+        auto software=(follow || transfer) ? std::make_shared<app::SoftwareLog>(root/"user",app::SoftwareRole::host) : nullptr;
         logging.software_log=software;
         if (follow && !recovery) logging.trace_directory=root;
         app::Application app({},root/"packages",root/"user",Backend{[&](const auto&,const Request& formal) -> Response {
@@ -1922,6 +1966,7 @@ int wmain(int argc, wchar_t** argv) {
                 request.messages.front().content.find("\nMinecraft 同场规则\n") == std::string::npos)
                 throw std::runtime_error("partner lost the host persona or its scene rules");
             const auto& last = request.messages.back();
+            if (transfer) return transfer_sample(request,root,transfer_stage,variant.ends_with(L"empty") || variant.ends_with(L"refused"),variant.ends_with(L"late"),variant.ends_with(L"partial"));
             if (suspend && last.role == Role::tool && last.tool_call_id == "dig-scope") {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& item) { return item.name.ends_with("_dig_block"); });
                 if (tool == request.tools.end()) throw std::runtime_error("exact digging required discovery");
@@ -2136,6 +2181,10 @@ int wmain(int argc, wchar_t** argv) {
                 else if (task && type == "mc.partner.turn" && fact.at("order") == 2 && fact.at("request") == 3)
                     continuation_closed = fact.at("failed") == false;
                 else if (type == "mc.partner.action") {
+                    if (transfer) {
+                        if (fact.at("skill")=="reply" && fact.at("result").value("sent",false)) { actual_reply=true; ++game_receipts; }
+                        continue;
+                    }
                     if (suspend) {
                         const auto& result = fact.at("result");
                         if (fact.at("skill") == "follow") {
@@ -2184,7 +2233,7 @@ int wmain(int argc, wchar_t** argv) {
                     if (instance->invoke(*api,[&](const auto& fn, auto* native) { return fn.status(native,&state,nullptr); }))
                         throw std::runtime_error("partner state unavailable");
                     if (departure && state.departed) left_observed = true;
-                    if (stopped ? state.phase == DFY_V2_PARTNER_CLOSED : departure ? state.settled == 3 && left_recorded && turn_cancelled :
+                    if (stopped ? state.phase == DFY_V2_PARTNER_CLOSED : transfer ? actual_reply.load() : departure ? state.settled == 3 && left_recorded && turn_cancelled :
                         suspend ? state.settled == 5 && game_receipts == 4 :
                         state.ready && state.session && state.settled == (motion || confirm ? 4u : interrupt ? 3u : 2u) &&
                         (!task || continuation_closed) && (!motion || game_receipts == 2) && (!interrupt || interruption_seen) &&

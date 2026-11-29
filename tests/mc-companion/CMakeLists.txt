@@ -114,7 +114,7 @@ if(DFY_MC_NODE)
       "$<TARGET_FILE:dfy_mc_plugin_partner_tests>" "$<TARGET_FILE_DIR:dfy_mc_companion>" "${PROJECT_BINARY_DIR}/tests/mc-partner" partner-follow-${outcome})
   endforeach()
   if(BUILD_CLI)
-    foreach(scenario IN ITEMS partner-follow partner-log-active)
+    foreach(scenario IN ITEMS partner-follow partner-log-active partner-log-chest-short partner-log-chest-empty partner-log-chest-late partner-log-chest-unobserved partner-log-chest-partial partner-log-chest-refused)
       add_test(NAME app.log_analysis.${scenario} COMMAND "${DFY_MC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/native-world.cjs"
         "$<TARGET_FILE:dfy_mc_plugin_partner_tests>" "$<TARGET_FILE_DIR:dfy_mc_companion>" "${PROJECT_BINARY_DIR}/tests/mc-partner" "${scenario}" "$<TARGET_FILE:dafeiyu-cli>")
       set_tests_properties(app.log_analysis.${scenario} PROPERTIES TIMEOUT 25)

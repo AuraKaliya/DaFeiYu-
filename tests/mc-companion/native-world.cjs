@@ -146,6 +146,8 @@ function refusedGround() {
 // 步骤：签发管道短名并保存用户设置 → 运行原生安装与执行探针 → 核对调用数并关闭。
 async function main() {
   const [exe, packagePath, temp, variant, logCli] = process.argv.slice(2);
+  const transfer = variant?.startsWith('partner-log-chest-');
+  const transfers = transfer && require('./transfer-log-check.cjs');
   const boardWindow = variant === 'board-window';
   const controllerRestart = variant === 'partner-controller-restart';
   const interrupt = variant === 'partner-interrupt';
@@ -209,7 +211,7 @@ async function main() {
   const exchange = variant === 'partner-exchange';
   const showGame = confirm || (route && variant !== 'partner-route-panel' && variant !== 'partner-route-manual' && !delayed);
   const legacyAir = variant === 'partner-legacy-air';
-  const partnerLoop = variant === 'partner-loop' || legacyAir || interrupt || motion || confirm || refusedCollection || task || route || exchange || departure || revision || execution || delivery;
+  const partnerLoop = transfer || variant === 'partner-loop' || legacyAir || interrupt || motion || confirm || refusedCollection || task || route || exchange || departure || revision || execution || delivery;
   fs.mkdirSync(temp, { recursive: true });
   let root = fs.mkdtempSync(path.join(temp, 'world-'));
   const config = path.join(root, 'user', 'plugins', 'mc.companion');
@@ -219,6 +221,7 @@ async function main() {
   const playerThinking = exchange || observationBatch ? 'low' : responseTiming ? 'off' : undefined;
   const factPlayer = approvalAttention || correctionLost || ['late','retired','capacity','lookup'].includes(delivery) ? 'fff01234-1234-1234-1234-123456789abc' : undefined;
   fs.writeFileSync(path.join(config, 'settings.json'), JSON.stringify({ channel, bridgeKey: key, playerThinking, factPlayer }));
+  const transferFixture = transfer && transfers.fixture(root,variant);
   let reads = 0, airAttempts = 0, airTail = 0;
   const slowAir = { work:null, stops:0, exitedAt:null, messageAt:null, repliedAt:null };
   let baselineRead = false, pendingChat = false, replies = 0, stopped = 0, releases = 0, moveId, approvedId;
@@ -456,6 +459,7 @@ async function main() {
       const { controller } = context;
       assert.match(controller, /^[a-f0-9]{32}$/);
       assert.equal(controller, controllerOwner);
+      if (transfer && skill !== 'reply') return transferFixture(method,id,context,skill,args);
       if (refusedCollection) {
         if (skill === 'reply') {
           assert.equal(method, 'partner.begin');
@@ -1190,7 +1194,7 @@ async function main() {
       assert.equal(method, 'partner.begin');
       assert.deepEqual(context, { generation: state.generation, order: 2, controller });
       assert.equal(skill, 'reply');
-      assert.deepEqual(args, { text: exchange ? 'delegated hello' : 'ready to play' });
+      assert.deepEqual(args, { text: transfer ? 'checked' : exchange ? 'delegated hello' : 'ready to play' });
       ++replies;
       return { ...context, skill, exited: true, result: { status: 'done', sent: true, reused: false, text: args.text } };
     },
@@ -1238,11 +1242,12 @@ async function main() {
       assert.deepEqual({ ...second, context: { ...second.context, controller: first.context.controller } }, first);
     } else {
       if (refusedCollection) console.log(path.join(root, 'trace', 'events.jsonl'));
-      const child = spawn(exe, [packagePath, root, ...(interrupt || motion || confirm || refusedCollection || task || route || exchange || departure || revision || execution || delivery ? [variant] : [])],
+      const child = spawn(exe, [packagePath, root, ...(transfer || interrupt || motion || confirm || refusedCollection || task || route || exchange || departure || revision || execution || delivery ? [variant] : [])],
         { stdio: 'inherit', windowsHide: true });
       assert.equal((await once(child, 'exit'))[0], 0);
     }
     if (partnerLoop) assert.equal(releases, execution ? 0 : 2);
+    if (transfer) { transfers.check(logCli,root,variant); return; }
     if (approvalAttention) {
       const rows = fs.readFileSync(path.join(root,'trace','events.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
       const receipts = rows.filter(row => row.kind === 'mail.received' && row.category === 'mc.confirmation.execution');
