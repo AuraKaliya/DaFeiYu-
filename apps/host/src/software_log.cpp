@@ -1,4 +1,5 @@
 #include "software_log.hpp"
+#include "log_messages.hpp"
 #include "software_log_files.hpp"
 #include <windows.h>
 #include <nlohmann/json.hpp>
@@ -27,8 +28,6 @@ constexpr std::array results{"started","ok","failed","accepted","busy","pending"
 constexpr std::size_t queue_limit = 128;
 
 struct Entry {
-    SoftwareEvent event;
-    SoftwareResult result;
     nlohmann::json fields;
     std::int64_t utc_ms, elapsed_ns;
     std::uint64_t sequence, lost;
@@ -79,6 +78,8 @@ struct SoftwareLog::State {
     std::mutex mutex;
     std::condition_variable_any ready;
     std::deque<Entry> pending;
+    LogMessages messages;
+    std::uint64_t startup = 0;
     std::string instance, client;
     bool shutting_down = false;
     std::uint64_t sequence = 0, lost = 0;
@@ -88,6 +89,17 @@ struct SoftwareLog::State {
     void fail(DWORD code) noexcept {
         DWORD clear = 0;
         if (fault.compare_exchange_strong(clear,code)) std::fprintf(stderr,"Software log unavailable (error %lu).\n",code);
+    }
+
+    // 在持锁期间统一绑定采样时间、顺序和缺口，给正常退出保留最后一个槽位。
+    bool enqueue(nlohmann::json fields, bool exiting = false) {
+        if (pending.size() >= (exiting ? queue_limit : queue_limit-1)) { ++lost; return false; }
+        pending.push_back({std::move(fields),duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
+            duration_cast<nanoseconds>(steady_clock::now()-origin).count(),sequence+1,lost});
+        ++sequence;
+        lost = 0;
+        ready.notify_one();
+        return true;
     }
 
     // 在专用线程独占新的日志文件，逐条写入并在退出前排空队列。
@@ -105,14 +117,9 @@ struct SoftwareLog::State {
             lock.unlock();
 
             nlohmann::json row{{"schema",1},{"utcMs",entry.utc_ms},{"elapsedNs",entry.elapsed_ns},{"seq",entry.sequence},
-                {"level",entry.result == SoftwareResult::failed ? "error" : "info"},{"component",roles.at(static_cast<std::size_t>(role))},
-                {"pid",pid},{"event",events.at(static_cast<std::size_t>(entry.event))},{"result",results.at(static_cast<std::size_t>(entry.result))}};
+                {"component",roles.at(static_cast<std::size_t>(role))},{"pid",pid}};
             row.update(entry.fields);
             if (entry.lost) row["droppedBefore"] = entry.lost;
-            if (entry.event == SoftwareEvent::process_started) {
-                row["build"] = DFY_APPLICATION_BUILD;
-                if (std::string_view(DFY_APPLICATION_COMMIT).size()) row["commit"] = DFY_APPLICATION_COMMIT;
-            }
             files.append(row.dump()+"\n");
             recorded = true;
         }
@@ -125,6 +132,8 @@ struct SoftwareLog::State {
 SoftwareLog::SoftwareLog(const std::filesystem::path& profile, SoftwareRole role) noexcept {
     try {
         state_ = std::make_unique<State>();
+        state_->startup = define("software",{{"event","process.started"},{"version",1},{"level","info"},
+            {"meaning","进程已启动"},{"fields",{{"build","text"}}}});
         auto* state = state_.get();
         state->worker = std::jthread([state,profile,role](std::stop_token stop) {
             try { state->write(stop,profile,role); }
@@ -159,8 +168,6 @@ void SoftwareLog::record(SoftwareEvent event, SoftwareResult result, SoftwareFie
     if (error()) return;
     try {
         std::lock_guard lock(state_->mutex);
-        const auto limit = event == SoftwareEvent::process_exiting ? queue_limit : queue_limit-1;
-        if (state_->pending.size() >= limit) { ++state_->lost; return; }
         if (fields.instance.empty()) fields.instance = state_->instance;
         if (fields.client.empty() && fields.instance==state_->instance) fields.client = state_->client;
         if (!state_->instance.empty() && fields.instance==state_->instance) {
@@ -169,11 +176,34 @@ void SoftwareLog::record(SoftwareEvent event, SoftwareResult result, SoftwareFie
                 state_->shutting_down = true;
             fields.shutdown |= state_->shutting_down;
         }
-        state_->pending.push_back({event,result,diagnostic_fields(fields),duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count(),
-            duration_cast<nanoseconds>(steady_clock::now()-state_->origin).count(),++state_->sequence,state_->lost});
-        state_->lost = 0;
-        state_->ready.notify_one();
+        auto row = diagnostic_fields(fields);
+        row["event"] = events.at(static_cast<std::size_t>(event));
+        row["result"] = results.at(static_cast<std::size_t>(result));
+        row["level"] = result==SoftwareResult::failed ? "error" : "info";
+        if (event==SoftwareEvent::process_started) {
+            row.update(state_->messages.message(state_->startup,{{"build",DFY_APPLICATION_BUILD}}));
+            row["build"] = DFY_APPLICATION_BUILD;
+            if (std::string_view(DFY_APPLICATION_COMMIT).size()) row["commit"] = DFY_APPLICATION_COMMIT;
+        }
+        state_->enqueue(std::move(row),event==SoftwareEvent::process_exiting);
     } catch (...) { state_->fail(ERROR_NOT_ENOUGH_MEMORY); }
+}
+
+// 登记时复制定义，冲突或错误保留给调用方，写入线程继续服务。
+std::uint64_t SoftwareLog::define(std::string type, const nlohmann::json& definition) {
+    if (error()) throw std::runtime_error("log: writer unavailable");
+    std::lock_guard lock(state_->mutex);
+    return state_->messages.define(std::move(type),definition);
+}
+
+// 校验后加入当前进程的同一有界队列，返回本次接纳状态。
+bool SoftwareLog::submit(std::uint64_t handle, const nlohmann::json& content, SoftwareFields context) {
+    if (error()) return false;
+    std::lock_guard lock(state_->mutex);
+    auto row = state_->messages.message(handle,content);
+    if (context.instance.empty()) context.instance = state_->instance;
+    row.update(diagnostic_fields(context));
+    return state_->enqueue(std::move(row));
 }
 
 // 在进程返回前登记预期退出码，调用方沿用原来的结果。

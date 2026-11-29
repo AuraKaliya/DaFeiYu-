@@ -2,6 +2,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <string>
+#include <nlohmann/json_fwd.hpp>
 #include <optional>
 #include <string_view>
 
@@ -41,6 +43,10 @@ class SoftwareLog {
     void bind(std::string_view instance, std::string_view client = {}) noexcept;
     // 仅接纳已声明的软件事件、宿主签发的身份和数值字段。
     void record(SoftwareEvent event, SoftwareResult result, SoftwareFields fields = {}) noexcept;
+    // 登记功能所有者声明的事件结构，校验错误由登记方取得。
+    std::uint64_t define(std::string type, const nlohmann::json& definition);
+    // 按句柄提交结构化内容，队列满或写入器失效时返回假。
+    bool submit(std::uint64_t handle, const nlohmann::json& content, SoftwareFields context = {});
     // 登记本进程准备返回的退出码，实际退出由持有进程句柄的一方确认。
     int exiting(int code) noexcept;
     // 返回首次写入或初始化失败的错误码，零表示尚未发现错误。

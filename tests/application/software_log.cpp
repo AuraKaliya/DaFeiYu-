@@ -82,6 +82,36 @@ void private_fields(const fs::path& profile) {
     if (!matched) throw std::runtime_error("missing original stop operation");
 }
 
+// 同义注册重用句柄，字段错误不会终止日志，并从独立的产品段核对已写定义。
+void registered_messages(const fs::path& profile) {
+    const nlohmann::json definition{{"event","check"},{"version",1},{"level","info"},
+        {"meaning","读取完成"},{"fields",{{"count","integer"}}}};
+    {
+        SoftwareLog log(profile,SoftwareRole::host);
+        const auto key = log.define("sample",definition);
+        if (key!=log.define("sample",definition)) throw std::runtime_error("duplicate registration");
+        auto conflicting=definition;
+        conflicting["level"]="error";
+        try { log.define("sample",conflicting); throw std::runtime_error("conflict ignored"); }
+        catch (const std::invalid_argument&) {}
+        for (const auto& value : {nlohmann::json{{"unknown",1}},nlohmann::json{{"count","one"}}}) {
+            try { log.submit(key,value); throw std::runtime_error("unregistered field accepted"); }
+            catch (const std::invalid_argument&) {}
+        }
+        if (!log.submit(key,{{"count",2}})) throw std::runtime_error("submission failed");
+    }
+    std::ifstream file(fs::directory_iterator(profile/"logs")->path());
+    std::string line;
+    unsigned started=0, checked=0;
+    while (std::getline(file,line)) {
+        const auto row=nlohmann::json::parse(line);
+        if (row.at("event")=="process.started" && row.at("content").at("build")==row.at("build")) ++started;
+        if (row.at("event")=="check" && row.at("definition").at("fields")==definition.at("fields") &&
+            row.at("content").at("count")==2 && row.at("eventVersion")==1) ++checked;
+    }
+    if (started!=1 || checked!=1) throw std::runtime_error("registered records missing");
+}
+
 // 用真实 DLL 分别制造占用拒绝、停止等待和实际卸载，再串查同一实例的记录。
 // 步骤：安装可控生命周期包 → 持有并释放代码租约 → 延迟轮询至实退 → 检查原实例及耗时。
 void plugin_lifetime(const fs::path& root, const fs::path& fixture) {
@@ -138,6 +168,7 @@ int main(int argc, char** argv) {
         if (!fs::create_directory(root)) throw std::runtime_error("fixture directory in use");
         retention(root/"count",{32,4096,2});
         retention(root/"bytes",{32,62,64});
+        registered_messages(root/"registered");
         unavailable(root/"failure");
         private_fields(root/"privacy");
         plugin_lifetime(root/"plugin",argv[2]);

@@ -1,7 +1,7 @@
 add_library(dfy_software_log STATIC
-  src/software_log.cpp src/software_log.hpp src/software_log_files.cpp src/software_log_files.hpp)
+  src/software_log.cpp src/software_log.hpp src/software_log_files.cpp src/software_log_files.hpp src/log_messages.cpp src/log_messages.hpp)
 target_include_directories(dfy_software_log PUBLIC src)
-target_link_libraries(dfy_software_log PRIVATE dfy_build_options nlohmann_json::nlohmann_json)
+target_link_libraries(dfy_software_log PUBLIC nlohmann_json::nlohmann_json PRIVATE dfy_build_options)
 dfy_group_target(dfy_software_log App)
 
 add_library(dfy_application STATIC
