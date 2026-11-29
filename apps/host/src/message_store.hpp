@@ -16,6 +16,7 @@ namespace dfy::plugins { struct MemoryIdentity; }
 namespace dfy::model { struct Message; }
 
 namespace dfy::app {
+struct ChatOrigin;
 struct ToneRecallOptions;
 // 识别主聊天显式收录格式，返回原句中由主人指定的主题。
 std::optional<std::string_view> memory_capture_topic(std::string_view text);
@@ -39,6 +40,8 @@ class MessageStore : public DialogueJournal, private OwnerKnowledgeReader {
     const std::string& conversation() const noexcept override;
     // 按来源和稳定提交身份读取原文与最新回执。
     std::optional<StoredMessage> find(std::string_view source, std::string_view submission) const override;
+    // 按消息主键只读渠道和原提交号，供开发者诊断关联。
+    ChatOrigin chat_origin(std::int64_t message) const;
     // 原命令轮询只读取小份最新回执，不提取消息正文。
     nlohmann::json receipt(std::int64_t message) const override;
     // 原子提交原文与首份回执，同号同参返回原结果，同号异参报告冲突。

@@ -1,5 +1,6 @@
 #pragma once
 #include "message_store.hpp"
+#include "chat_log.hpp"
 #include "tone_memory.hpp"
 #include <dafeiyu/run_identity.hpp>
 #include <dafeiyu/mailboxes.hpp>
@@ -94,6 +95,8 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
   private:
     // 保存最新已核实的投递状态，暂时写盘失败时保留原消息号。
     void publish(std::int64_t id, const nlohmann::json& receipt);
+    // 将既有裁定写入消息库，失败时按原件重试。
+    void save_receipt(std::int64_t id,const nlohmann::json& receipt);
     // 校验一次显式发言，将实际写入状态交还原工具调用。
     std::unique_ptr<agent::ToolWork> speak(const agent::ToolInvocation& invocation);
     // 注册主人私聊中的记忆判断与按需检索契约。
@@ -183,6 +186,7 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     std::shared_ptr<TaskReflection> reflection_;
     std::uint64_t search_step_ = 0;
     SoftwareLog* log_;
+    ChatLog chat_log_;
     RunLog* trace_;
     std::function<void(const std::string&)> reply_sink_;
     std::unique_ptr<agent::ToolCatalog> reply_tools_;

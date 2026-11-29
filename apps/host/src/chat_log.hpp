@@ -1,0 +1,31 @@
+#pragma once
+#include "software_log.hpp"
+#include <array>
+#include <nlohmann/json.hpp>
+
+namespace dfy::app {
+class MessageStore;
+// 用户提交的持久身份，消息号为零表示本次尚无可引用的原件。
+struct ChatOrigin { std::string source, submission; std::int64_t message = 0; };
+enum class ChatEvent { stored, reused, refused, admission, uncertain, count };
+
+// 只登记主聊天渠道事实，诊断故障不改变消息的接纳与写盘。
+class ChatLog {
+  public:
+    // 为共享的软件日志登记本渠道的事件，未配置写口时关闭。
+    ChatLog(SoftwareLog* log, const std::string& instance) noexcept;
+    // 在持久原件可读时取回提交身份，存储不可用仍保留消息号。
+    ChatOrigin origin(const MessageStore& store, std::int64_t message) const noexcept;
+    // 按原提交记录一次入库、重投或入口拒绝，可引用已经存在的原件。
+    void input(ChatEvent event, std::string_view source, std::string_view submission, std::int64_t message,
+        std::string_view route, std::string_view state) const noexcept;
+    // 从业务裁定中区分实际进入的回合、仍在等待的目标及拒绝原因。
+    void admission(const MessageStore& store, std::int64_t message, const nlohmann::json& receipt) const noexcept;
+  private:
+    // 将有界字段和原件身份提交给已登记的写口。
+    void emit(ChatEvent event, const ChatOrigin& origin, nlohmann::json content, SoftwareFields fields = {}) const;
+    SoftwareLog* log_;
+    const std::string& instance_;
+    std::array<std::uint64_t,static_cast<size_t>(ChatEvent::count)> handles_{};
+};
+}

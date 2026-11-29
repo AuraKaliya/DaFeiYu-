@@ -19,6 +19,11 @@ void MainMessages::storage_failed() const noexcept {
 }
 // 已取得的回执可重试写盘，外部效果不能重放。
 void MainMessages::publish(std::int64_t id, const Json& receipt) {
+    chat_log_.admission(*store_,id,receipt);
+    save_receipt(id,receipt);
+}
+// 写盘重试只补记已取得的回执，业务裁定仅在首次发生时登记。
+void MainMessages::save_receipt(std::int64_t id,const Json& receipt) {
     try { store_->update(id,receipt); retry_.erase(id); }
     catch (const std::runtime_error&) {
         if (!retry_.contains(id)) storage_failed();
@@ -49,7 +54,7 @@ void MainMessages::flush() {
     const auto first = retry_.begin();
     const auto id = first->first;
     const auto receipt = first->second;
-    publish(id,receipt);
+    save_receipt(id,receipt);
 }
 // 先提交正在交付标记，再依据实际应用回执记录接纳、排队或原回合收件。
 // 步骤：固定交付边界 → 核对原实例 → 调用对应入口 → 以同一消息号记录实际结果。
@@ -57,7 +62,10 @@ Json MainMessages::deliver(std::int64_t id, const Json& envelope, std::int64_t s
     Json result{{"state","dispatching"},{"instance",instance_}};
     try { store_->update(id,result); }
     catch (const std::runtime_error&) {
-        if (!pending_.contains(id)) storage_failed();
+        if (!pending_.contains(id)) {
+            storage_failed();
+            chat_log_.admission(*store_,id,{{"state","pending"}});
+        }
         pending_[id] = {envelope,stored_utc_ms};
         retry_at_ = std::chrono::steady_clock::now()+std::chrono::milliseconds(250);
         return {{"state","pending"}};
@@ -131,15 +139,39 @@ void MainMessages::terminal(const std::string& submission, const std::string& te
         if (task_reference.empty()) throw std::invalid_argument("resume: full task reference required");
         envelope["ownerOnly"]=true; envelope["resumeCheck"]=true;
     }
-    if (const auto previous = store_->find("terminal",submission)) {
-        if (previous->envelope!=envelope) throw std::invalid_argument("messages: submission conflict");
+    // 记录每次真实提交的入口结果，已有原件始终引用第一次落库的消息号。
+    const auto record = [&](ChatEvent event,std::string_view state,std::int64_t id=0) {
+        chat_log_.input(event,"terminal",submission,id,"send",state);
+    };
+    std::optional<StoredMessage> previous;
+    try { previous = store_->find("terminal",submission); }
+    catch (const std::runtime_error&) { record(ChatEvent::uncertain,"unavailable"); throw; }
+    if (previous) {
+        if (previous->envelope!=envelope) {
+            record(ChatEvent::refused,"conflict",previous->id);
+            throw std::invalid_argument("messages: submission conflict");
+        }
+        record(ChatEvent::reused,previous->receipt.at("state").get_ref<const std::string&>(),previous->id);
         if (previous->receipt.at("state")=="accepted") return;
         throw std::runtime_error("dialogue: "+previous->receipt.at("state").get<std::string>());
     }
-    if (!app_.conversation().accepting() || app_.conversation().busy()) throw std::logic_error("session: wait for the current request to finish");
+    if (!app_.conversation().accepting() || app_.conversation().busy()) {
+        record(ChatEvent::refused,"busy");
+        throw std::logic_error("session: wait for the current request to finish");
+    }
     const auto& queue = app_.conversation().display();
-    if (!queue.queue.empty() && !queue.queue_paused) throw std::logic_error("dialogue: next message already queued");
-    const auto accepted = store_->put("terminal",submission,envelope,{{"state","pending"}});
+    if (!queue.queue.empty() && !queue.queue_paused) {
+        record(ChatEvent::refused,"queue_active");
+        throw std::logic_error("dialogue: next message already queued");
+    }
+    MessageAdmission accepted;
+    try { accepted = store_->put("terminal",submission,envelope,{{"state","pending"}}); }
+    catch (const std::invalid_argument&) { record(ChatEvent::refused,"rejected"); throw; }
+    catch (const std::runtime_error&) {
+        record(ChatEvent::uncertain,"unavailable");
+        throw;
+    }
+    record(accepted.created ? ChatEvent::stored : ChatEvent::reused,accepted.message.receipt.at("state").get_ref<const std::string&>(),accepted.message.id);
     const auto receipt = accepted.created ? deliver(accepted.message.id,envelope,accepted.message.utc_ms) : accepted.message.receipt;
     if (receipt.at("state")!="accepted") throw std::runtime_error("dialogue: "+receipt.at("state").get<std::string>());
 }
@@ -168,6 +200,7 @@ void MainMessages::restore() {
                     {"turn","0"},{"nativeMessage",std::to_string(native)},{"paused",true}});
             } else receipt["state"] = state=="pending" ? "stale" : "unknown";
             store_->update(row.id,receipt);
+            chat_log_.admission(*store_,row.id,receipt);
         }
     }
 }
@@ -205,6 +238,7 @@ void MainMessages::remove_queue(std::uint64_t native, bool invalid_memory_refere
         Json receipt{{"state",invalid_memory_reference ? "rejected" : "removed"},{"instance",instance_},{"nativeMessage",std::to_string(native)}};
         if (invalid_memory_reference) receipt["reason"] = InvalidMemoryRevocation::reason;
         store_->update(it->second,receipt);
+        chat_log_.admission(*store_,it->second,receipt);
         retry_.erase(it->second);
         queued_.erase(it);
     }

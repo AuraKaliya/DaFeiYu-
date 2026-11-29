@@ -1,5 +1,6 @@
 #include "../decision_input.hpp"
 #include "management/resident.hpp"
+#include "software_log.hpp"
 #include <fstream>
 #include <iostream>
 
@@ -10,6 +11,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         const std::filesystem::path config = argv[1], packages = argv[2], data = argv[3];
         const std::filesystem::path trace = argc==5 ? std::filesystem::path(argv[4]) : std::filesystem::path{};
+        dfy::app::SoftwareLog software(data,dfy::app::SoftwareRole::host);
         return dfy::management::serve_resident(data,dfy::management::startup_identity(config,packages,trace),[&] {
             return std::make_unique<dfy::app::Application>(dfy::model::Config{},packages,data,dfy::model::Backend{
                 [resume=!trace.empty(),&data](const auto&,const dfy::model::Request& input) {
@@ -37,6 +39,6 @@ int wmain(int argc, wchar_t** argv) {
                     if (text=="fail") throw std::runtime_error("fixed model failure");
                     return dfy::model::Response{{dfy::model::Role::assistant,"fixed:"+text}};
                 }},dfy::app::ApplicationRunConfig{.trace_directory=trace});
-        });
+        },{},&software);
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

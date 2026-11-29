@@ -20,23 +20,6 @@ std::string_view operation_state(runtime::OperationState state) noexcept {
     return "unknown";
 }
 
-// 将窗口命令状态映射成固定标签，结果及实际退出来自独立的回合条目。
-std::string_view dialogue_state(DialogueCommandState state) noexcept {
-    using State = DialogueCommandState;
-    switch (state) {
-    case State::unavailable: return "unavailable";
-    case State::queued: return "queued";
-    case State::accepted: return "accepted";
-    case State::busy: return "busy";
-    case State::rejected: return "rejected";
-    case State::conflict: return "conflict";
-    case State::expired: return "expired";
-    case State::stale: return "stale";
-    case State::full: return "full";
-    }
-    return "rejected";
-}
-
 // 以十进制字符串返回原命令、正式回合和待发消息身份。
 nlohmann::json dialogue_receipt(const DialogueReceipt& receipt) {
     nlohmann::json result{{"command",std::to_string(receipt.command)},{"state",dialogue_state(receipt.state)},

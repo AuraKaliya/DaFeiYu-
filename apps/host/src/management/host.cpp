@@ -150,7 +150,7 @@ void Host::shutdown(app::Application& application) {
 // 将创建和推进入口移交新业务线程，线程的寿命短于快照存储。
 Host::Host(Open open, Drive drive, app::SoftwareLog* software, std::shared_ptr<app::MessageStore> messages, std::string instance,
     app::ToneRecallOptions tone_recall)
-    : messages_(messages), instance_(std::move(instance)), software_(software),
+    : messages_(messages), instance_(std::move(instance)), software_(software),chat_log_(software,instance_),terminal_(messages_ ? &chat_log_ : nullptr),
       worker_([this,open=std::move(open),drive=std::move(drive),archive=std::move(messages),recall=std::move(tone_recall)](std::stop_token stop) mutable {
         run(stop,open,drive,archive,std::move(recall));
       }) {}
@@ -287,6 +287,17 @@ DialogueView Host::dialogue(std::uint64_t command, const std::string& client) co
 DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
     using State = DialogueCommandState;
     const bool with_text = command.action == DialogueAction::send || command.action == DialogueAction::enqueue || command.action == DialogueAction::append;
+    const auto route = command.action==DialogueAction::send ? "send" : command.action==DialogueAction::enqueue ? "enqueue" : "append";
+    // 在参数签名计算之外沿用原提交号，保持旧客户端的幂等比较规则。
+    const auto record_input = [&](app::ChatEvent event,State state,std::int64_t stored=0) {
+        if (!software_ || !messages_ || !with_text) return;
+        const auto submission = command.submission.empty() ? (command.client.empty() ? instance_ : command.client)+"/"+std::to_string(command.id) : command.submission;
+        chat_log_.input(event,"desktop",submission,stored,route,dialogue_state(state));
+    };
+    const auto refuse = [&](State state,agent::RunId target={},std::int64_t prior=0) {
+        record_input(app::ChatEvent::refused,state,prior);
+        return DialogueReceipt{command.id,state,target};
+    };
     const bool by_message = command.action == DialogueAction::resume || command.action == DialogueAction::remove;
     const bool target_valid = command.action == DialogueAction::send ? command.target == agent::RunId{} :
         command.target.session && (by_message ? !command.target.sequence : command.target.sequence != 0);
@@ -295,7 +306,7 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
             command.submission.empty() || command.resume_task.size()>57)) ||
         (with_text ? command.text.size() > app::dialogue_text_limit || command.text.find_first_not_of(" \t\r\n") == std::string::npos ||
             !runtime::valid_utf8(command.text) : !command.text.empty()))
-        return {command.id,State::rejected,{}};
+        return refuse(State::rejected);
     auto fingerprint = with_text ? platform::sha256(command.text) : std::string{};
     if (!command.submission.empty()) {
         nlohmann::json identity{fingerprint,command.submission,command.instance};
@@ -306,20 +317,23 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
 
     std::unique_lock lock(mutex_);
     const auto owner = clients_.find(command.client);
-    if (owner == clients_.end()) return {command.id,State::unavailable,{}};
+    if (owner == clients_.end()) return refuse(State::unavailable);
     owner->second.seen = std::chrono::steady_clock::now();
     auto& commands = owner->second.commands;
     if (command.id <= owner->second.latest) {
         const auto record = std::ranges::find_if(commands,[&](const auto& item) { return item.receipt.command==command.id; });
-        if (record == commands.end()) return {command.id,State::expired,{}};
+        if (record == commands.end()) return refuse(State::expired);
         if (record->action != command.action || record->target != command.target || record->message != command.message ||
             record->fingerprint != fingerprint)
-            return {command.id,State::conflict,{}};
+            return refuse(State::conflict,{},record->receipt.stored);
         const auto original = *record;
         lock.unlock();
-        return current_receipt(original);
+        const auto previous = current_receipt(original);
+        if (previous.stored) record_input(app::ChatEvent::reused,previous.state,previous.stored);
+        else record_input(app::ChatEvent::refused,previous.state);
+        return previous;
     }
-    if (!display_ || exited_ || worker_.get_stop_token().stop_requested()) return {command.id,State::unavailable,{}};
+    if (!display_ || exited_ || worker_.get_stop_token().stop_requested()) return refuse(State::unavailable);
 
     auto& slot = command.action == DialogueAction::cancel ? stop_command_ : pending_;
     const bool needs_idle = command.action == DialogueAction::send || command.action == DialogueAction::clear;
@@ -331,9 +345,10 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
         const auto original = envelope(command);
         try {
             if (const auto prior = messages_->find("desktop",command.submission)) {
-                if (prior->envelope!=original) return {command.id,State::conflict,{}};
+                if (prior->envelope!=original) return refuse(State::conflict,{},prior->id);
                 receipt.stored = prior->id;
                 receipt = stored_receipt(receipt,command.action,prior->receipt);
+                chat_log_.input(app::ChatEvent::reused,"desktop",command.submission,prior->id,route,prior->receipt.at("state").get_ref<const std::string&>());
                 available = false;
             } else if (available) {
                 if (const auto refused = input_refusal(command,instance_,*display_)) {
@@ -343,15 +358,18 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
                     const auto accepted = messages_->put("desktop",command.submission,original,{{"state","pending"}});
                     command.stored = receipt.stored = accepted.message.id;
                     command.stored_utc_ms = accepted.message.utc_ms;
+                    chat_log_.input(accepted.created ? app::ChatEvent::stored : app::ChatEvent::reused,"desktop",command.submission,receipt.stored,route,"pending");
                 }
             }
         } catch (const std::invalid_argument&) {
-            return {command.id,State::rejected,command.target};
+            return refuse(State::rejected,command.target);
         } catch (const std::runtime_error&) {
             if (software_) software_->record(app::SoftwareEvent::message_storage,app::SoftwareResult::failed);
+            record_input(app::ChatEvent::uncertain,State::unavailable);
             return {command.id,State::unavailable,command.target};
         }
     }
+    if (!receipt.stored && !available) record_input(app::ChatEvent::refused,receipt.state);
     commands.push_back({receipt,command.action,command.target,command.message,std::move(fingerprint)});
     owner->second.latest = command.id;
     if (available) {

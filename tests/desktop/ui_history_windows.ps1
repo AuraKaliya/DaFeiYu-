@@ -1,5 +1,5 @@
 ﻿param([string]$Panel, [string]$Fixture, [string]$App, [string]$Root, [string]$MailPlugin, [switch]$PluginSettings, [switch]$PluginActions, [switch]$HostSettings, [switch]$HostSave, [switch]$PluginFields,
-    [string]$TaskSeed, [string]$StatusPackage, [string]$ToolsPackage, [string]$TaskCorpus)
+    [string]$LogCli, [string]$TaskSeed, [string]$StatusPackage, [string]$ToolsPackage, [string]$TaskCorpus)
 $ErrorActionPreference = 'Stop'
 $base = (Resolve-Path -LiteralPath $Root).Path
 $folder = Join-Path $base ('history-' + [guid]::NewGuid().ToString('N'))
@@ -208,6 +208,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Closed-window durable reply verification failed' }
     Wait-Panels @((Start-Panel 'history-reopen'))
     Stop-Resident $resident
+
+    if ($LogCli) {
+        . (Join-Path $PSScriptRoot '../application/chat_log_evidence.ps1')
+        $original = Get-Content -LiteralPath (Join-Path $data 'closed-channel.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $facts = @(Read-ChatEvidence $LogCli $data desktop $original.submission)
+        $inputRow = Check-ChatAdmission $facts
+        if ($inputRow.content.message -ne $original.message) { throw 'Window submission did not resolve its actual stored message' }
+    }
 
     & $Fixture seed-interrupted $config $data
     if ($LASTEXITCODE -ne 0) { throw 'Interrupted-delivery fixture failed' }

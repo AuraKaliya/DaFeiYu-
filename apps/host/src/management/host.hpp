@@ -1,6 +1,7 @@
 #pragma once
 #include "application.hpp"
 #include "dialogue_channel.hpp"
+#include "chat_log.hpp"
 #include "plugin_actions.hpp"
 #include "retired_plugin_requests.hpp"
 #include "room_location.hpp"
@@ -73,7 +74,6 @@ class Host {
     // 查询初始化、推进或退出是否出现宿主错误。
     bool failed() const noexcept { return failed_; }
   private:
-    TerminalHost terminal_;
     std::shared_ptr<app::DialogueJournal> messages_;
     std::string instance_;
     struct CommandRecord { DialogueReceipt receipt; DialogueAction action; agent::RunId target; std::uint64_t message; std::string fingerprint; };
@@ -115,6 +115,8 @@ class Host {
     bool can_submit_ = false;
     StopProgress progress_;
     app::SoftwareLog* software_;
+    app::ChatLog chat_log_;
+    TerminalHost terminal_;
     std::atomic_bool explicit_stop_ = false;
     std::atomic_bool exited_ = false, failed_ = false;
     std::jthread worker_;

@@ -5,11 +5,13 @@
 #include <mutex>
 #include <nlohmann/json.hpp>
 
-namespace dfy::app { class Application; }
+namespace dfy::app { class Application; class ChatLog; }
 namespace dfy::management {
 // 原生终端在管道线程登记命令，只有本体业务线程可以操作应用。
 class TerminalHost {
   public:
+    // 将真实文字请求的入口拒绝交给主聊天诊断，查询轮询仍沿原回执返回。
+    explicit TerminalHost(const app::ChatLog* log=nullptr) : chat_log_(log) {}
     // 在原客户端空间登记或查回同一份命令，返回值区分排队和业务回包。
     nlohmann::json exchange(const std::string& client, const nlohmann::json& request);
     // 归还客户端的回执位置，已接纳命令仍留在业务队列。
@@ -33,6 +35,7 @@ class TerminalHost {
     void append_output(std::string out, std::string err, std::string client = {});
     // 在原应用上执行终端命令、采样状态或确认已经打印的问题。
     nlohmann::json execute(app::Application& application, const Job& job);
+    const app::ChatLog* chat_log_;
     std::mutex mutex_;
     std::map<std::string,Client> clients_;
     std::deque<std::shared_ptr<Job>> pending_;

@@ -1,4 +1,5 @@
 #include "message_store_db.hpp"
+#include "chat_log.hpp"
 #include <dafeiyu/utf8.hpp>
 #include <algorithm>
 #include <charconv>
@@ -605,6 +606,14 @@ void MessageStore::review_experience(const Json& review) {
 std::optional<StoredMessage> MessageStore::find(std::string_view source, std::string_view submission) const {
     std::lock_guard lock(state_->mutex);
     return lookup(state_->db,source,submission);
+}
+// 按不可变主键读取渠道身份，不受回执修订影响。
+ChatOrigin MessageStore::chat_origin(std::int64_t message) const {
+    std::lock_guard lock(state_->mutex);
+    Statement query(state_->db,"SELECT source,submission FROM messages WHERE id=?");
+    query.bind(1,message);
+    if (!query.next()) throw std::invalid_argument("messages: unknown message");
+    return {query.text(0),query.text(1),message};
 }
 // 按已经入库的消息号读取唯一有效的最新回执。
 Json MessageStore::receipt(std::int64_t message) const {

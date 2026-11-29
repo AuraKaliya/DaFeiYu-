@@ -143,6 +143,14 @@ try {
     $original.Dispose()
 }
 
+. (Join-Path $PSScriptRoot 'chat_log_evidence.ps1')
+$inputs = @(Read-ChatEvidence $App $data terminal | Where-Object event -eq 'input.stored')
+if ($inputs.Count -ne 4) { throw 'Expected four independent terminal submissions' }
+foreach ($inputRow in $inputs) {
+    $facts = @(Read-ChatEvidence $App $data terminal $inputRow.content.submission)
+    $null = Check-ChatAdmission $facts
+}
+
 # 从原任务已退出的 SQLite 副本启动正式终端，核对原件、现场读回和交付。
 # 步骤：结算两条同名任务 → 复制快照并启动另一进程 → CLI 按完整号接续 → 对照两次实际请求。
 $seed = Join-Path $folder 'task proof'

@@ -20,7 +20,7 @@ MainMessages::MainMessages(Application& application, std::shared_ptr<MessageStor
     SoftwareLog* log, RunLog* trace, bool structured, std::shared_ptr<TaskReflection> reflection, ToneRecallOptions tone_recall, bool recent_summary)
     : app_(application),store_(std::move(store)),instance_(std::move(instance)),
       memory_revision_(store_->memory_revision()),tone_recall_(std::move(tone_recall)),recent_summary_(recent_summary),
-      reflection_(std::move(reflection)),log_(log),trace_(trace) {
+      reflection_(std::move(reflection)),log_(log),chat_log_(log,instance_),trace_(trace) {
     if (!structured) return;
     reply_tools_ = std::make_unique<agent::ToolCatalog>(9);
     reply_tools_->add({reply_id,app_.mailbox_host().identity,1,{"main_reply",

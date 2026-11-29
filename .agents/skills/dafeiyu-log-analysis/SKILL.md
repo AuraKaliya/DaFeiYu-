@@ -30,6 +30,10 @@ description: 分析大肥鱼已有的软件日志、Agent Trace 和 MC 行动回
 2. 取箱读 `withdrawal.verified` 的 `withdrawn` 和 `remaining`。只有 `withdrawal.pending` 时报告实取待核及上界 `limit`。交物按各自原工作取最新累计快照，分别报告玩家实收 `recipientPicked`、其他实体实收 `otherPicked`、已提交待确认 `pending`、尚未提交 `notSubmitted`。
 3. 引用取箱和交物两边的文件、物理行及原工作号。区分已核实的零和缺少回执；拾取来源不可读时，把实收写作“目前证实的数量”，同时给出待核数。有 Warn 后再有新快照时说明数量何时转为已证。同工作多次读回只取最新值。要解释当轮为什么拒绝或改选工具，再查相应 Turn。
 
+## 查主聊天原提交
+
+用正式 CLI 的 `--type chat.main --field content.source=desktop --field "content.submission=$submission"` 查桌面原提交，普通终端用 `terminal`。按 `input.stored` 计首次落库，`input.reused` 引用已有原件，`input.refused` 给出本次拒绝。业务裁定读 `input.admission`。`queued` 只给等待目标，`accepted` 的公共 session、turn 才是实际启动；追加等待看 `waiting`，实际送模看 `submitted` 和 modelStep。核对实例、原消息号及日志覆盖后再下结论。[查询示例](../../../文档/使用说明/构建与运行说明.md#按原提交查询主聊天)
+
 ## 组织结论
 
 问“昨晚跟了几次”，先给时间窗、插件实例和已确认的独立工作数。问“为什么这轮提出两次”，从对应尝试逐项查候选及裁定。跨文件局部编号相同或时间相近时，仍需启动实例、原消息或其他明确关联证据。日志缺尾或 Trace 关闭时，用“可见记录中确认了几次”描述范围。

@@ -2,6 +2,7 @@
 #include "management/protocol.hpp"
 #include "management/host.hpp"
 #include "message_store.hpp"
+#include "software_log_read.hpp"
 #include <windows.h>
 #include <iostream>
 #include <semaphore>
@@ -72,7 +73,7 @@ template<class Ready> void wait_for(Ready ready) {
 
 // 从正式桌面分派核对持久接纳前的目标、字节容量以及超过旧显示字节上限的分页。
 // 步骤：结束首轮并拒绝过期追加 → 在第二轮分别填满追加和队列预算 → 从固定水位翻回首条原文。
-void admission(const std::filesystem::path& root) {
+void admission(const std::filesystem::path& root,app::SoftwareLog& log,bool capacity) {
     auto db = std::make_shared<app::MessageStore>(root);
     std::binary_semaphore release(0);
     management::Host host([&] {
@@ -80,7 +81,7 @@ void admission(const std::filesystem::path& root) {
             if (dfy::test::business_messages(request).back().content=="hold" && !release.try_acquire_for(std::chrono::seconds(60))) throw std::runtime_error("model gate expired");
             return model::Response{{model::Role::assistant,"fixed"}};
         }});
-    },{},nullptr,db,"capacity");
+    },{},&log,db,"capacity");
     struct Finish {
         management::Host& host;
         std::binary_semaphore& gate;
@@ -102,12 +103,21 @@ void admission(const std::filesystem::path& root) {
     wait_for([&] { return host.dialogue().accepting; });
     submit("dialogue.submit",1,"first");
     wait_for([&] { const auto view=host.dialogue(); return view.accepting && view.display->turns.size()==1; });
+    if (submit("dialogue.submit",1,"first").at("state")!="accepted" || submit("dialogue.submit",1,"changed").at("state")!="conflict")
+        throw std::runtime_error("same command did not resolve the original");
     target = host.dialogue().display->turns.back().run;
     if (submit("dialogue.append",2,"too late").at("state")!="stale" || db->find("desktop","case-2"))
         throw std::runtime_error("already closed turn was admitted to durable inbox");
     submit("dialogue.submit",3,"hold");
     wait_for([&] { return host.dialogue().display->turns.size()==2; });
     target = host.dialogue().display->turns.back().run;
+    if (!capacity) {
+        submit("dialogue.enqueue",4,"queued next turn");
+        wait_for([&] { return host.dialogue().display->queue.size()==1; });
+        release.release();
+        wait_for([&] { return host.dialogue().accepting && db->find("desktop","case-4")->receipt.at("state")=="accepted"; });
+        return;
+    }
     const std::string supplement(640*1024,'a'), queued(768*1024,'q');
     submit("dialogue.append",4,supplement);
     wait_for([&] { return host.dialogue().display->turns.back().inputs.size()==1; });
@@ -134,13 +144,46 @@ void admission(const std::filesystem::path& root) {
         throw std::runtime_error("persistent pagination lost input beyond display capacity");
 }
 }
+// 沿原提交号核对首次落库、重投和队首实际进入的新回合。
+void verify_admission_log(const std::filesystem::path& root,bool capacity) {
+    nlohmann::json states=nlohmann::json::object();
+    dfy::app::scan_software_logs(root/"logs",[&](const auto&,auto,const nlohmann::json& row) {
+        if (row.value("type","")!="chat.main") return;
+        const auto& content=row.at("content");
+        if (content.at("source")!="desktop" || content.contains("text")) throw std::runtime_error("unexpected input fields");
+        states[content.at("submission").get<std::string>()].push_back(row);
+    });
+    const auto count=[&](const char* id,const char* event,const char* state) {
+        return std::ranges::count_if(states.at(id),[&](const auto& row) { return row.at("event")==event && row.at("content").at("state")==state; });
+    };
+    if (count("case-1","input.stored","pending")!=1 || count("case-1","input.reused","accepted")!=1 ||
+        count("case-1","input.refused","conflict")!=1 || states.at("case-2").size()!=1 ||
+        count("case-2","input.refused","stale")!=1 || (capacity && count("case-8","input.refused","full")!=1))
+        throw std::runtime_error("invalid duplicate or refusal evidence");
+    if (!capacity) {
+        const auto& rows=states.at("case-4");
+        const auto& queued=rows.at(1);
+        const auto& started=rows.at(2);
+        if (rows.front().at("event")!="input.stored" || queued.at("content").at("state")!="queued" || queued.contains("turn") ||
+            started.at("content").at("state")!="accepted" || queued.at("content").at("targetTurn")==std::to_string(started.at("turn").get<std::uint64_t>()) ||
+            queued.at("content").at("message")!=started.at("content").at("message"))
+            throw std::runtime_error("queue target and actual turn were not distinguished");
+    }
+}
 // 使用当前构建目录与系统 SQLite 验收正式管理分派。
 int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2) return 2;
         const auto root = std::filesystem::path(argv[1])/std::to_string(GetCurrentProcessId())/std::to_string(GetTickCount64());
         verify(root/"windows");
-        admission(root/"capacity");
+        for (const bool capacity : {true,false}) {
+            const auto data=root/(capacity ? "capacity" : "queue");
+            {
+                dfy::app::SoftwareLog log(data,dfy::app::SoftwareRole::host);
+                admission(data,log,capacity);
+            }
+            verify_admission_log(data,capacity);
+        }
         verify_archive_reads(root/"archive");
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

@@ -19,17 +19,33 @@ Json TerminalHost::exchange(const std::string& client, const Json& request) {
         (action=="read" && request.at("after").is_number_unsigned()) ||
         (action=="presented" && request.at("ask").is_number_unsigned()) ||
         (action=="line" && request.at("text").get_ref<const std::string&>().size()<=app::dialogue_text_limit);
-    if (!id.is_number_unsigned() || id==0 || !valid || request.size()!=3) throw std::invalid_argument("invalid terminal command");
+    const auto refuse = [&](std::string_view reason) {
+        if (chat_log_ && action=="line" && id.is_number_unsigned() && id!=0) {
+            const auto& text=request.at("text").get_ref<const std::string&>();
+            if (!text.empty() && text.front()!='/')
+                chat_log_->input(app::ChatEvent::refused,"terminal",client+"/"+id.dump(),0,"send",reason);
+        }
+    };
+    if (!id.is_number_unsigned() || id==0 || !valid || request.size()!=3) {
+        refuse("rejected");
+        throw std::invalid_argument("invalid terminal command");
+    }
 
     std::lock_guard lock(mutex_);
     auto& owner = clients_[client];
     owner.seen = std::chrono::steady_clock::now();
     if (owner.last && id<=owner.last->request.at("id")) {
-        if (request!=owner.last->request) throw std::invalid_argument("terminal command identity conflict");
+        if (request!=owner.last->request) {
+            refuse("conflict");
+            throw std::invalid_argument("terminal command identity conflict");
+        }
         if (owner.last->reply.contains("ask")) owner.offered_ask = owner.last->reply.at("ask").at("id");
         return owner.last->reply;
     }
-    if ((owner.last && owner.last->reply.is_null()) || pending_.size()>=32) throw std::invalid_argument("terminal command busy");
+    if ((owner.last && owner.last->reply.is_null()) || pending_.size()>=32) {
+        refuse("busy");
+        throw std::invalid_argument("terminal command busy");
+    }
     if (action=="presented" && (!owner.interactive || !owner.offered_ask || request.at("ask")!=owner.offered_ask))
         throw std::invalid_argument("terminal question was not offered to this client");
     if (action=="open") {

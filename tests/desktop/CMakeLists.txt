@@ -23,9 +23,12 @@ if(BUILD_GUI)
   target_include_directories(dfy_ui_history_host PRIVATE "${PROJECT_SOURCE_DIR}/apps/desktop/tests")
   target_link_libraries(dfy_ui_history_host PRIVATE dfy_management nlohmann_json::nlohmann_json dfy_build_options dfy_digest)
   add_dependencies(dfy_ui_history_host dafeiyu dfy_task_memory_tests)
+  if(BUILD_CLI)
+    set(history_log_cli -LogCli "$<TARGET_FILE:dafeiyu-cli>")
+  endif()
   add_test(NAME ui.history_windows COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
     -File "${CMAKE_CURRENT_SOURCE_DIR}/ui_history_windows.ps1" -Panel "$<TARGET_FILE:dfy_ui_panel_tests>"
-    -Fixture "$<TARGET_FILE:dfy_ui_history_host>" -App "$<TARGET_FILE:dafeiyu-host>" -Root "${run_status_temp}")
+    -Fixture "$<TARGET_FILE:dfy_ui_history_host>" -App "$<TARGET_FILE:dafeiyu-host>" -Root "${run_status_temp}" ${history_log_cli})
   set_tests_properties(ui.history_windows PROPERTIES TIMEOUT 130 ENVIRONMENT "TEMP=${run_status_temp};TMP=${run_status_temp}")
   add_test(NAME ui.task_resume COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
     -File "${CMAKE_CURRENT_SOURCE_DIR}/ui_history_windows.ps1" -Panel "$<TARGET_FILE:dfy_ui_panel_tests>"

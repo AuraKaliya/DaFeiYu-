@@ -2,6 +2,7 @@
 #include "management/resident.hpp"
 #include "main_messages.hpp"
 #include "message_store.hpp"
+#include "software_log.hpp"
 #include "ui_fixture_messages.hpp"
 #include <dafeiyu/digest.hpp>
 #include <dafeiyu/model_protocol.hpp>
@@ -170,6 +171,7 @@ void verify_closed(const fs::path& data) {
                 }
             }
             if (spoken!=2) throw std::runtime_error("independent explicit replies differ");
+            std::ofstream(data/"closed-channel.json",std::ios::binary)<<Json{{"submission",original.submission},{"message",original.id},{"channelMessage",answer.id}}.dump();
             return;
         }
         std::this_thread::sleep_for(20ms);
@@ -184,8 +186,11 @@ int wmain(int argc, wchar_t** argv) {
         if (argc!=4) return 2;
         const std::wstring_view mode(argv[1]);
         const fs::path config(argv[2]), data(argv[3]);
-        if (mode==L"serve") return management::serve_resident(data,management::startup_identity(config,data/"plugins"),
-            [data] { return open_fixture(data); });
+        if (mode==L"serve") {
+            app::SoftwareLog software(data,app::SoftwareRole::host);
+            return management::serve_resident(data,management::startup_identity(config,data/"plugins"),
+                [data] { return open_fixture(data); },{},&software);
+        }
         if (mode==L"serve-task-resume") return management::serve_resident(data,management::startup_identity(config,data/"plugins"),
             [data] { return open_task_resume(data); });
         if (mode==L"verify-task-resume") verify_task_resume(data);

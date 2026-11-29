@@ -5,6 +5,23 @@ namespace dfy::management {
 enum class DialogueAction { send, cancel, clear, enqueue, resume, remove, append };
 enum class DialogueCommandState { unavailable, queued, accepted, busy, rejected, conflict, expired, stale, full };
 
+// 将窗口命令状态映射成固定标签，结果及实际退出来自独立的回合条目。
+inline std::string_view dialogue_state(DialogueCommandState state) noexcept {
+    using State = DialogueCommandState;
+    switch (state) {
+    case State::unavailable: return "unavailable";
+    case State::queued: return "queued";
+    case State::accepted: return "accepted";
+    case State::busy: return "busy";
+    case State::rejected: return "rejected";
+    case State::conflict: return "conflict";
+    case State::expired: return "expired";
+    case State::stale: return "stale";
+    case State::full: return "full";
+    }
+    return "rejected";
+}
+
 // 发送与排队携带原话，回合命令与待发消息命令绑定各自的原身份。
 struct DialogueCommand {
     std::uint64_t id;
