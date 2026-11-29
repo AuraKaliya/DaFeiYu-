@@ -18,19 +18,29 @@ constexpr std::array phases{"model.prepared","model.submitted","model.exited","m
 constexpr std::array tool_phases{"tool.candidate","tool.admitted","tool.exited"};
 
 // 对比同一截止号下的工具序列，并按会话与用途记录连续两次投影的消息前缀。
-// 步骤：共享供应商字段编码 → 找出首个工具差异 → 比较消息指纹和配对身份 → 保存本次有限指纹。
+// 步骤：复用相同投影的实发字段 → 比较工具与消息指纹 → 保存本次有限指纹。
 Json compare_input(const agent::ModelCapture& value, const std::string& before, std::vector<std::string>& previous) {
-    auto projected = *value.input;
-    projected.tools = *value.projected_tools;
-    const auto after = model::encode_request_fields(projected,value.thinking);
     const auto original = Json::parse(before);
-    const auto next = Json::parse(after);
-    const auto actual_tools = original.value("tools",Json::array());
-    const auto tools = next.value("tools",Json::array());
+    const auto identical = [](const auto& left, const auto& right) {
+        return left.name==right.name && left.description==right.description && left.parameters==right.parameters;
+    };
+    Json alternative;
+    auto projected_bytes = before.size();
+    if (!std::ranges::equal(value.input->tools,*value.projected_tools,identical)) {
+        auto projected = *value.input;
+        projected.tools = *value.projected_tools;
+        const auto after = model::encode_request_fields(projected,value.thinking);
+        projected_bytes = after.size();
+        alternative = Json::parse(after);
+    }
+    const auto& next = alternative.is_null() ? original : alternative;
+    const auto empty = Json::array();
+    const auto& actual_tools = original.contains("tools") ? original.at("tools") : empty;
+    const auto& tools = next.contains("tools") ? next.at("tools") : empty;
     std::size_t index = 0;
     while (index < actual_tools.size() && index < tools.size() && actual_tools[index] == tools[index]) ++index;
     Json result{{"cutoff",value.evidence_revision},{"purpose",value.purpose},{"originalFieldBytes",before.size()},
-        {"projectedFieldBytes",after.size()},{"toolsSha256",platform::sha256(tools.dump())},{"toolCount",tools.size()}};
+        {"projectedFieldBytes",projected_bytes},{"toolsSha256",platform::sha256(tools.dump())},{"toolCount",tools.size()}};
     if (index < actual_tools.size() || index < tools.size()) result["firstToolDifference"] = index;
 
     const auto& messages = next.at("messages");
