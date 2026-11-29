@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1278 1596" width="1278" height="1596" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1278 2042" width="1278" height="2042" role="img" aria-labelledby="title desc" xml:lang="zh-CN">
   <title id="title">大肥鱼架构流程图</title>
-  <desc id="desc">从桌面提交、知识续读、MC 回信或工具归档入口沿箭头阅读，菱形标记判断。红色 H1 和 H2 标记重复分派与调度，橙色 H3 和 H4 标记职责混杂，紫色 H5 标记跨层构建依赖。</desc>
+  <desc id="desc">从桌面提交、知识续读、MC 回信或工具归档入口沿箭头阅读，菱形标记判断。绿色 H1、H2、H5 已收敛，橙色 H3、H4 仍有共享职责，红色标出复现过的语义判断风险。</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#506371"/></marker>
     <marker id="purple" viewBox="0 0 10 10" refX="8.8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1 L9 5 L1 9 Z" fill="#8053a5"/></marker>
@@ -10,17 +10,17 @@
       .panel{fill:#fff;stroke:#c9d3d9;stroke-width:1.3}.route{fill:none;stroke:#506371;stroke-width:2;stroke-linejoin:round}.build{stroke:#8053a5;stroke-dasharray:5 4}
       .shape{fill:#f6f8f9;stroke:#8497a3;stroke-width:1.6}.end .shape{fill:#fff;stroke:#8497a3}.decision{fill:#edf2f5}
       .repeat .shape,.key-repeat{fill:#ffdedf;stroke:#b82d40}.mixed .shape,.key-mixed{fill:#ffe7c0;stroke:#ad6219}.boundary .shape,.key-boundary{fill:#eadffc;stroke:#8053a5}
-      .repeat .shape,.mixed .shape,.boundary .shape{stroke-width:2.4}
+      .resolved .shape,.key-resolved{fill:#d9eee4;stroke:#237652}.resolved .nt{fill:#15583c}.repeat .shape,.mixed .shape,.boundary .shape{stroke-width:2.4}
       .nt{font-size:16px;font-weight:700}.nd{font-size:13px}.repeat .nt{fill:#911d30}.mixed .nt{fill:#794208}.boundary .nt{fill:#63388a}
       .branch{font-size:13px;fill:#3d5360}.legend{font-size:15px;font-weight:700}.meta{font-size:14px;fill:#425661}
     </style>
   </defs>
-  <rect width="1278" height="1596" fill="#eef2f4"/>
-  <text x="27" y="53" class="header" text-anchor="start">大肥鱼架构流程图</text><text x="1250" y="44" class="meta" text-anchor="end">源码基线　7932c91</text>
+  <rect width="1278" height="2042" fill="#eef2f4"/>
+  <text x="27" y="53" class="header" text-anchor="start">大肥鱼架构流程图</text><text x="1250" y="44" class="meta" text-anchor="end">架构核对　4b5d51f</text>
   <text x="29" y="85" class="sub" text-anchor="start">从每节上方开始，沿箭头经过判断与分支。右上方的知识检索是桌面聊天中一次可选的工具调用。</text>
-  <rect x="29" y="107" width="19" height="19" rx="4" class="key-repeat"/><text x="57" y="122" class="legend" text-anchor="start">红 · 重复分派或调度</text>
-  <rect x="257" y="107" width="19" height="19" rx="4" class="key-mixed"/><text x="285" y="122" class="legend" text-anchor="start">橙 · 职责混杂</text>
-  <rect x="453" y="107" width="19" height="19" rx="4" class="key-boundary"/><text x="481" y="122" class="legend" text-anchor="start">紫 · 跨层构建依赖</text>
+  <rect x="29" y="107" width="19" height="19" rx="4" class="key-repeat"/><text x="57" y="122" class="legend" text-anchor="start">红 · 已复现风险</text>
+  <rect x="257" y="107" width="19" height="19" rx="4" class="key-mixed"/><text x="285" y="122" class="legend" text-anchor="start">橙 · 仍共用职责</text>
+  <rect x="453" y="107" width="19" height="19" rx="4" class="key-resolved"/><text x="481" y="122" class="legend" text-anchor="start">绿 · 已合并改进</text>
   <path d="M706 117 H751" class="route" marker-end="url(#arrow)"/><text x="762" y="122" class="meta" text-anchor="start">执行 / 数据传递</text>
   <path d="M980 117 H1025" class="route build" marker-end="url(#purple)"/><text x="1036" y="122" class="meta" text-anchor="start">编译链接依赖</text>
   <g id="flow-1" transform="translate(23 157)">
@@ -41,15 +41,15 @@
     <text x="298" y="507" class="branch" text-anchor="middle">是</text>
     <text x="375" y="400" class="branch" text-anchor="middle">带回执续行</text>
     <text x="216" y="577" class="branch" text-anchor="middle">否，最终文本</text>
-    <a id="window" class="node end" href="../../apps/host/src/management/protocol.cpp#L114" aria-label="桌面窗口提交原话，submission + text，经命名管道"><title>apps/host/src/management/protocol.cpp:114</title>
+    <a id="window" class="node end" href="../../apps/host/src/management/protocol.cpp#L105" aria-label="桌面窗口提交原话，submission + text，经命名管道"><title>apps/host/src/management/protocol.cpp:105</title>
       <rect x="28" y="85" width="250" height="64" rx="28" class="shape"/>
       <text x="153" y="113" class="nt" text-anchor="middle">桌面窗口提交原话</text><text x="153" y="134" class="nd" text-anchor="middle">submission + text，经命名管道</text>
     </a>
-    <a id="H5" class="node boundary" href="../../apps/host/CMakeLists.txt#L67" aria-label="H5　窗口间接依赖本体实现，窗口链接客户端与服务端共用的管理库，，管理库又公开依赖 dfy_application。"><title>apps/host/CMakeLists.txt:67</title>
+    <a id="H5" class="node resolved" href="../../apps/host/CMakeLists.txt#L60" aria-label="H5　窗口只链接管理客户端，管道握手、公开快照与日志留在客户端，本体服务单独构建、随窗口发布。"><title>apps/host/CMakeLists.txt:60</title>
       <rect x="335" y="79" width="250" height="77" rx="9" class="shape"/>
-      <text x="460" y="103.5" class="nt" text-anchor="middle">H5　窗口间接依赖本体实现</text><text x="460" y="124.5" class="nd" text-anchor="middle">窗口链接客户端与服务端共用的管理库，</text><text x="460" y="143.5" class="nd" text-anchor="middle">管理库又公开依赖 dfy_application。</text>
+      <text x="460" y="103.5" class="nt" text-anchor="middle">H5　窗口只链接管理客户端</text><text x="460" y="124.5" class="nd" text-anchor="middle">管道握手、公开快照与日志留在客户端</text><text x="460" y="143.5" class="nd" text-anchor="middle">本体服务单独构建、随窗口发布。</text>
     </a>
-    <a id="oldreceipt" class="node end" href="../../apps/host/src/management/host.cpp#L317" aria-label="核对原信封，相同：返回原回执。不同：返回冲突。"><title>apps/host/src/management/host.cpp:317</title>
+    <a id="oldreceipt" class="node end" href="../../apps/host/src/management/host.cpp#L316" aria-label="核对原信封，相同：返回原回执。不同：返回冲突。"><title>apps/host/src/management/host.cpp:316</title>
       <rect x="335" y="179" width="250" height="64" rx="28" class="shape"/>
       <text x="460" y="207" class="nt" text-anchor="middle">核对原信封</text><text x="460" y="228" class="nd" text-anchor="middle">相同：返回原回执。不同：返回冲突。</text>
     </a>
@@ -57,9 +57,9 @@
       <rect x="28" y="274" width="250" height="63" rx="9" class="shape"/>
       <text x="153" y="301.5" class="nt" text-anchor="middle">记录来信，接纳主回合</text><text x="153" y="322.5" class="nd" text-anchor="middle">message.id → session、turn</text>
     </a>
-    <a id="H2" class="node repeat" href="../../apps/host/src/management/host.cpp#L426" aria-label="H2　两处维护推进顺序，常驻和游戏宿主各写一遍，推进应用服务 → 推进主会话"><title>apps/host/src/management/host.cpp:426</title>
+    <a id="H2" class="node resolved" href="../../apps/host/src/application.cpp#L521" aria-label="H2　共用应用推进顺序，两种宿主调用 Application::advance，先推进服务，再取主会话完成回执"><title>apps/host/src/application.cpp:521</title>
       <rect x="28" y="371" width="250" height="79" rx="9" class="shape"/>
-      <text x="153" y="396.5" class="nt" text-anchor="middle">H2　两处维护推进顺序</text><text x="153" y="417.5" class="nd" text-anchor="middle">常驻和游戏宿主各写一遍</text><text x="153" y="436.5" class="nd" text-anchor="middle">推进应用服务 → 推进主会话</text>
+      <text x="153" y="396.5" class="nt" text-anchor="middle">H2　共用应用推进顺序</text><text x="153" y="417.5" class="nd" text-anchor="middle">两种宿主调用 Application::advance</text><text x="153" y="436.5" class="nd" text-anchor="middle">先推进服务，再取主会话完成回执</text>
     </a>
     <a id="invoke" class="node plain" href="../../modules/agent/src/tool_batch.cpp#L146" aria-label="校验并执行获准工具，知识检索进入右图 B，工具回执参与下一步送模"><title>modules/agent/src/tool_batch.cpp:146</title>
       <rect x="335" y="481" width="250" height="70" rx="9" class="shape"/>
@@ -69,7 +69,7 @@
       <rect x="28" y="591" width="250" height="66" rx="28" class="shape"/>
       <text x="153" y="620" class="nt" text-anchor="middle">投递答复，窗口按游标读回</text><text x="153" y="641" class="nd" text-anchor="middle">delivery、replyTo、message.id</text>
     </a>
-    <a id="duplicate" class="node plain" href="../../apps/host/src/management/host.cpp#L317" aria-label="提交号已存在？"><title>apps/host/src/management/host.cpp:317</title>
+    <a id="duplicate" class="node plain" href="../../apps/host/src/management/host.cpp#L316" aria-label="提交号已存在？"><title>apps/host/src/management/host.cpp:316</title>
       <polygon points="153,170 260,211 153,252 46,211" class="shape decision"/>
       <text x="153" y="217" class="nt" text-anchor="middle">提交号已存在？</text>
     </a>
@@ -95,39 +95,39 @@
     <text x="297" y="604" class="branch" text-anchor="middle">否</text>
     <text x="43" y="595" class="branch" text-anchor="middle">是</text>
     <text x="163" y="676" class="branch" text-anchor="middle">续页沿用 R，offset 取上一页的 nextOffset</text>
-    <a id="lookup" class="node end" href="../../tests/application/knowledge_probe.cpp#L43" aria-label="模型请求读取原件，memory_search · topics=[R]、offset"><title>tests/application/knowledge_probe.cpp:43</title>
+    <a id="lookup" class="node end" href="../../tests/application/knowledge_probe.cpp#L46" aria-label="模型请求读取原件，memory_search · topics=[R]、offset"><title>tests/application/knowledge_probe.cpp:46</title>
       <rect x="28" y="85" width="250" height="64" rx="28" class="shape"/>
       <text x="153" y="113" class="nt" text-anchor="middle">模型请求读取原件</text><text x="153" y="134" class="nd" text-anchor="middle">memory_search · topics=[R]、offset</text>
     </a>
-    <a id="unavailable" class="node end" href="../../apps/host/src/main_memory.cpp#L210" aria-label="返回 unavailable，拒绝本次续查"><title>apps/host/src/main_memory.cpp:210</title>
+    <a id="unavailable" class="node end" href="../../apps/host/src/main_memory.cpp#L215" aria-label="返回 unavailable，拒绝本次续查"><title>apps/host/src/main_memory.cpp:215</title>
       <rect x="335" y="179" width="250" height="64" rx="28" class="shape"/>
       <text x="460" y="207" class="nt" text-anchor="middle">返回 unavailable</text><text x="460" y="228" class="nd" text-anchor="middle">拒绝本次续查</text>
     </a>
-    <a id="H1-query" class="node repeat" href="../../apps/host/src/main_memory.cpp#L235" aria-label="H1　按 view 选择查库函数，knowledge_document_page(R, offset)"><title>apps/host/src/main_memory.cpp:235</title>
+    <a id="H1-query" class="node resolved" href="../../apps/host/src/main_memory.cpp#L246" aria-label="H1　一次选择读取与来源，原件引用 R + UTF-8 字节偏移"><title>apps/host/src/main_memory.cpp:246</title>
       <rect x="28" y="274" width="250" height="66" rx="9" class="shape"/>
-      <text x="153" y="303" class="nt" text-anchor="middle">H1　按 view 选择查库函数</text><text x="153" y="324" class="nd" text-anchor="middle">knowledge_document_page(R, offset)</text>
+      <text x="153" y="303" class="nt" text-anchor="middle">H1　一次选择读取与来源</text><text x="153" y="324" class="nd" text-anchor="middle">原件引用 R + UTF-8 字节偏移</text>
     </a>
     <a id="page" class="node plain" href="../../apps/host/src/knowledge_store.cpp#L255" aria-label="读取这页原文，quote、reference、可选 nextOffset"><title>apps/host/src/knowledge_store.cpp:255</title>
       <rect x="28" y="374" width="250" height="63" rx="9" class="shape"/>
       <text x="153" y="401.5" class="nt" text-anchor="middle">读取这页原文</text><text x="153" y="422.5" class="nd" text-anchor="middle">quote、reference、可选 nextOffset</text>
     </a>
-    <a id="H1-source" class="node repeat" href="../../apps/host/src/main_memory.cpp#L251" aria-label="H1　再按 view 选择来源格式，knowledge.original → 下一步模型请求"><title>apps/host/src/main_memory.cpp:251</title>
+    <a id="H1-source" class="node resolved" href="../../apps/host/src/knowledge_query.cpp#L29" aria-label="同一页签发 knowledge.original，subject 含原件和偏移 → 下一步模型请求"><title>apps/host/src/knowledge_query.cpp:29</title>
       <rect x="28" y="471" width="250" height="70" rx="9" class="shape"/>
-      <text x="153" y="502" class="nt" text-anchor="middle">H1　再按 view 选择来源格式</text><text x="153" y="523" class="nd" text-anchor="middle">knowledge.original → 下一步模型请求</text>
+      <text x="153" y="502" class="nt" text-anchor="middle">同一页签发 knowledge.original</text><text x="153" y="523" class="nd" text-anchor="middle">subject 含原件和偏移 → 下一步模型请求</text>
     </a>
-    <a id="answer" class="node end" href="../../tests/application/knowledge_probe.cpp#L115" aria-label="用已读引文回答，返回 A 的最终文本投递路径"><title>tests/application/knowledge_probe.cpp:115</title>
+    <a id="answer" class="node end" href="../../tests/application/knowledge_probe.cpp#L120" aria-label="用已读引文回答，返回 A 的最终文本投递路径"><title>tests/application/knowledge_probe.cpp:120</title>
       <rect x="335" y="580" width="250" height="66" rx="28" class="shape"/>
       <text x="460" y="609" class="nt" text-anchor="middle">用已读引文回答</text><text x="460" y="630" class="nd" text-anchor="middle">返回 A 的最终文本投递路径</text>
     </a>
-    <a id="scope" class="node plain" href="../../apps/host/src/main_memory.cpp#L203" aria-label="引用与偏移获准？"><title>apps/host/src/main_memory.cpp:203</title>
+    <a id="scope" class="node plain" href="../../apps/host/src/main_memory.cpp#L207" aria-label="引用与偏移获准？"><title>apps/host/src/main_memory.cpp:207</title>
       <polygon points="153,170 266,211 153,252 40,211" class="shape decision"/>
       <text x="153" y="217" class="nt" text-anchor="middle">引用与偏移获准？</text>
     </a>
-    <a id="nextpage" class="node plain" href="../../apps/host/src/main_memory.cpp#L60" aria-label="请求下一页？"><title>apps/host/src/main_memory.cpp:60</title>
+    <a id="nextpage" class="node plain" href="../../apps/host/src/main_memory.cpp#L61" aria-label="请求下一页？"><title>apps/host/src/main_memory.cpp:61</title>
       <polygon points="153,573 260,613 153,653 46,613" class="shape decision"/>
       <text x="153" y="619" class="nt" text-anchor="middle">请求下一页？</text>
     </a>
-    <g class="aside"><path d="M319 338 v86" stroke="#bcc7ce" stroke-width="2"/><text x="329" y="351" class="asideText" text-anchor="start">检索工具有 16 种视图。</text><text x="329" y="374" class="asideText" text-anchor="start">只更新查询分支，可能得到正确</text><text x="329" y="397" class="asideText" text-anchor="start">的原文，却签发错误的来源。</text><text x="329" y="420" class="asideText" text-anchor="start">后续合法续页也可能被拒。</text></g>
+    <g class="aside"><path d="M319 338 v86" stroke="#bcc7ce" stroke-width="2"/><text x="329" y="351" class="asideText" text-anchor="start">同一分支返回原件和来源。</text><text x="329" y="374" class="asideText" text-anchor="start">读口收到 R、offset，返回本页</text><text x="329" y="397" class="asideText" text-anchor="start">内容、来源和可选 nextOffset。</text><text x="329" y="420" class="asideText" text-anchor="start">续页再核对该引用与偏移。</text></g>
   </g>
   <g id="flow-3" transform="translate(23 874)">
     <rect x="0" y="0" width="613" height="702" rx="13" class="panel"/>
@@ -151,7 +151,7 @@
       <rect x="28" y="298" width="250" height="76" rx="9" class="shape"/>
       <text x="153" y="322" class="nt" text-anchor="middle">伙伴模式 · DLL 驱动</text><text x="153" y="343" class="nd" text-anchor="middle">读玩家原话与 sequence</text><text x="153" y="362" class="nd" text-anchor="middle">宿主子回合产出显式发言或最终文本</text>
     </a>
-    <a id="scenario" class="node plain" href="../../apps/host/src/companion_mining.cpp#L53" aria-label="固定场景 · 宿主驱动，推进询问、采掘与返程，，按现场回执结算数量。"><title>apps/host/src/companion_mining.cpp:53</title>
+    <a id="scenario" class="node plain" href="../../apps/host/src/companion_scenario.cpp#L23" aria-label="固定场景 · 宿主驱动，推进询问、采掘与返程，，按现场回执结算数量。"><title>apps/host/src/companion_scenario.cpp:23</title>
       <rect x="335" y="298" width="250" height="76" rx="9" class="shape"/>
       <text x="460" y="322" class="nt" text-anchor="middle">固定场景 · 宿主驱动</text><text x="460" y="343" class="nd" text-anchor="middle">推进询问、采掘与返程，</text><text x="460" y="362" class="nd" text-anchor="middle">按现场回执结算数量。</text>
     </a>
@@ -167,9 +167,9 @@
       <rect x="28" y="629" width="250" height="60" rx="28" class="shape"/>
       <text x="153" y="655" class="nt" text-anchor="middle">对照游戏回执与玩家实收</text><text x="153" y="676" class="nd" text-anchor="middle">bridgeWork、delivery、whisper</text>
     </a>
-    <a id="H4" class="node mixed" href="../../apps/host/src/companion.cpp#L47" aria-label="H4　同一函数推进两种模式"><title>apps/host/src/companion.cpp:47</title>
+    <a id="H4" class="node mixed" href="../../apps/host/src/companion.cpp#L47" aria-label="H4　由哪一方推进？"><title>apps/host/src/companion.cpp:47</title>
       <polygon points="305,165 438,216 305,267 172,216" class="shape decision"/>
-      <text x="305" y="222" class="nt" text-anchor="middle">H4　同一函数推进两种模式</text>
+      <text x="305" y="222" class="nt" text-anchor="middle">H4　由哪一方推进？</text>
     </a>
     <a id="deduplicate" class="node plain" href="../../plugins/mc/src/partner_loop.cpp#L852" aria-label="原话已有回信工作？"><title>plugins/mc/src/partner_loop.cpp:852</title>
       <polygon points="153,400 270,446 153,492 36,446" class="shape decision"/>
@@ -198,9 +198,9 @@
       <rect x="28" y="85" width="250" height="64" rx="28" class="shape"/>
       <text x="153" y="113" class="nt" text-anchor="middle">工具任务实际退出</text><text x="153" y="134" class="nd" text-anchor="middle">origin、works[]、verification</text>
     </a>
-    <a id="H3" class="node mixed" href="../../apps/host/src/task_store.cpp#L112" aria-label="H3　多类业务汇入同一存储类，MessageStore 写任务原件、观察，，并核对已发布知识。"><title>apps/host/src/task_store.cpp:112</title>
+    <a id="H3" class="node mixed" href="../../apps/host/src/task_store.cpp#L112" aria-label="H3　多类写入仍共用存储，任务、观察、知识撤下共享事务。，主人知识查询已收窄为只读接口。"><title>apps/host/src/task_store.cpp:112</title>
       <rect x="28" y="192" width="250" height="80" rx="9" class="shape"/>
-      <text x="153" y="218" class="nt" text-anchor="middle">H3　多类业务汇入同一存储类</text><text x="153" y="239" class="nd" text-anchor="middle">MessageStore 写任务原件、观察，</text><text x="153" y="258" class="nd" text-anchor="middle">并核对已发布知识。</text>
+      <text x="153" y="218" class="nt" text-anchor="middle">H3　多类写入仍共用存储</text><text x="153" y="239" class="nd" text-anchor="middle">任务、观察、知识撤下共享事务。</text><text x="153" y="258" class="nd" text-anchor="middle">主人知识查询已收窄为只读接口。</text>
     </a>
     <a id="withdraw" class="node plain" href="../../apps/host/src/knowledge_store.cpp#L154" aria-label="撤下命中的当前知识版本，head = 0，revision + 1，收集受影响的条目键"><title>apps/host/src/knowledge_store.cpp:154</title>
       <rect x="335" y="306" width="250" height="70" rx="9" class="shape"/>
@@ -226,6 +226,80 @@
       <polygon points="153,513 261,553 153,593 45,553" class="shape decision"/>
       <text x="153" y="559" class="nt" text-anchor="middle">撤下了条目？</text>
     </a>
-    <g class="aside"><path d="M326 173 v63" stroke="#bcc7ce" stroke-width="2"/><text x="336" y="186" class="asideText" text-anchor="start">13 个 .cpp 实现 MessageStore。</text><text x="336" y="209" class="asideText" text-anchor="start">拆分读接口时应保留跨表写入的</text><text x="336" y="232" class="asideText" text-anchor="start">事务边界，避免原件和知识版本脱节。</text></g>
+    <g class="aside"><path d="M326 173 v63" stroke="#bcc7ce" stroke-width="2"/><text x="336" y="186" class="asideText" text-anchor="start">知识读取已有独立接口。</text><text x="336" y="209" class="asideText" text-anchor="start">写入侧继续共用一个事务，</text><text x="336" y="232" class="asideText" text-anchor="start">原件和知识状态同时提交。</text></g>
   </g>
+  <g id="flow-5" transform="translate(23 1596)">
+    <rect width="610" height="426" rx="14" class="panel"/>
+    <text x="25" y="36" class="section">E　主人补充后，如何重查同一对象</text>
+    <text x="26" y="61" class="sub">例：首次查“小雨棚”无结果，主人补充说明或排除“西馆交接台”。</text>
+    <path d="M269 121 H322" class="route" marker-end="url(#arrow)"/>
+    <path d="M451 157 V200" class="route" marker-end="url(#arrow)"/>
+    <path d="M338 239 H273" class="route" marker-end="url(#arrow)"/>
+    <text x="281" y="226" class="branch">停止</text>
+    <path d="M451 278 V323" class="route" marker-end="url(#arrow)"/>
+    <text x="460" y="307" class="branch">提出查词</text>
+    <a href="../../apps/host/src/main_messages.cpp" class="node resolved" aria-label="本轮补充保留原件号"><title>MainMessages::deliver</title>
+      <rect x="25" y="82" width="244" height="75" rx="9" class="shape"/>
+      <text x="147" y="107" class="nt" text-anchor="middle">本轮补充入库</text>
+      <text x="147" y="130" class="nd" text-anchor="middle">渠道 message.id 与本轮收件号分别记录</text>
+      <text x="147" y="149" class="nd" text-anchor="middle">排队消息则在启动新轮时取原件号</text>
+    </a>
+    <a href="../../modules/agent/src/run_context.cpp" class="node plain" aria-label="最新原话实际送模"><title>RunContext::append_user_inputs</title>
+      <rect x="325" y="82" width="255" height="75" rx="9" class="shape"/>
+      <text x="452" y="108" class="nt" text-anchor="middle">补充进入实际模型步骤</text>
+      <text x="452" y="130" class="nd" text-anchor="middle">Trace 记 modelStep、channelMessage</text>
+      <text x="452" y="149" class="nd" text-anchor="middle">模型读到主人的原句</text>
+    </a>
+    <g class="node plain"><polygon points="451,202 562,239 451,276 340,239" class="shape decision"/>
+      <text x="451" y="245" class="nt" text-anchor="middle">模型选择重查？</text></g>
+    <g class="node end"><rect x="25" y="205" width="244" height="68" rx="25" class="shape"/>
+      <text x="147" y="232" class="nt" text-anchor="middle">停止查询或继续追问</text>
+      <text x="147" y="254" class="nd" text-anchor="middle">本步没有新的比较材料进入上下文</text></g>
+    <a href="../../apps/host/src/main_comparison.cpp" class="node repeat" aria-label="已复现的语义风险"><title>MainMessages::can_clarify_comparison</title>
+      <rect x="267" y="326" width="313" height="79" rx="9" class="shape"/>
+      <text x="424" y="351" class="nt" text-anchor="middle">风险　原话提及也可能是在排除</text>
+      <text x="424" y="374" class="nd" text-anchor="middle">宿主核对查词出处、送模步骤和可读权限。</text>
+      <text x="424" y="394" class="nd" text-anchor="middle">模型若误查，仍可取得主人获准读取的原件。</text>
+    </a>
+    <text x="28" y="355" class="asideText">显式取消会停止当轮工作。</text>
+    <text x="28" y="378" class="asideText">撤回原件使对应读权失效。</text>
+  </g>
+  <g id="flow-6" transform="translate(642 1596)">
+    <rect width="610" height="426" rx="14" class="panel"/>
+    <text x="25" y="36" class="section">F　游戏玩家问“你踩着什么？”</text>
+    <text x="26" y="61" class="sub">伙伴子会话只读观察。脚下方块以客户端已经加载的碰撞面为依据。</text>
+    <path d="M269 121 H322" class="route" marker-end="url(#arrow)"/>
+    <path d="M451 157 V195" class="route" marker-end="url(#arrow)"/>
+    <path d="M337 238 H273" class="route" marker-end="url(#arrow)"/>
+    <text x="280" y="227" class="branch">否</text>
+    <path d="M451 279 V322" class="route" marker-end="url(#arrow)"/>
+    <text x="460" y="305" class="branch">是</text>
+    <path d="M324 360 H272" class="route" marker-end="url(#arrow)"/>
+    <a href="../../plugins/mc/src/partner_skills.hpp" class="node plain" aria-label="玩家原话进入伙伴子会话"><title>observe 伙伴技能</title>
+      <rect x="25" y="82" width="244" height="75" rx="9" class="shape"/>
+      <text x="147" y="108" class="nt" text-anchor="middle">玩家原话 → 伙伴子会话</text>
+      <text x="147" y="132" class="nd" text-anchor="middle">模型提出 observe(mode=support)</text>
+      <text x="147" y="151" class="nd" text-anchor="middle">DLL 固定原工作、出生代次和角色</text></a>
+    <a href="../../plugins/mc/bridge/self-support.cjs" class="node plain" aria-label="在下个物理刻采集足底样本"><title>readSupport</title>
+      <rect x="325" y="82" width="255" height="75" rx="9" class="shape"/>
+      <text x="452" y="108" class="nt" text-anchor="middle">Bridge 等待新的物理刻</text>
+      <text x="452" y="132" class="nd" text-anchor="middle">按同一实体读取脚位、onGround</text>
+      <text x="452" y="151" class="nd" text-anchor="middle">骑乘、换图、超时会影响可用性</text></a>
+    <g class="node plain"><polygon points="451,198 565,238 451,278 337,238" class="shape decision"/>
+      <text x="451" y="243" class="nt" text-anchor="middle">已采到本人接地？</text></g>
+    <g class="node end"><rect x="25" y="205" width="244" height="68" rx="25" class="shape"/>
+      <text x="147" y="232" class="nt" text-anchor="middle">报告离地或未知</text>
+      <text x="147" y="254" class="nd" text-anchor="middle">明确离地才报告离地，其余保持未知</text></g>
+    <a href="../../plugins/mc/src/support_evidence.hpp" class="node plain" aria-label="核对脚底与已读方块顶面"><title>支撑面的协议复核</title>
+      <rect x="325" y="325" width="255" height="76" rx="9" class="shape"/>
+      <text x="452" y="352" class="nt" text-anchor="middle">足底与碰撞盒顶面求交</text>
+      <text x="452" y="375" class="nd" text-anchor="middle">单格接触、跨格候选或未确认</text>
+      <text x="452" y="394" class="nd" text-anchor="middle">随样本返回坐标和未知格数</text></a>
+    <a href="../../tests/mc-companion/loopback-support.cjs" class="node end" aria-label="玩家实际收到私聊"><title>回环服独立玩家实收</title>
+      <rect x="25" y="325" width="244" height="76" rx="25" class="shape"/>
+      <text x="147" y="352" class="nt" text-anchor="middle">玩家实际收到私聊</text>
+      <text x="147" y="375" class="nd" text-anchor="middle">满块、半砖、跨两格接缝三种世界</text>
+      <text x="147" y="394" class="nd" text-anchor="middle">用另一名登录玩家的实收核对</text></a>
+  </g>
+
 </svg>
