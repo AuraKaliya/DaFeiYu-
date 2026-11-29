@@ -14,6 +14,7 @@
 
 namespace dfy::app { class SoftwareLog; }
 namespace dfy::app { class MessageStore; }
+namespace dfy::app { class DialogueJournal; class MessageHistoryReader; }
 namespace dfy::app { struct MailboxView; }
 namespace dfy::management {
 struct PluginDirectory;
@@ -54,7 +55,7 @@ class Host {
     // 提供仅由原生终端协议使用的命令与输出通道。
     TerminalHost& terminal() noexcept { return terminal_; }
     // 核对订阅后借出只读档案；本次请求的读取在宿主状态锁之外执行。
-    const app::MessageStore* subscribed_messages(const std::string& client, bool subscribe) const;
+    const app::MessageHistoryReader* subscribed_messages(const std::string& client, bool subscribe) const;
     // 返回绑定当前运行时会话及回合的原实例身份。
     const std::string& instance() const noexcept { return instance_; }
     // 给已订阅窗口报告已写盘的水位，兼容没有档案的内嵌宿主。
@@ -73,7 +74,7 @@ class Host {
     bool failed() const noexcept { return failed_; }
   private:
     TerminalHost terminal_;
-    std::shared_ptr<app::MessageStore> messages_;
+    std::shared_ptr<app::DialogueJournal> messages_;
     std::string instance_;
     struct CommandRecord { DialogueReceipt receipt; DialogueAction action; agent::RunId target; std::uint64_t message; std::string fingerprint; };
     // 用原命令关联的持久号投影最新结果，普通控制命令沿用内存回执。
@@ -92,7 +93,8 @@ class Host {
     // 在宿主锁内以业务采样结算已受理的原代次停止并发布目录。
     void publish_plugin_directory(std::shared_ptr<const PluginDirectory> view);
     // 推进原应用服务、发布值快照并在拥有线程上完成关闭。
-    void run(std::stop_token stop, const Open& open, const Drive& drive, app::ToneRecallOptions tone_recall) noexcept;
+    void run(std::stop_token stop, const Open& open, const Drive& drive,
+        const std::shared_ptr<app::MessageStore>& archive, app::ToneRecallOptions tone_recall) noexcept;
     // 在原拥有线程等待会话与插件实际退出，按边界发布收尾进展。
     void shutdown(app::Application& application);
     // 发布新阶段，结算原阶段的耗时与实效。

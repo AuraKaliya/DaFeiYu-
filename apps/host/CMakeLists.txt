@@ -26,7 +26,7 @@ add_library(dfy_application STATIC
   src/owner_knowledge_reader.hpp src/knowledge_query.cpp src/knowledge.hpp
   src/comparison_tag.hpp src/case_store.cpp src/case_search.cpp src/case_composition.cpp src/channel_observation.cpp src/case_evidence.cpp src/case_review.cpp src/case_review.hpp src/main_comparison.cpp
   src/letter_digest.cpp
-  src/task_store.cpp src/task_understanding.cpp src/task_reflection.cpp src/task_reflection.hpp
+  src/task_store.cpp src/task_observation_writer.hpp src/message_history.hpp src/task_understanding.cpp src/task_reflection.cpp src/task_reflection.hpp
   src/host_settings_file.cpp src/host_settings_file.hpp src/persona.cpp src/persona.hpp src/reply_delivery.cpp
   src/plugin_logging.cpp src/plugin_logging.hpp src/reply_delivery.hpp src/room_mailbox.cpp src/run_log.cpp src/run_log.hpp src/subagents.cpp
   src/subagents.hpp src/tool_contract_trace.cpp src/tool_contract_trace.hpp src/tool_verification.cpp src/tool_verification.hpp src/trace_commands.hpp

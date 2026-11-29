@@ -1,6 +1,8 @@
 #pragma once
 #include "comparison_tag.hpp"
+#include "message_history.hpp"
 #include "owner_knowledge_reader.hpp"
+#include "task_observation_writer.hpp"
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -19,13 +21,6 @@ struct ToneRecallOptions;
 std::optional<std::string_view> memory_capture_topic(std::string_view text);
 // 识别主人明确发出的撤回指令，缺少原件号时返回空引用供接纳入口拒绝。
 std::optional<std::string_view> memory_revocation_reference(std::string_view text);
-struct StoredMessage {
-    std::int64_t id, revision, utc_ms;
-    std::string source, submission;
-    nlohmann::json envelope, receipt;
-};
-struct MessageAdmission { StoredMessage message; bool created; };
-struct MessagePage { std::vector<StoredMessage> records; bool more = false; std::int64_t watermark = 0; };
 struct MemoryChange { std::int64_t revision; bool changed, review_due; std::string reference; };
 struct ChildBinding { std::int64_t owner; std::string shared_source; };
 struct TaskResumeTarget {std::string reader, expected, prior_readback;};
@@ -34,7 +29,7 @@ enum class IdleQueue : unsigned {cross_tool,tool_family,letter_digest};
 constexpr IdleQueue following_queue(IdleQueue queue) {return static_cast<IdleQueue>((static_cast<unsigned>(queue)+1)%3);}
 
 // 每个数据目录拥有一个跨启动的主会话，原文与有序投递回执在同一库内提交。
-class MessageStore : private OwnerKnowledgeReader {
+class MessageStore : public DialogueJournal, private OwnerKnowledgeReader {
   public:
     // 打开系统 SQLite，事务内初始化首次使用的数据结构与逻辑会话号。
     explicit MessageStore(const std::filesystem::path& profile);
@@ -43,20 +38,20 @@ class MessageStore : private OwnerKnowledgeReader {
     // 返回已写入此目录且跨启动稳定的逻辑会话标识。
     const std::string& conversation() const noexcept override;
     // 按来源和稳定提交身份读取原文与最新回执。
-    std::optional<StoredMessage> find(std::string_view source, std::string_view submission) const;
+    std::optional<StoredMessage> find(std::string_view source, std::string_view submission) const override;
     // 原命令轮询只读取小份最新回执，不提取消息正文。
-    nlohmann::json receipt(std::int64_t message) const;
+    nlohmann::json receipt(std::int64_t message) const override;
     // 原子提交原文与首份回执，同号同参返回原结果，同号异参报告冲突。
     MessageAdmission put(std::string_view source, std::string_view submission,
-        const nlohmann::json& envelope, const nlohmann::json& receipt);
+        const nlohmann::json& envelope, const nlohmann::json& receipt) override;
     // 仅在回执变化时追加提交序号，再原子发布为该消息的最新结果。
     void update(std::int64_t message, const nlohmann::json& receipt);
     // 读取最后一份已提交回执的序号。
-    std::int64_t watermark() const;
+    std::int64_t watermark() const override;
     // 在固定水位向前补读回执，或以消息号倒序读取当时的历史投影。
-    MessagePage page(bool history, std::int64_t cursor, std::int64_t through, unsigned limit) const;
+    MessagePage page(bool history, std::int64_t cursor, std::int64_t through, unsigned limit) const override;
     // 为受信主聊天读取最近获准的任务卡和可用于接续的完整原件号。
-    nlohmann::json recent_tasks() const;
+    nlohmann::json recent_tasks() const override;
     // 按消息号读取一批尚需核对的投递，已结算历史不进入启动扫描。
     std::vector<StoredMessage> unfinished(std::int64_t after) const;
     // 读取同一范围文本和编码版本已保存的合法向量。
@@ -151,8 +146,8 @@ class MessageStore : private OwnerKnowledgeReader {
     void commit_understanding(const nlohmann::json& comparison, const nlohmann::json& proposal);
     // 按工具、任务主题或原版本号读取解释及分页的亲历事实。
     nlohmann::json search_understandings(const std::vector<std::string>& topics, unsigned count, std::size_t offset) const;
-    // 按原运行身份一次性提交任务事实及待复盘原因。
-    std::vector<std::string> save_task(const nlohmann::json& task);
+    // 仅把记录任务事实和处理同一反证的事务交给运行结算方。
+    TaskObservationWriter& task_observations();
     // 原子取一份仍获准的待办，以原回执整理复盘结论。
     bool review_idle_task();
     // 以主题或稳定原件号查回任务、行动或回执，长原文按字节分段。

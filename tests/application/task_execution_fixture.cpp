@@ -1,10 +1,12 @@
 #include "application.hpp"
 #include "task_memory_fixture.hpp"
 #include "main_messages.hpp"
+#include "message_store_db.hpp"
 #include <dafeiyu/model_protocol.hpp>
 #include <dafeiyu/digest.hpp>
 #include <dafeiyu/dynamic_library.hpp>
 #include <dafeiyu/tool_abi_v2.h>
+#include <array>
 #include <fstream>
 #include <iostream>
 #include <thread>
@@ -13,6 +15,36 @@ namespace dfy::tests::task_memory {
 using namespace dfy;
 using Json = nlohmann::json;
 namespace fs = std::filesystem;
+namespace {
+// 在撤回已发布知识的写入中途制造失败，用独立连接观察回滚和同一任务重试。
+// 步骤：保存提交前的计数与版本 → 中断撤回并核对原状态 → 移除故障并等待宿主重试。
+void verify_observation_rollback(app::Application& host,const Json& row,const fs::path& profile) {
+    using namespace app::message_db;
+    const auto path = (profile/"main-conversation.sqlite3").u8string();
+    sqlite3* raw = nullptr;
+    const auto rc = sqlite3_open_v2(reinterpret_cast<const char*>(path.c_str()),&raw,SQLITE_OPEN_READWRITE,nullptr);
+    std::unique_ptr<sqlite3,decltype(&sqlite3_close)> connection(raw,&sqlite3_close);
+    check(rc);
+    const auto state = [&] {
+        Statement read(raw,"SELECT (SELECT count(*) FROM task_memory),(SELECT count(*) FROM task_observation),"
+            "head,revision,(SELECT memory_revision FROM conversation) FROM knowledge_article WHERE article=?");
+        read.bind(1,row.at("rollbackWithdrawalOf").get_ref<const std::string&>());
+        require(read.next(),"missing published article for rollback");
+        return std::array{read.number(0),read.number(1),read.number(2),read.number(3),read.number(4)};
+    };
+    const auto before = state();
+    require(before[2]>0,"rollback requires a published edition");
+    sql(raw,"CREATE TRIGGER fail_withdrawal AFTER UPDATE OF head ON knowledge_article "
+        "WHEN NEW.head=0 BEGIN SELECT RAISE(ABORT,'fixture withdrawal'); END");
+    drain(host,row);
+    require(state()==before,"failed withdrawal leaked a partial task, observation or publication change");
+    sql(raw,"DROP TRIGGER fail_withdrawal");
+    host.main_messages()->finish();
+    const auto after = state();
+    require(after[0]==before[0]+1 && after[1]==before[1]+1 && after[2]==0 &&
+        after[3]==before[3]+1 && after[4]==before[4]+1,"retry did not commit one observation and one withdrawal");
+}
+}
 // 把失败定位到当前语料中的断言。
 void require(bool ok, const std::string& reason) { if (!ok) throw std::runtime_error(reason); }
 // 推进到真实退出，审批与取消均沿原宿主入口执行。
@@ -101,7 +133,8 @@ std::vector<Json> perform(const Json& row, const fs::path& data, const fs::path&
     } else if (row.contains("expected")) host.submit_verified(reader,tool,row.at("expected"),goal);
     else if (row.value("readOnly",false)) host.submit_read_only(tool,goal);
     else host.submit_confirmed(tool,goal);
-    drain(host,row);
+    if (row.contains("rollbackWithdrawalOf")) verify_observation_rollback(host,row,data);
+    else drain(host,row);
     if (review) host.advance_plugins();
     request_count += requests.size();
     return trace(host.trace_file(),requests);

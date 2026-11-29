@@ -108,10 +108,13 @@ std::optional<Json> original(const Json& task, const std::string& base, const st
 }
 }
 
+// 借出只能提交任务观察的档案写口。
+TaskObservationWriter& MessageStore::task_observations() { return *state_; }
+
 // 在同一事务中保存不可变运行证据和待办原因，相同转变只提请首次复盘。
-std::vector<std::string> MessageStore::save_task(const Json& task) {
-    std::lock_guard lock(state_->mutex);
-    auto* db = state_->db;
+// 步骤：按来源防重 → 关联观察与原回执 → 撤回被推翻的知识 → 提交后交付撤回编号。
+std::vector<std::string> MessageStore::State::record(const Json& task) {
+    std::lock_guard lock(mutex);
     Transaction tx(db);
     const auto origin = task.at("origin").get<std::string>(), body = task.dump();
     Statement existing(db,"SELECT body FROM task_memory WHERE origin=?");
@@ -135,7 +138,7 @@ std::vector<std::string> MessageStore::save_task(const Json& task) {
         Statement read(db,"SELECT readback FROM task_observation WHERE task=?"); read.bind(1,id);
         if (read.next()) {
             const auto& tag=task.at("comparison");
-            link_case_member(db,conversation(),tag.at("name"),tag.at("checkpoint"),conversation()+"/task/"+std::to_string(id)+
+            link_case_member(db,conversation,tag.at("name"),tag.at("checkpoint"),conversation+"/task/"+std::to_string(id)+
                 "/receipt/"+std::to_string(read.number(0)),"at_start");
         }
     }

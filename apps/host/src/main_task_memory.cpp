@@ -67,7 +67,7 @@ void MainMessages::task_exited(const agent::TurnRequest& run) {
 
 // 原任务和由其独立读回触发的知识撤下先落盘，再隔离收到旧知识的请求。
 void MainMessages::persist_task(const Json& task) {
-    const auto withdrawn=store_->save_task(task);
+    const auto withdrawn=store_->task_observations().record(task);
     idle_review_due_=true;
     if (withdrawn.empty()) return;
     for (const auto& article : withdrawn) app_.subagents().invalidate_knowledge(article);

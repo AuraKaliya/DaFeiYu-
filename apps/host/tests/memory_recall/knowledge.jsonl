@@ -143,7 +143,7 @@
 {"op":"admin","command":"/knowledge propose-checked field panel-pending v1 0 较早草案 any - target - @readback @second"}
 {"op":"admin","command":"/knowledge publish panel-checked v1","revision":1}
 {"op":"kb","topics":["面板读回规律"],"expect":[{"article":"panel-checked","edition":"v1","revision":1,"claimKind":"rule","verification":"checked_samples","statement":"在已核验样本中，读回与该任务目标一致。","kinds":["tool_readback","tool_readback"],"refs":["@readback","@second"]}]}
-{"op":"case_task","id":"面板待机反例","save":"@contrary","tool":"example.status/set_focus","expected":"idle"}
+{"op":"case_task","id":"面板待机反例","save":"@contrary","tool":"example.status/set_focus","expected":"idle","rollbackWithdrawalOf":"panel-checked"}
 {"op":"restart"}
 {"op":"kb","topics":["面板读回规律"],"expect":[]}
 {"op":"admin","command":"/knowledge inspect panel-checked v1","revision":2,"inspect":{"current":false,"publishedRevision":1,"counterexampleReference":"@contrary","check":{"condition":"any","when":"","predict":"target","value":""}}}

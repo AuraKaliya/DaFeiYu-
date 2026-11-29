@@ -1,6 +1,6 @@
 #include "message_protocol.hpp"
 #include "host.hpp"
-#include "message_store.hpp"
+#include "message_history.hpp"
 #include <charconv>
 
 namespace dfy::management {

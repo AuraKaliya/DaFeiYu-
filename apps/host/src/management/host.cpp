@@ -150,13 +150,13 @@ void Host::shutdown(app::Application& application) {
 // 将创建和推进入口移交新业务线程，线程的寿命短于快照存储。
 Host::Host(Open open, Drive drive, app::SoftwareLog* software, std::shared_ptr<app::MessageStore> messages, std::string instance,
     app::ToneRecallOptions tone_recall)
-    : messages_(std::move(messages)), instance_(std::move(instance)), software_(software),
-      worker_([this,open=std::move(open),drive=std::move(drive),recall=std::move(tone_recall)](std::stop_token stop) mutable {
-        run(stop,open,drive,std::move(recall));
+    : messages_(messages), instance_(std::move(instance)), software_(software),
+      worker_([this,open=std::move(open),drive=std::move(drive),archive=std::move(messages),recall=std::move(tone_recall)](std::stop_token stop) mutable {
+        run(stop,open,drive,archive,std::move(recall));
       }) {}
 
 // 在状态锁内核对本次请求的订阅，档案由宿主持有至所有调用结束。
-const app::MessageStore* Host::subscribed_messages(const std::string& client, bool subscribe) const {
+const app::MessageHistoryReader* Host::subscribed_messages(const std::string& client, bool subscribe) const {
     if (!messages_) throw std::invalid_argument("messages: storage unavailable");
     std::lock_guard lock(mutex_);
     const auto owner = clients_.find(client);
@@ -417,15 +417,16 @@ std::shared_ptr<app::HostSettings> Host::settings(const std::string& client, boo
 
 // 只在业务线程拥有和使用应用服务。
 // 步骤：创建应用 → 推进原工作并发布快照 → 有序关闭并报告退出。
-void Host::run(std::stop_token stop, const Open& open, const Drive& drive, app::ToneRecallOptions tone_recall) noexcept {
+void Host::run(std::stop_token stop, const Open& open, const Drive& drive,
+    const std::shared_ptr<app::MessageStore>& archive, app::ToneRecallOptions tone_recall) noexcept {
     try {
         const auto application = open();
         {
             std::lock_guard lock(mutex_);
             settings_ = application->host_settings();
         }
-        if (messages_) {
-            application->bind_messages(messages_,instance_,software_,std::move(tone_recall));
+        if (archive) {
+            application->bind_messages(archive,instance_,software_,std::move(tone_recall));
             application->main_messages()->on_reply([this](const std::string& text) { terminal_.published(text); });
         }
         auto& conversation = application->conversation();

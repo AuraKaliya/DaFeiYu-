@@ -89,10 +89,12 @@ struct Statement {
 }
 
 namespace dfy::app {
-struct MessageStore::State {
+struct MessageStore::State : TaskObservationWriter {
     sqlite3* db = nullptr;
     std::mutex mutex;
     std::string conversation;
+    // 在本连接的一次事务内提交任务、来源关联与受影响知识的撤回。
+    std::vector<std::string> record(const nlohmann::json& task) override;
     // 关闭此实例打开的唯一数据库句柄。
     ~State() { if (db) sqlite3_close_v2(db); }
 };
