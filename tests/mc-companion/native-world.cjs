@@ -8,6 +8,8 @@ const { openBridge } = require('../../plugins/mc/bridge/pipe.cjs');
 const { fromGround, requiresCollectionApproval } = require('../../plugins/mc/bridge/collection.cjs');
 const { BuiltObjects } = require('../../plugins/mc/bridge/built-objects.cjs');
 const { checkStatusReadGrant, checkTaskGoalTrace, readPartnerContext, scenarioInput } = require('./partner-context.cjs');
+const survival = {value:'survival',revision:1,source:'login',sampledAtMs:1};
+const placementMode = {start:survival,latest:survival};
 
 // 为原坐标提供固定拾取包，用于独立验证计划对拾取人及实际库存的要求。
 function pickedStack(targetCell, item, self = true) {
@@ -632,7 +634,7 @@ async function main() {
           nodeAtWork = undefined;
           if (layeredStock && index === 2) return { ...context, skill, exited: true,
             result: { status: 'blocked', reasonCode: 'material_missing', placementAttempted: false, placed: false } };
-          const result = place ? { status: 'done', placementAttempted: true, placed: true,
+          const result = place ? { status: 'done', placementAttempted: true, placed: true, placementMode,
             sourceMessage: 3, taskRevision: 2, blocks: [{ ...pad, block: 'dirt' }],
             changes: [{ ...pad, before: 'air', after: 'dirt' }], materialBefore: 2 - index / 2, materialAfter: 1 - index / 2 } :
             layeredBlocked ? { status: 'blocked', reasonCode: 'unsafe_stand' } :
@@ -697,8 +699,8 @@ async function main() {
           assert.ok(!wallFilled);
           assert.deepEqual(args, { cells: [cells[0], cells[2], cells[1], cells[3]], block: 'dirt', sourceMessage: 2, taskRevision: 1 });
           wallFilled = true;
-          return { ...context, skill, exited: true, result: { status: 'done', sourceMessage: 2, taskRevision: 1, placementAttempted: true,
-            cells: cells.map(cell => ({ ...cell, before: 'air', block: 'dirt', status: 'placed' })),
+          return { ...context, skill, exited: true, result: { status: 'done', sourceMessage: 2, taskRevision: 1, placementAttempted: true, placementMode,
+            cells: cells.map((cell,i) => ({ ...cell, before: 'air', block: 'dirt', status: 'placed', material:{mode:placementMode,before:4-i,after:3-i} })),
             changes: cells.map(cell => ({ ...cell, before: 'air', after: 'dirt' })) } };
         }
         if (questionPair) {
@@ -1036,8 +1038,8 @@ async function main() {
           }
           assert.equal(method, 'partner.read');
           return { ...context, skill, exited: true, result: { status: 'done', sourceMessage: 2, taskRevision: 2,
-            placementAttempted: true, cells: wall.map((cell, i) => ({ ...cell, before: i < 2 ? 'dirt' : 'air',
-              block: 'dirt', status: i < 2 ? 'present' : 'placed' })),
+            placementAttempted: true, placementMode, cells: wall.map((cell, i) => ({ ...cell, before: i < 2 ? 'dirt' : 'air',
+              block: 'dirt', status: i < 2 ? 'present' : 'placed', ...(i >= 2 && {material:{mode:placementMode,before:4-i,after:3-i}}) })),
             changes: wall.slice(2).map(cell => ({ ...cell, before: 'air', after: 'dirt' })) } };
         }
         if (skill === 'reply' && variant.endsWith('-approval')) {
@@ -1074,7 +1076,8 @@ async function main() {
           collectExited = notes ? fs.existsSync(path.join(root, 'revision-updated')) : stopped === 2;
           const status = notes ? 'done' : 'interrupted';
           const changes = (notes ? [1, 2] : [1]).map(x => ({ x, y: -61, z: 2, before: 'grass_block', after: 'air' }));
-          const result = directPlace ? { status, placementAttempted: true, placed: true, sourceMessage: 2, taskRevision: 1,
+          const result = directPlace ? { status, placementAttempted: true, placed: true, sourceMessage: 2, taskRevision: 1, placementMode,
+            materialBefore:2,materialAfter:1,
             blocks: [{ ...wall[0], block: 'dirt' }], changes: [{ ...wall[0], before: 'air', after: 'dirt' }] } :
             { status, broken: changes.length, changes, inventoryDelta: { dirt: changes.length } };
           return { ...context, skill, exited: collectExited, result: collectExited ? result : {} };

@@ -37,6 +37,10 @@ struct PartnerReply {
     std::string payload, progress;
     bool craft_attempted, inventory_attempted;
 };
+// 查询和核对当前桥接是否明确执行普通生存放置与逐格耗料校验，查询本身不接纳动作。
+std::string placement_policy_request(std::string_view id, const BridgeConfig& config);
+// 只接受同一读请求返回的已知生存材料策略版本。
+bool placement_policy_reply(std::string_view wire, std::string_view id);
 // 把已绑定的玩家上下文与模型提供的技能参数发送给配对的游戏角色。
 std::string partner_request(std::string_view method, std::string_view id, const BridgeConfig& config,
     std::string_view skill, std::string_view arguments);

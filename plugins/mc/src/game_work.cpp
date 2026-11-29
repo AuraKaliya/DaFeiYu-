@@ -3,6 +3,10 @@
 
 namespace dfy::mc {
 namespace {
+// 未取得桥接所承诺的生存放置版本时，在接纳和实际发包之前结束。
+GameResult missing_placement_policy() {
+    return {true,GameEffect::none,R"({"status":"blocked","reasonCode":"placement_policy_unavailable","placementAttempted":false,"reason":"未核实游戏桥接支持生存放置，未提交放置动作"})"};
+}
 // 按技能解释已退出动作的真实效果，正常轮询和迟到读回复用同一标准。
 // 步骤：按技能核对已观察的变化或投递状态 → 交付原业务正文。
 GameResult terminal_result(std::string_view skill, PartnerReply value) {
@@ -24,7 +28,10 @@ GameWork::GameWork(GameAction action, const BridgeConfig& config, std::string id
     : config_(config), action_(action), id_(std::move(id)), arguments_(std::move(arguments)), skill_(std::move(skill)),
       deadline_(skill_ == "follow" ? std::chrono::steady_clock::time_point::max() :
           std::chrono::steady_clock::now() + std::chrono::seconds(skill_ == "route" ? 180 : 35)) {
-    if (action_ == GameAction::partner) static_cast<void>(partner_request("partner.begin", id_, config_, skill_, arguments_));
+    if (action_ == GameAction::partner) {
+        static_cast<void>(partner_request("partner.begin", id_, config_, skill_, arguments_));
+        if (skill_ == "place" || skill_ == "fill_target") phase_ = Phase::placement_policy;
+    }
     else if (action_ == GameAction::inspect) static_cast<void>(inspect_request("inspect.begin", id_, config_.key, arguments_));
     else if (action_ == GameAction::mine) static_cast<void>(mine_request("mine.begin", id_, config_.key, arguments_));
     else static_cast<void>(return_request("return.begin", id_, config_.key, arguments_));
@@ -78,6 +85,16 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
     if (!allow_begin && !attempted_) return {};
     if (!pipe_ && now < next_) return {};
     try {
+        if (phase_ == Phase::placement_policy) {
+            if (!pipe_) pipe_ = std::make_unique<PipeExchange>(config_.channel,placement_policy_request(id_,config_));
+            const auto wire = pipe_->poll();
+            if (!wire) return {};
+            pipe_.reset();
+            if (!placement_policy_reply(*wire,id_)) return missing_placement_policy();
+            phase_ = Phase::begin;
+            transport_failures_ = 0;
+            return {};
+        }
         if (!pipe_) {
             if (stopping_) phase_ = Phase::stop;
             const char* verb = phase_ == Phase::begin ? ".begin" : phase_ == Phase::stop ? ".stop" : ".read";
@@ -128,11 +145,13 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
         if (attempted_) phase_ = Phase::read;
         // 收件正在核验同一绑定时，继续查原工作，避免短时共用传输故障提前触发停止。
         if (++transport_failures_ >= 3 && allow_begin) {
+            if (phase_ == Phase::placement_policy) return missing_placement_policy();
             if (!attempted_) throw;
             stopping_ = true;
         }
     } catch (...) {
         pipe_.reset();
+        if (phase_ == Phase::placement_policy) return missing_placement_policy();
         if (!attempted_ || phase_ == Phase::stop) throw;
         stopping_ = true;
     }

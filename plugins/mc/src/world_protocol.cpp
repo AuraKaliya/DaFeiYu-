@@ -1,5 +1,6 @@
 #include "world_protocol.hpp"
 #include "world_conditions.hpp"
+#include "placement_evidence.hpp"
 #include "partner_effect.hpp"
 #include "partner_skills.hpp"
 #include "handoff_receipt.hpp"
@@ -415,6 +416,7 @@ bool control_receipt(const Json& value, const Json& generation, const Json& cont
 
 // 将已证明的放置结果逐格对应到原命令；门必须产生两份位置和半门属性。
 void verify_placement(const Json& result, const Json& args) {
+    verify_material_payment(result.at("placementMode"),result.at("materialBefore"),result.at("materialAfter"));
     if (args.contains("sourceMessage") && (result.at("sourceMessage") != args.at("sourceMessage") ||
         result.at("taskRevision") != args.at("taskRevision")))
         throw std::invalid_argument("MC: placement evidence differs from original message");
@@ -472,6 +474,7 @@ bool verified_changes(const Json& changes) {
 // 核对批量放置的原目标和逐格实际结果，部分成功只能返回原目标的前缀。
 // 步骤：核对原话及修订 → 对照每个实际读回 → 检查完成是否覆盖全部目标。
 void verify_fill(const Json& result, const Json& args, bool done) {
+    if (done && !survival_window(result.at("placementMode"))) throw std::invalid_argument("MC: fill completed outside survival");
     const auto& cells = result.at("cells");
     const auto& target = args.at("cells");
     auto block = args.at("block").get<std::string>();
@@ -489,6 +492,12 @@ void verify_fill(const Json& result, const Json& args, bool done) {
         if (std::ranges::none_of(target,at_cell) || std::ranges::count_if(cells,at_cell) != 1)
             throw std::invalid_argument("MC: fill evidence differs from target");
         const auto& status = cell.at("status");
+        if (status == "placed") {
+            const auto& material = cell.at("material");
+            verify_material_payment(material.at("mode"),material.at("before"),material.at("after"));
+            if (material.at("mode").at("start").at("revision") != result.at("placementMode").at("start").at("revision"))
+                throw std::invalid_argument("MC: fill changed placement authority between cells");
+        }
         if (!done && status == "blocked") continue;
         if ((status != "placed" && status != "present") || cell.at("block") != block)
             throw std::invalid_argument("MC: unverified fill cell");
@@ -711,6 +720,18 @@ void verify_route(const Json& result, const Json& args, bool exited) {
 }
 }
 
+// 先在配对管道只读探测逐格生存放置；旧桥接会拒绝此方法且尚未收到游戏动作。
+std::string placement_policy_request(std::string_view id, const BridgeConfig& config) {
+    return Json{{"version",1},{"method","placement.policy"},{"id",id},{"key",config.key}}.dump();
+}
+
+// 对照请求编号和执行版本，其他响应均不能授权发送普通放置。
+bool placement_policy_reply(std::string_view wire, std::string_view id) {
+    const auto frame = parse(wire);
+    return frame.size() == 3 && frame.at("version") == 1 && frame.at("id").get_ref<const std::string&>() == id &&
+        frame.at("policy") == "survival_material_v1";
+}
+
 // 解析宿主信封，为提交、重读和停止附上同一控制实例与原参数。
 std::string partner_request(std::string_view method, std::string_view id, const BridgeConfig& config,
     std::string_view skill, std::string_view arguments) {
@@ -747,7 +768,8 @@ std::string partner_request(std::string_view method, std::string_view id, const 
     // 旧桥接会拒绝带新约束的技能名，防止忽略采掘审批、原取出工作或拾取余量。
     const auto wire_skill = skill == "collect" && envelope.at("arguments").contains("collectionGuards") ? "guarded_collect" :
         skill == "give_item" && args.contains("withdrawalWork") ? "give_withdrawn_item" :
-        skill == "pickup_drop" && args.contains("resumeWork") ? "resume_pickup_drop" : skill;
+        skill == "pickup_drop" && args.contains("resumeWork") ? "resume_pickup_drop" :
+        skill == "place" ? "survival_place" : skill == "fill_target" ? "survival_fill_target" : skill;
     return Json{{"version",1},{"id",id},{"key",config.key},{"method",method},{"context",std::move(context)},
         {"skill",wire_skill},{"arguments",std::move(envelope.at("arguments"))}}.dump();
 }
@@ -755,7 +777,8 @@ std::string partner_request(std::string_view method, std::string_view id, const 
 PartnerReply partner_reply(std::string_view wire, std::string_view id, std::string_view controller,
     std::string_view skill, std::string_view arguments) {
     const bool withdraw = skill == "withdraw_item", chest_transfer = withdraw || skill == "store_item";
-    const auto frame = parse(wire,skill == "observe" || skill == "route" || skill == "collect" || skill == "pickup_drop" || skill == "give_item" || chest_transfer ? 12 : 6), envelope = parse(arguments);
+    const auto frame = parse(wire,skill == "observe" || skill == "route" || skill == "collect" || skill == "pickup_drop" || skill == "give_item" ||
+        skill == "fill_target" || chest_transfer ? 12 : 6), envelope = parse(arguments);
     const auto& context = envelope.at("context");
     const auto& args = envelope.at("arguments");
     const auto& action = frame.at("action");

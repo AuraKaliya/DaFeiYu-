@@ -40,7 +40,7 @@ class GameWork {
     GameAction action_;
     std::string id_, arguments_, skill_, progress_;
     std::unique_ptr<PipeExchange> pipe_;
-    enum class Phase { begin, read, stop, verify_exit } phase_ = Phase::begin;
+    enum class Phase { placement_policy, begin, read, stop, verify_exit } phase_ = Phase::begin;
     bool attempted_ = false, stopping_ = false, exited_ = false;
     std::optional<GameAdmission> admission_;
     unsigned transport_failures_ = 0;

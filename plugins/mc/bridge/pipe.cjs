@@ -53,13 +53,16 @@ function readReply(input, world, inbox, key, actions) {
     return { version: 1, id: request.id, control: { generation: request.generation, controller: request.controller,
       order: 0, phase: actions.partner.detach(request.controller) } };
   if (actions?.partner) {
+    if (request.method === 'placement.policy' && Object.keys(request).length === 4)
+      return {version:1,id:request.id,policy:'survival_material_v1'};
     const guarded = request.skill === 'guarded_collect' && Array.isArray(request.arguments?.collectionGuards) &&
       request.arguments.collectionGuards.length > 0 && request.arguments.collectionGuards.length <= 128;
     const linked = request.skill === 'give_withdrawn_item' && typeof request.arguments?.withdrawalWork === 'string' &&
       request.arguments.withdrawalWork.length > 0 && request.arguments.withdrawalWork.length <= 128;
     const resume = request.skill === 'resume_pickup_drop' && typeof request.arguments?.resumeWork === 'string' &&
       request.arguments.resumeWork.length > 0 && request.arguments.resumeWork.length <= 128;
-    const skill = guarded ? 'collect' : linked ? 'give_item' : resume ? 'pickup_drop' : request.skill;
+    const skill = guarded ? 'collect' : linked ? 'give_item' : resume ? 'pickup_drop' :
+      request.skill === 'survival_place' ? 'place' : request.skill === 'survival_fill_target' ? 'fill_target' : request.skill;
     if (!['partner.begin', 'partner.read', 'partner.stop', 'partner.receipt'].includes(request.method) ||
       !['observe', 'move', 'route', 'follow', 'collect', 'pickup_drop', 'give_item', 'store_item', 'withdraw_item', 'eat_bread', 'place', 'fill_target', 'craft', 'reply'].includes(skill)) throw new Error('不是伙伴会话的能力');
     const receipt = actions.partner.call(request.method, request.id, request.context, skill, request.arguments);
