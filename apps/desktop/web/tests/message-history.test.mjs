@@ -3,9 +3,26 @@ import assert from 'node:assert/strict';
 import { memoryRevocationLabel, useMessageHistory } from '../src/message-history.ts';
 import { messageTimeline } from '../src/message-timeline.ts';
 import { frameUpdates, frameList } from '../src/frame-updates.ts';
+import { nextMessageBlock } from '../src/message-block.ts';
 import { transcriptWindow } from '../src/transcript-window.ts';
 import { shallowRef } from 'vue';
 import { originalReceipt, recoverDialogue, rememberDialogue } from '../src/dialogue-recovery.ts';
+
+// 在中文、跨块表情、组合字符和连续长段中逐块还原原文。
+test('long message blocks preserve original text and make bounded progress', () => {
+  for (const tail of ['👩‍💻','e\u0301','\r\n','文','a'+'\u0301'.repeat(5000)]) {
+    const text = 'x'.repeat(2047) + tail + 'y'.repeat(4000);
+    let offset=0;
+    const chunks=[];
+    while (offset<text.length) {
+      const chunk=nextMessageBlock(text,offset);
+      assert.ok(chunk.length>0 && chunk.length<=2048);
+      chunks.push(chunk); offset+=chunk.length;
+    }
+    if (tail.length>1) assert.equal(chunks[0], 'x'.repeat(2047));
+    assert.equal(chunks.join(''),text);
+  }
+});
 
 // 仅凭权限事务留下的原始回执显示实效，投递取消和重启后的未知状态可独立存在。
 test('memory revocation stays visible independently of model admission', () => {

@@ -173,6 +173,29 @@ void InteractionProbe::start_history(std::wstring_view mode, const std::filesyst
         expect("manual lookup retains the separation of effects without a new submission",R"JS(
             revocationTraffic.length>beforeManualRead && revocationTraffic.every(type=>type==='messages.receipt') && [...document.querySelectorAll('[data-receipt=unknown]')]
                 .some(el=>el.textContent.includes('已撤回记忆读取权') && el.textContent.includes('原消息的投递结果仍未知')))JS");
+        // 在实际归档气泡验证初始排版、逐帧追加、首块身份和复制使用的完整原文。
+        expect("long original uses a bounded preview", "document.querySelector('.history-message .long-message button')?.textContent==='展开全文'");
+        evaluate("expand the same original incrementally and copy its complete text", R"JS((async()=>{
+            const box=document.querySelector('.history-message .long-message'), body=box.querySelector('p');
+            const [expand,copy]=box.querySelectorAll('button'), first=body.firstChild;
+            const raw='x'.repeat(2047)+'👩‍💻\r\n'+'y'.repeat(32000)+'末尾';
+            if(body.textContent!=='x'.repeat(2047)) return false;
+            let copied;
+            Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text}}});
+            try { copy.click(); await Promise.resolve(); } finally { delete navigator.clipboard; }
+            if(copied!==raw) return false;
+            expand.click();
+            let count=1;
+            const deadline=performance.now()+6000;
+            while(body.textContent!==raw && performance.now()<deadline){
+                await new Promise(done=>requestAnimationFrame(done));
+                if(body.childElementCount>count+1 || body.firstChild!==first) return false;
+                count=body.childElementCount;
+            }
+            if(body.textContent!==raw || count<10) return false;
+            expand.click(); await Promise.resolve();
+            return body.firstChild===first && body.childElementCount===1;
+        })())JS");
         // 用实际渲染的持久号逐帧核对变动，同时连续向旧页移动并固定一个深处的像素锚点。
         call("measure real transcript frames",L"Runtime.evaluate",{{"returnByValue",true},{"awaitPromise",true},{"expression",R"JS((async()=>{
             const list=document.querySelector('.transcript'), pick=()=>[...list.querySelectorAll('[data-entry]')];

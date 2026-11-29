@@ -118,7 +118,8 @@ void interrupt_revocation(const fs::path& data) {
     // 给真实窗口准备十六页固定原件，后面的中断消息仍在最新的搜索范围。
     for (int number=1; number<=384; ++number) {
         const auto id=std::to_string(number);
-        db->put("desktop","archive-frame-"+id,{{"sender","user"},{"route","send"},{"text","多页档案 "+id}},{{"state","accepted"}});
+        const auto text=number==384 ? std::string(2047,'x')+"👩‍💻\r\n"+std::string(32000,'y')+"末尾" : "多页档案 "+id;
+        db->put("desktop","archive-frame-"+id,{{"sender","user"},{"route","send"},{"text",text}},{{"state","accepted"}});
     }
     db->put("desktop","interrupted-original",{{"sender","user"},{"route","send"},{"text","重启前待核对的原话"}},
         {{"state","dispatching"},{"instance","previous-fixture"}});

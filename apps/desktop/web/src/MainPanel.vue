@@ -7,6 +7,7 @@ import { frameList, frameUpdates } from './frame-updates';
 import { readPosition, savePosition } from './history-viewport';
 import MessageTime from './MessageTime.vue';
 import MessageReceipt from './MessageReceipt.vue';
+import MessageBody from './MessageBody.vue';
 import ManagementShell from './ManagementShell.vue';
 import LogSettings from './LogSettings.vue';
 import RoomStateView, { type StateReading } from './RoomStateView.vue';
@@ -716,21 +717,21 @@ onUnmounted(() => {
         <template v-for="entry in timeline" :key="entry.key">
         <li v-if="'row' in entry" class="history-message" :data-entry="entry.key">
           <div class="message" :class="entry.row.sender === 'assistant' ? 'incoming' : 'outgoing'" :data-stored-message="entry.row.message">
-            <b>{{ entry.row.sender === 'assistant' ? '大肥鱼' : '你' }} <MessageTime :record="entry.row" /></b><p>{{ entry.row.text }}</p>
+            <b>{{ entry.row.sender === 'assistant' ? '大肥鱼' : '你' }} <MessageTime :record="entry.row" /></b><MessageBody :text="entry.row.text" :frames="frames" />
             <MessageReceipt v-if="entry.row.sender === 'user'" :record="entry.row" :lookup="messages.receipt" />
           </div>
         </li>
         <li v-else class="turn" :data-entry="entry.key" :data-turn="entry.turn.turn" :data-result="entry.turn.result" :data-exit="entry.turn.exit" :data-queued-message="entry.turn.queuedMessage">
-          <div class="message outgoing" :data-stored-message="entry.prompt?.message"><b>你<span v-if="entry.turn.queuedMessage !== '0'" class="queue-origin">从待发队列发出</span> <MessageTime :record="entry.prompt" /></b><p>{{ entry.prompt?.text ?? entry.turn.prompt }}</p>
+          <div class="message outgoing" :data-stored-message="entry.prompt?.message"><b>你<span v-if="entry.turn.queuedMessage !== '0'" class="queue-origin">从待发队列发出</span> <MessageTime :record="entry.prompt" /></b><MessageBody :text="entry.prompt?.text ?? entry.turn.prompt" :frames="frames" />
             <MessageReceipt :record="entry.prompt" live-label="" :lookup="messages.receipt" />
           </div>
           <div v-for="input in entry.turn.inputs" :key="input.message" class="message outgoing turn-input" :data-stored-message="entry.inputs.get(input.message)?.message" :data-message="input.message" :data-state="input.state" :data-step="input.modelStep">
-            <b>本轮补充 <MessageTime :record="entry.inputs.get(input.message)" /></b><p>{{ entry.inputs.get(input.message)?.text ?? input.text }}</p>
+            <b>本轮补充 <MessageTime :record="entry.inputs.get(input.message)" /></b><MessageBody :text="entry.inputs.get(input.message)?.text ?? input.text" :frames="frames" />
             <MessageReceipt :record="entry.inputs.get(input.message)" :live-label="inputText[input.state]" :lookup="messages.receipt">
               <button v-if="input.state !== 'submitted' && input.state !== 'waiting'" type="button" @click="reuseInput(input)">加入草稿</button>
             </MessageReceipt>
           </div>
-          <div v-for="answer in entry.answers" :key="answer.message" class="message incoming" :data-stored-message="answer.message"><b>大肥鱼 <MessageTime :record="answer" /></b><p>{{ answer.text }}</p></div>
+          <div v-for="answer in entry.answers" :key="answer.message" class="message incoming" :data-stored-message="answer.message"><b>大肥鱼 <MessageTime :record="answer" /></b><MessageBody :text="answer.text" :frames="frames" /></div>
           <div v-if="!entry.answers.length || entry.turn.result !== 'succeeded'" class="turn-status">{{ entry.turn.result === 'succeeded' && entry.turn.answer.trim() ? '本轮已完成，答复投递待核对' : statusText[entry.turn.result] }}</div>
           <small v-if="entry.turn.result !== 'pending' && entry.turn.exit === 'pending'" class="turn-status">本轮仍在收尾</small>
         </li>
@@ -755,7 +756,7 @@ onUnmounted(() => {
       <summary><strong>待发消息</strong><span>{{ queuePaused ? '已暂停' : '按顺序发送' }} · {{ queue.length }} 条</span></summary>
       <ol class="queue-list" aria-label="等待下一轮的消息">
         <li v-for="(item, index) in displayedQueue.rows.value" :key="item.message" :data-message="item.message">
-          <span>{{ item.text }}</span>
+          <MessageBody :text="item.text" :frames="frames" compact />
           <button type="button" class="queue-remove" :disabled="!!pending" :aria-label="`移除第 ${index + 1} 条待发消息`" @click="editQueue('remove', item)">移除</button>
         </li>
       </ol>
