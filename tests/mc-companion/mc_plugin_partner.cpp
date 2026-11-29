@@ -1,6 +1,7 @@
 #include "scenario_request.hpp"
 #include "../../plugins/mc/src/action_origin.hpp"
 #include "application.hpp"
+#include "software_log.hpp"
 #include "../../plugins/mc/src/follow_attention.hpp"
 #include "../../plugins/mc/src/partner_effect.hpp"
 #include "../../plugins/mc/src/partner_knowledge.hpp"
@@ -1908,6 +1909,10 @@ int wmain(int argc, wchar_t** argv) {
         std::atomic_bool actual_reply = false, interruption_seen = false;
         std::atomic_bool left_observed = false, late_model = false;
         std::string follow_work, resumed_work;
+        app::ApplicationRunConfig logging;
+        auto software=follow ? std::make_shared<app::SoftwareLog>(root/"user",app::SoftwareRole::host) : nullptr;
+        logging.software_log=software;
+        if (follow && !recovery) logging.trace_directory=root;
         app::Application app({},root/"packages",root/"user",Backend{[&](const auto&,const Request& formal) -> Response {
             const auto request = dfy::mc_test::scenario_request(formal);
             if (request.messages.front().role != Role::system ||
@@ -2065,6 +2070,7 @@ int wmain(int argc, wchar_t** argv) {
             if (follow) {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& item) { return item.name.ends_with("_follow"); });
                 if (tool == request.tools.end()) throw std::runtime_error("follow missing from initial scope");
+                if (!recovery) return {{Role::assistant,"",{{"follow",tool->name,"{}"},{"second-follow",tool->name,"{}"}}},FinishReason::tool_calls};
                 return {{Role::assistant,"",{{"follow",tool->name,"{}"}}},FinishReason::tool_calls};
             }
             if (task) {
@@ -2080,7 +2086,7 @@ int wmain(int argc, wchar_t** argv) {
             const auto args = confirm ? R"({"categories":["dig_break"]})" : interrupt || motion ? R"({"categories":["movement"]})" :
                 R"({"text":"ready to play"})";
             return {{Role::assistant,"",{{confirm || interrupt || motion ? "expand" : "chosen",tool->name,args}}},FinishReason::tool_calls};
-        }});
+        }},logging);
         app.plugins().install(argv[1]);
         if (app.plugins().load("mc.companion")) throw std::runtime_error("could not load MC package");
         const auto instance = app.plugins().instance("mc.companion");

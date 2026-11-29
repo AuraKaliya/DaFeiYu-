@@ -131,6 +131,7 @@ dfy_v2_status DFY_V2_CALL start(dfy_v2_instance* raw, dfy_v2_error* error) noexc
     if (!owned(raw)) return report(DFY_V2_INVALID_HANDLE, error);
     try {
         if (!raw->config.key.empty()) {
+            raw->partner.register_action_log(raw->host);
             const auto registered = raw->partner.register_questions(raw->host);
             if (registered && registered != DFY_V2_UNSUPPORTED) return report(registered,error);
         }
@@ -414,7 +415,7 @@ dfy_v2_status DFY_V2_CALL poll(dfy_v2_instance* raw, dfy_v2_tool_ticket ticket, 
         job->exited = true;
     } else if (job->method == NativeJob::Method::local) {
         try {
-            const auto result = raw->partner.local_skill(job->partner_session,job->invocation,job->skill,job->arguments,body_job(*raw));
+            const auto result = raw->partner.local_skill(job->partner_session,job->invocation,job->skill,job->arguments,body_job(*raw),job->origin);
             job->success = result.at("status") != "stale" && result.at("status") != "invalid_target";
             job->effect = result.at("status") == "updated" || result.at("status") == "scheduled" ||
                 result.at("status") == "recorded" || result.at("status") == "stopping" || result.at("status") == "withdrawn" ||
@@ -450,7 +451,7 @@ dfy_v2_status DFY_V2_CALL poll(dfy_v2_instance* raw, dfy_v2_tool_ticket ticket, 
                 job->output = std::move(value->payload);
                 if (value->accepted) {
                     job->output = nlohmann::json{{"status","accepted"},{"work",job->id}}.dump();
-                    raw->partner.adopt_motion(job->invocation,job->skill,job->id,job->arguments,job->action,job->wait_for_work,job->pointed_dig);
+                    raw->partner.adopt_motion(job->invocation,job->skill,job->id,job->arguments,job->action,job->wait_for_work,job->pointed_dig,job->origin);
                     job->motion_transferred = true;
                     raw->partner.resolve_block_question(job->resolves,job->arguments);
                 }

@@ -1566,7 +1566,28 @@ async function main() {
       }
       console.log(path.join(root, 'trace', 'events.jsonl'));
     } else if (refusedCollection) assert.equal(collectionWorks.size, 3);
-    else if (motion) { assert.equal(replies, 1); assert.equal(stopped, suspend ? 2 : 1); }
+    else if (motion) {
+      assert.equal(replies, 1); assert.equal(stopped, suspend ? 2 : 1);
+      if (follow) {
+        const dir = path.join(root, 'user', 'logs');
+        const rows = fs.readdirSync(dir).filter(name => name.endsWith('.jsonl')).flatMap(name =>
+          fs.readFileSync(path.join(dir, name), 'utf8').trim().split('\n').map(JSON.parse));
+        const actions = rows.filter(row => row.type === 'plugin.mc.companion' && row.event === 'action.accepted');
+        assert.equal(actions.length, 1, '原跟随和续段共用一次逻辑接纳');
+        const [action] = actions;
+        assert.deepEqual(action.content, {action:'follow', arguments:{distance:suspend ? 4 : 3}});
+        assert.equal(action.trigger.kind, 'passive');
+        assert.ok(action.trigger.event === 'player.message' || action.trigger.event === 'game.batch');
+        assert.ok(action.work && action.session && action.turn && action.step && action.attempt && action.invocation);
+        if (!recovery) {
+          const trace = fs.readFileSync(path.join(root, 'trace', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+          assert.equal(trace[0].instance, action.instance);
+          const sameStep = row => row.session === action.session && row.run === action.turn && row.step === action.step && row.attempt === action.attempt;
+          assert.ok(trace.some(row => sameStep(row) && row.kind === 'tool.admitted' && row.invocation === action.invocation));
+          if (!suspend) assert.equal(trace.filter(row => sameStep(row) && row.kind === 'tool.candidate' && row.name.endsWith('_follow')).length, 2);
+        }
+      }
+    }
     else if (interrupt) assert.equal(stopped, 1);
     else if (partnerLoop) assert.equal(replies, first || delayed || departure || execution ? 0 : 1);
     else if (boardWindow) assert.ok(reads > 0); else assert.equal(reads, 2);

@@ -670,7 +670,7 @@ bool PartnerLoop::permits_model_step(std::uint64_t session, std::uint64_t step) 
 
 // 只有处理当前世界的原子会话能修改局内状态，旧事件不能更新任务或展开范围。
 Json PartnerLoop::local_skill(std::uint64_t session, std::uint64_t invocation, std::string_view skill, std::string_view envelope,
-    bool body_busy) {
+    bool body_busy, const ActionOrigin& origin) {
     if (session != session_ || !request_ || active_delegation_ || !permits(session) || feed_.departed() || !feed_.ready())
         throw std::invalid_argument("MC partner: task owner unavailable");
     const auto input = Json::parse(envelope);
@@ -682,9 +682,9 @@ Json PartnerLoop::local_skill(std::uint64_t session, std::uint64_t invocation, s
     if (skill == "queue_actions") {
         if (args.at("operation") == "plan") {
             if (plan_repair_exhausted_) return plan_rejection_.at("result");
-            return report_plan_attempt(invocation,queue_actions(invocation,args));
+            return report_plan_attempt(invocation,queue_actions(invocation,args,origin));
         }
-        auto result = queue_actions(invocation,args);
+        auto result = queue_actions(invocation,args,origin);
         if (result.at("status") == "invalid_plan")
             limit_repair("plan:"+result.value("reason",std::string{}));
         return result;
@@ -1281,10 +1281,11 @@ void PartnerLoop::limit_repair(std::string code) {
 
 // 移交已接纳的原工作和不可随新回合改写的关联身份。
 void PartnerLoop::adopt_motion(std::uint64_t invocation, std::string_view skill, const std::string& work,
-    std::string_view envelope, std::unique_ptr<GameWork>& action, bool wait, bool pointed) {
+    std::string_view envelope, std::unique_ptr<GameWork>& action, bool wait, bool pointed, const ActionOrigin& origin) {
     if (motion_) throw std::logic_error("MC partner: motion already active");
     if (skill == "follow") {
         follow_ = Follow{order_,request_,invocation,1,work,Json::parse(envelope).at("arguments")};
+        log_follow(origin,work,follow_->arguments);
     }
     motion_.emplace(Motion{order_,session_,request_,invocation,session_world_,work,skill,std::move(action)});
     motion_->pointed = pointed;
@@ -1354,7 +1355,12 @@ void PartnerLoop::advance_motion(bool stopping) {
     }
     catch (...) { result = GameResult{false,GameEffect::unknown,{}}; }
 
-    if (result && result->accepted) { motion.accepted = true; result.reset(); }
+    if (result && result->accepted) {
+        if (!motion.accepted && motion.skill=="follow" && follow_ && motion.work==follow_->id)
+            log_follow(motion.origin,follow_->id,follow_->arguments);
+        motion.accepted = true;
+        result.reset();
+    }
     if (motion.accepted && !motion.announced) {
         if (motion.action->fact_admission()) fact["factAdmission"] = *motion.action->fact_admission();
         publish("mc.partner.motion",{{"action",fact},{"status","accepted"}});

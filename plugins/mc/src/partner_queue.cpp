@@ -27,7 +27,7 @@ bool valid_step(std::string_view skill, const Json& args) {
 
 // 接纳带修订的模型意图，替换时只有全部新步骤通过才能停止旧工作。
 // 步骤：核对操作与旧工作 → 校验本轮工具范围及步骤参数 → 更新待执行队列。
-nlohmann::json PartnerLoop::queue_actions(std::uint64_t invocation, const Json& args) {
+nlohmann::json PartnerLoop::queue_actions(std::uint64_t invocation, const Json& args, const ActionOrigin& origin) {
     const auto operation = args.at("operation").get<std::string>();
     const auto resolves = args.value("resolves",std::uint64_t{});
     if (args.contains("remainingGoal") && operation != "plan")
@@ -84,6 +84,7 @@ nlohmann::json PartnerLoop::queue_actions(std::uint64_t invocation, const Json& 
         auto id = "queued."+std::to_string(invocation)+"."+std::to_string(pending.size()+1);
         ids.push_back(id);
         pending.push_back({order_,request_,invocation,task_.revision(),std::move(id),action->executor,std::move(parameters),std::string(required),interrupt});
+        pending.back().origin=origin;
     }
 
     if (replace) {
@@ -199,6 +200,7 @@ void PartnerLoop::advance_queue(const BridgeConfig& config, bool closing, bool b
     motion_.emplace(Motion{step.order,session_,step.request,step.invocation,session_world_,step.work,step.skill,std::move(action)});
     motion_->accepted = false;
     motion_->queued = true;
+    motion_->origin=step.origin;
     motion_->task = task_.id();
     motion_->revision = step.revision;
     motion_->pickup = step.pickup;

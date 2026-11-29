@@ -1,6 +1,7 @@
 #pragma once
 #include "follow_attention.hpp"
 #include "action_origin.hpp"
+#include <dafeiyu/log_abi_v2.h>
 #include "partner_feed.hpp"
 #include "game_work.hpp"
 #include "partner_task.hpp"
@@ -32,6 +33,8 @@ struct PartnerWork { std::uint64_t invocation = 0; std::string_view skill; };
 // Minecraft 插件拥有事件处理、角色规则与游戏技能，模型工具循环借用宿主子会话。
 class PartnerLoop {
   public:
+    // 若宿主支持日志，登记跟随行动接纳；缺少服务时继续伙伴业务。
+    void register_action_log(dfy_v2_query_interface_fn host) noexcept;
     // 载入时登记求助和游戏渠道反馈的解析器。
     uint32_t register_questions(dfy_v2_query_interface_fn host);
     // 固定当前回合的直接来源和原工具身份，供排队或延后接纳的工作持有。
@@ -80,7 +83,7 @@ class PartnerLoop {
         std::string work, std::string output, std::unique_ptr<GameWork> action) noexcept;
     // 接纳已经由游戏启动且尚未退出的原工作，接管轮询和停止。
     void adopt_motion(std::uint64_t invocation, std::string_view skill, const std::string& work,
-        std::string_view envelope, std::unique_ptr<GameWork>& action, bool wait, bool pointed);
+        std::string_view envelope, std::unique_ptr<GameWork>& action, bool wait, bool pointed, const ActionOrigin& origin);
     // 给跟随期间的直接一次性动作登记优先步骤。
     bool interrupt_follow(std::uint64_t session, std::uint64_t invocation, const std::string& work,
         std::string_view skill, std::string_view envelope, bool wait, bool pointed);
@@ -90,7 +93,7 @@ class PartnerLoop {
     bool has_queued_action() const noexcept { return !queued_.empty() || (plan_ && plan_->active); }
     // 执行当前原子会话的局内任务或工具目录操作。
     nlohmann::json local_skill(std::uint64_t session, std::uint64_t invocation, std::string_view skill, std::string_view envelope,
-        bool body_busy);
+        bool body_busy, const ActionOrigin& origin);
     // 核对直调回合并绑定放置命令，返回拒绝原因或空值。
     std::string_view bind_placement(std::uint64_t session, std::string_view skill, std::string& envelope) const;
     // 按采掘类型绑定执行参数与当前任务的取材保护范围。
@@ -163,7 +166,7 @@ class PartnerLoop {
     // 根据当前原话切换任务并移交旧动作的实际退出责任。
     nlohmann::json switch_task(const nlohmann::json& arguments);
     // 接纳、清空或替换当前任务修订下尚未执行的步骤。
-    nlohmann::json queue_actions(std::uint64_t invocation, const nlohmann::json& arguments);
+    nlohmann::json queue_actions(std::uint64_t invocation, const nlohmann::json& arguments, const ActionOrigin& origin);
     // 在角色空闲且原前置工作已核实后提交一个步骤。
     void advance_queue(const BridgeConfig& config, bool closing, bool body_busy);
     // 按最新游标恢复原跟随的下一段执行。
@@ -262,6 +265,10 @@ class PartnerLoop {
 
     PartnerFeed feed_;
     TurnTrigger trigger_;
+    const dfy_v2_log_api* action_log_ = nullptr;
+    dfy_v2_handle follow_event_{};
+    // 只在逻辑跟随首次实际接纳时提交原调用、来源和采用的距离。
+    void log_follow(const ActionOrigin& origin, const std::string& work, const nlohmann::json& args) noexcept;
     PartnerTask task_;
     struct Motion {
         std::uint64_t order, session, request, invocation;
@@ -277,6 +284,7 @@ class PartnerLoop {
         bool pointed = false;
         std::uint64_t task = 0, revision = 0;
         bool awaiting_pickup = false, feedback_offered = false;
+        ActionOrigin origin;
     };
     std::optional<Motion> motion_;
     struct Handoff {
@@ -309,6 +317,7 @@ class PartnerLoop {
         bool notify = false;
         std::optional<std::size_t> plan_node;
         bool pointed = false;
+        ActionOrigin origin;
     };
     std::deque<QueuedAction> queued_;
     struct PlanNode {
