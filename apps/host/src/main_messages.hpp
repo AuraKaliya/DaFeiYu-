@@ -176,8 +176,8 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
         std::vector<std::string> excluded;
         // 从本次主人原话提取可核实的直接检索约束。
         static LookupScope read(std::string_view text,bool supplement=false);
-        // 有目标的检索须能用原话定位，已签发的原件与分页由调用方复核。
-        bool allows(const std::vector<std::string>& topics) const;
+        // 正向定位须由完整原话支持；有登记对象的档案自行按身份执行排除。
+        bool allows(const std::vector<std::string>& topics,bool registered_objects=false) const;
     } lookup_;
     // 装配下一步时逐条采用本回合的新补充，归还被取代的原件与续读资格。
     void update_lookup();

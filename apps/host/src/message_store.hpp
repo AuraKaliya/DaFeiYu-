@@ -139,8 +139,9 @@ class MessageStore : public DialogueJournal, private OwnerKnowledgeReader {
     std::optional<nlohmann::json> next_digest() const;
     // 按收件副本重验摘录位置，保存整理结果或保留原信供回退。
     void commit_digest(const nlohmann::json& batch,const nlohmann::json& proposal);
-    // 查当前或某一历史版本的跨渠道证据、分歧及本体理解。
-    nlohmann::json search_cases(const std::vector<std::string>& topics,unsigned count,std::size_t offset) const;
+    // 查当前或历史比较；若主人排除了候选组则不取原件并返回空 optional。
+    std::optional<nlohmann::json> search_cases(const std::vector<std::string>& topics,unsigned count,std::size_t offset,
+        const std::vector<std::string>& excluded) const;
     // 用两份仍可读取的渠道回执核对同物、同次采样、来源独立性与原值。
     nlohmann::json compare_observations(const std::vector<std::string>& topics) const;
     // 取得下一份有独立原件的跨任务比较，只在提交后移动进度。

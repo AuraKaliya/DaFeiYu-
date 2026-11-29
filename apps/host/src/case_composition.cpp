@@ -98,7 +98,7 @@ void register_case_matching(sqlite3* db) {
 }
 // 词面查回不确定时核对完整登记名与组合，保留同优先级的歧义。
 // 步骤：折叠查询字宽 → 找到包含完整对象的可见组 → 逐项核对其余线索。
-CaseTermMatch resolve_composed_terms(sqlite3* db,const std::vector<std::string>& topics,bool whole_only) {
+CaseTermMatch resolve_composed_terms(sqlite3* db,const std::vector<std::string>& topics,const std::set<std::string>& denied,bool whole_only) {
     std::vector<std::string> words; std::string joined;
     for(const auto& topic:topics) {
         auto w=folded(topic); if(w.empty() || w.find('/')!=w.npos) return {};
@@ -114,8 +114,7 @@ CaseTermMatch resolve_composed_terms(sqlite3* db,const std::vector<std::string>&
         if(last==name || !candidates.number(2)) continue;
         last=name; const auto level=support_level(db,name,words,whole_only);
         if(!level) continue;
-        auto& match=matches[level];
-        if(match.name.empty()) match.name=name; else match.ambiguous=true;
+        matches[level].consider(name,denied);
     }
     // 已登记的整名即使撤权也不改指旁机；只向上层交付可见组或无命中。
     auto result=matches[registered ? 2 : 1]; result.registered=registered;

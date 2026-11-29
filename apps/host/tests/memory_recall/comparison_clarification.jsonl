@@ -30,8 +30,18 @@
 {"id":"selected-original-revised","ask":"回想 西馆","original":"西馆","queries":[[],[]],"inputs":{"1":["不是西馆，别查西馆。"]},"states":[],"absentAt":2,"noSample":true,"next":"stop"}
 {"id":"same-target-continue","ask":"查西馆的记录。","queries":[["西馆"],["西馆"]],"inputs":{"1":["继续查。"]},"states":["ready","unavailable"],"case":"west","next":"search_target"}
 {"id":"bare-time-qualifier","ask":"东馆交接台的记录呢？","queries":[["东馆交接台"],["早班交接后"],["东馆交接台","早班交接后"]],"inputs":{"1":["早班交接后。"]},"states":["ambiguous","outside_scope","ready"],"case":"east","next":"search_target"}
-{"id":"alias-resolves-to-excluded-object","ask":"查西翼交班桌的记录，西馆不用查。","queries":[["西翼交班桌"],["西翼交班桌"]],"states":["stopped","stopped"],"noSample":true,"next":"stop"}
+{"id":"alias-resolves-to-excluded-object","ask":"查西翼交班桌的记录，西馆不用查。","queries":[["西翼交班桌"],["西翼交班桌"]],"states":["stopped","stopped"],"noSample":true,"next":"stop","readEvidence":false}
 {"id":"reported-question-with-comma","ask":"查一下小雨棚。","queries":[["小雨棚"],["西馆"]],"inputs":{"1":["朋友说，西馆的记录呢？"]},"states":["no_match","unavailable"]}
 {"id":"ambiguous-report-does-not-supply-condition","ask":"东馆交接台的记录呢？","queries":[["东馆交接台"],["东馆交接台","早班"]],"inputs":{"1":["别人提到早班也有人。"]},"states":["ambiguous","unavailable"]}
 {"id":"polite-mixed","ask":"我想先别查西馆，帮我看看东馆早班的记录。","queries":[["西馆"],["东馆","早班"]],"states":["outside_scope","ready"],"case":"east","next":"search_target"}
 {"id":"bare-direct-target","ask":"查西馆。","queries":[["东馆","早班"],["西馆"]],"states":["outside_scope","ready"],"case":"west","next":"search_target"}
+{"id":"excluded-alias-resolves-to-object","ask":"查西馆交接台的记录，西翼交班桌不用查。","queries":[["西馆交接台"]],"states":["stopped"],"noSample":true,"next":"stop","readEvidence":false}
+{"id":"two-aliases-one-case","ask":"查午班交班口的记录，西翼交班桌不用查。","aliases":[["west","午班交班口"]],"queries":[["午班交班口"]],"states":["stopped"],"noSample":true,"next":"stop","readEvidence":false}
+{"id":"distinct-alias-allowed","ask":"查东边签收台的记录，西翼交班桌不用查。","queries":[["东边签收台"]],"states":["ready"],"case":"east","next":"search_target","readEvidence":true}
+{"id":"shared-exclusion-covers-each-registration","ask":"查西馆交接台的记录，共用交班口不用查。","aliases":[["east","共用交班口"],["west","共用交班口"]],"queries":[["西馆交接台"]],"states":["stopped"],"noSample":true,"next":"stop","readEvidence":false}
+{"id":"same-display-name-disambiguated","ask":"查东馆交接台的记录，夜间交班桌不用查。","queries":[["东馆交接台"]],"states":["ready"],"case":"east","next":"search_target","readEvidence":true}
+{"id":"same-display-name-still-ambiguous","ask":"查东馆交接台的记录，西翼交班桌不用查。","queries":[["东馆交接台"]],"states":["ambiguous"],"next":"search_target","readEvidence":false}
+{"id":"alias-change-during-directory-read","ask":"查新挂门牌的记录，西翼交班桌不用查。","queries":[["新挂门牌"]],"aliasDuringRead":["east","新挂门牌"],"states":["no_match"],"next":"search_target","readEvidence":false}
+{"id":"committed-alias-visible-next-run","ask":"查新挂门牌的记录，西翼交班桌不用查。","queries":[["新挂门牌"]],"states":["ready"],"case":"east","next":"search_target","readEvidence":true}
+{"id":"whole-exclusion-beats-other-substring","ask":"查西馆交接台的记录，交接台不用查。","aliases":[["east","交接台"]],"queries":[["西馆交接台"]],"states":["ready"],"case":"west","next":"search_target","readEvidence":true}
+{"id":"excluded-exact-never-falls-back","ask":"查全票台的记录，西翼交班桌不用查。","aliases":[["west","全票台"],["east","全票台门口"]],"queries":[["全票台"]],"states":["stopped"],"noSample":true,"next":"stop","readEvidence":false}

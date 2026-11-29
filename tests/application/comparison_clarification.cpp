@@ -1,15 +1,60 @@
 #include "task_memory_fixture.hpp"
 #include "main_messages.hpp"
+#include "message_store_db.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <iostream>
 #include <semaphore>
 #include <thread>
 
 namespace dfy::tests::task_memory {
 namespace {
 using namespace std::chrono_literals;
+
+// 探针只在第一条工具实际执行期间计数，区分对象目录、比较事实及原件正文。
+struct ArchiveReads {
+    std::atomic<bool> enabled=false;
+    std::atomic<sqlite3*> comparison=nullptr;
+    std::atomic<unsigned> directory=0,evidence=0,original=0;
+    std::atomic<sqlite3_stmt*> alias_write=nullptr;
+    std::atomic<int> write_result=SQLITE_OK;
+    std::atomic<bool> in_transaction=false;
+} archive_reads;
+// 在真实档案连接准备读取语句时记录所需列；已排除的组连原件或事实列都不能请求。
+int record_reads(void* connection,int op,const char* table,const char* column,const char*,const char*) {
+    if (!archive_reads.enabled || !table) return SQLITE_OK;
+    const auto db=static_cast<sqlite3*>(connection);
+    if (op==SQLITE_TRANSACTION && archive_reads.comparison==db &&
+        (std::string_view(table)=="ROLLBACK" || std::string_view(table)=="COMMIT")) archive_reads.comparison=nullptr;
+    if (op!=SQLITE_READ || !column) return SQLITE_OK;
+    const std::string_view t=table,c=column;
+    if (t=="case_term" && c=="term") {++archive_reads.directory; archive_reads.comparison=db;}
+    if (archive_reads.comparison!=db) return SQLITE_OK;
+    if (t=="case_member" && (c=="reading" || c=="met" || c=="path" || c=="reader")) ++archive_reads.evidence;
+    if ((t=="task_observation" && (c=="expected" || c=="actual")) || (t=="child_letter" && c=="envelope") ||
+        (t=="case_opinion" && c=="body")) ++archive_reads.original;
+    // 排除目录已读完，正向查找首次核对活动组时，通过另一连接提交登记变化。
+    if (t=="case_member" && c=="name") if (auto* write=archive_reads.alias_write.exchange(nullptr)) {
+        archive_reads.in_transaction=!sqlite3_get_autocommit(db);
+        archive_reads.write_result=sqlite3_step(write);
+    }
+    return SQLITE_OK;
+}
+// 仅在当前离线进程新开的 SQLite 连接安装观察器，所有合法读写照常执行。
+int observe_connection(sqlite3* db,char**,const sqlite3_api_routines*) {
+    return sqlite3_set_authorizer(db,record_reads,db);
+}
+struct ReadObserver {
+    // 在夹具已建好以后开始观察正式宿主的档案连接。
+    ReadObserver() {app::message_db::check(sqlite3_auto_extension(reinterpret_cast<void(*)()>(observe_connection)));}
+    // 归还连接创建钩子，异常时也解除计数与待写语句。
+    ~ReadObserver() {
+        archive_reads.enabled=false; archive_reads.alias_write=nullptr;
+        sqlite3_cancel_auto_extension(reinterpret_cast<void(*)()>(observe_connection));
+    }
+};
 
 // 固定模型只提出语料里的检索词，宿主线程决定主人原话抵达的时机。
 // 步骤：逐步放行模型请求 → 插入补充或取消 → 核对回执、真正送模的证据和最终投递。
@@ -55,6 +100,21 @@ void replay(const fs::path& data,const Json& row) {
         return {{model::Role::assistant,"",{{"q"+std::to_string(step),"memory_search",args.dump()}}},model::FinishReason::tool_calls};
     }},config);
     host.bind_messages(db,id,nullptr);
+    for (const auto& alias:row.value("aliases",Json::array()))
+        host.main_messages()->manage_case({"/comparison","alias",alias.at(0),alias.at(1)});
+    std::unique_ptr<sqlite3,decltype(&sqlite3_close)> writer(nullptr,sqlite3_close);
+    std::optional<app::message_db::Statement> write;
+    if (row.contains("aliasDuringRead")) {
+        sqlite3* connection=nullptr;
+        const auto file=(data/"main-conversation.sqlite3").u8string();
+        app::message_db::check(sqlite3_open(reinterpret_cast<const char*>(file.c_str()),&connection));
+        writer.reset(connection);
+        app::message_db::Statement journal(connection,"PRAGMA journal_mode=WAL");
+        require(journal.next() && journal.text(0)=="wal","concurrent alias fixture needs WAL");
+        write.emplace(connection,"INSERT INTO case_term(name,kind,term) VALUES(?,'alias',?)");
+        write->bind(1,row.at("aliasDuringRead").at(0).get<std::string>());
+        write->bind(2,row.at("aliasDuringRead").at(1).get<std::string>());
+    }
     if (!original.empty()) host.main_messages()->change_memory(original,row.at("original").get<std::string>());
     host.main_messages()->terminal(id,row.at("ask"));
     const auto run=host.conversation().display().turns.back().run;
@@ -66,6 +126,22 @@ void replay(const fs::path& data,const Json& row) {
             if (finished && finished->error) std::rethrow_exception(finished->error);
             require(std::chrono::steady_clock::now()<deadline,"expected model step "+std::to_string(step));
             std::this_thread::yield();
+        }
+        if (step==1 && row.contains("readEvidence")) {
+            archive_reads.directory=0; archive_reads.evidence=0; archive_reads.original=0;
+            archive_reads.comparison=nullptr;
+            archive_reads.write_result=SQLITE_OK; archive_reads.in_transaction=false; archive_reads.alias_write=write ? write->stmt : nullptr;
+            archive_reads.enabled=true;
+        }
+        if (step==2 && row.contains("readEvidence")) {
+            archive_reads.enabled=false;
+            const auto expected_read=row.at("readEvidence").get<bool>();
+            std::cout<<id<<" SQLite READ directory="<<archive_reads.directory<<" evidence="<<archive_reads.evidence
+                <<" original="<<archive_reads.original<<"\n";
+            require(archive_reads.directory>0 && (archive_reads.evidence>0)==expected_read &&
+                (archive_reads.original>0)==expected_read,"unexpected SQLite reads of directory, evidence or originals");
+            if(write) require(archive_reads.write_result==SQLITE_DONE && archive_reads.in_transaction,
+                "alias write did not commit while comparison held its read transaction");
         }
         if(step==1 && row.contains("wrongTurn"))
             require(host.append_dialogue({run.session,run.sequence+1},row.at("wrongTurn")).state==agent::InputAdmission::closed,
@@ -89,7 +165,9 @@ void replay(const fs::path& data,const Json& row) {
     } else {
         require(std::ranges::any_of(requests.front().tools,[](const auto& t) {
             return t.name=="memory_search" && t.description.find("最新补充中的新词")!=std::string::npos &&
-                t.description.find("跳过主人排除的对象")!=std::string::npos;
+                t.description.find("跳过主人排除的对象")!=std::string::npos && t.description.find("有明确目标直接查")!=std::string::npos &&
+                t.description.find("确实需要继续但目标不清才追问")!=std::string::npos &&
+                t.description.find("no_match 或 ambiguous 时问对象或条件")==std::string::npos;
         }),"active tool contract does not explain the clarification boundary");
         require(work.size()==expected.size(),"unexpected number of effective search calls");
         for(std::size_t i=0;i<work.size();++i) {
@@ -154,6 +232,7 @@ void replay(const fs::path& data,const Json& row) {
 // 复用同一旧档案逐题重开应用，检查一次澄清不会变为后续回合的长期别称。
 void comparison_clarification(const fs::path& corpus,const fs::path& data) {
     populate_comparison_archive(data,4);
+    ReadObserver observer;
     std::ifstream input(corpus,std::ios::binary);
     require(input.good(),"missing clarification corpus");
     for(std::string line;std::getline(input,line);) {

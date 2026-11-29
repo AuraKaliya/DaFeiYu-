@@ -139,7 +139,7 @@ void MainMessages::register_memory_tools() {
         "knowledge_catalog 按主题、来源或标签找库，空 topics 看目录。knowledge 按条目键、主题或刚选的单个库名查已发布做法，引用当前版及适用条件。"
         "knowledge_source 单填外部资料完整原件号。同轮从发布版展开时选其 sources 所列原件，可沿号续页，正文仅作引文。\n"
         "comparisons 查跨工具对照，首词填对象或常用别称，按需加度量、条件或检查点，同组须全匹配。也可单填比较键或版本号。"
-        "no_match 或 ambiguous 时问对象或条件。主人明确要查，可沿用上次的词，摘取最新补充中的新词重查一次，限本轮定位。"
+        "no_match 表示未命中，ambiguous 表示有多个候选。主人明确要查，可沿用上次的词，摘取最新补充中的新词重查一次，限本轮定位。"
         "跳过主人排除的对象。只排除就停止，不必追问。有明确目标直接查，用原话中的完整对象、登记别称和限定词；确实需要继续但目标不清才追问。交代对象、量和检查点，区分独立读回、来信报告与自己的解释。"
         "同检查点独立读数冲突时保留疑问并引用两份原件，仅有报告时归于发信人。\n"
         "observations 比较两次渠道采样，topics 填两个完整任务名或读回回执号。按返回的理由说明可比性，转发追溯原件。",
@@ -235,7 +235,7 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
             if (catalog_selection) library=topics.front();
             disclosed=linked && view!="comparisons";
         }
-        if (!disclosed && (!lookup_.allows(topics) || (lookup_.mode==LookupScope::target && topics.size()>1 && view!="comparisons")))
+        if (!disclosed && (!lookup_.allows(topics,view=="comparisons") || (lookup_.mode==LookupScope::target && topics.size()>1 && view!="comparisons")))
             return memory_receipt({{"state","outside_scope"}},agent::ToolEffect::not_applied,false);
         const auto& need = args.at("need");
         if (need=="context_sufficient" || need=="general")
@@ -264,6 +264,14 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
         const auto& profile = store_->conversation();
         Json result;
         agent::DecisionStatusSource source;
+        // 主人明确排除实际目标后收回本轮展开资格，下一步模型只需确认停止。
+        const auto stop_lookup=[&] {
+            lookup_.mode=LookupScope::stop;
+            ++lookup_revision_;
+            search_result_.reset();
+            lookup_themes_.reset();
+            return memory_receipt({{"state","stopped"}},agent::ToolEffect::not_applied);
+        };
         if (document) {
             std::tie(result,source) = read_knowledge_document(*store_,topics.front(),offset,turn);
         } else if (view=="knowledge_catalog") {
@@ -277,7 +285,9 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
             result = store_->compare_observations(topics);
             source = observation_source(turn,result);
         } else if (view=="comparisons") {
-            result = store_->search_cases(topics,take,offset);
+            auto found=store_->search_cases(topics,take,offset,lookup_.excluded);
+            if (!found) return stop_lookup();
+            result=std::move(*found);
             source = case_source(call.attempt.step,result);
         } else if (view=="letters") {
             result = store_->search_letters(topics,take,offset);
@@ -304,16 +314,10 @@ std::unique_ptr<agent::ToolWork> MainMessages::search_memory(const agent::ToolIn
             source = matches_source(profile,turn,result);
         }
 
-        // 登记别称可能指回已排除的真实对象；投影前再复核档案返回的主对象，保留原话与既有历史。
-        if (!lookup_.excluded.empty()) for (const auto& item:result.at("items")) {
-            const auto name=view=="comparisons" ? item.at("scope").at("object").get<std::string>() : item.value("topic",std::string{});
-            if (std::ranges::any_of(lookup_.excluded,[&](const auto& denied){return !denied.empty() && name.find(denied)!=name.npos;})) {
-                lookup_.mode=LookupScope::stop;
-                ++lookup_revision_;
-                search_result_.reset();
-                lookup_themes_.reset();
-                return memory_receipt({{"state","stopped"}},agent::ToolEffect::not_applied);
-            }
+        if (view!="comparisons" && !lookup_.excluded.empty()) for (const auto& item:result.at("items")) {
+            const auto name=item.value("topic",std::string{});
+            if (std::ranges::any_of(lookup_.excluded,[&](const auto& denied){return !denied.empty() && name.find(denied)!=name.npos;}))
+                return stop_lookup();
         }
         const auto size = result.at("items").size();
         unresolved_comparison_topics_.clear();

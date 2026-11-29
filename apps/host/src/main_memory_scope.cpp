@@ -134,13 +134,13 @@ MainMessages::LookupScope MainMessages::LookupScope::read(std::string_view text,
     return scope;
 }
 // 对象及限定项须完整覆盖正向名词组，一个局部字、条件或未经确认的扩展不能指向另一对象。
-bool MainMessages::LookupScope::allows(const std::vector<std::string>& topics) const {
+bool MainMessages::LookupScope::allows(const std::vector<std::string>& topics,bool registered_objects) const {
     if (mode==ordinary) return true;
     if (mode!=target || topics.empty()) return false;
     auto remaining=std::string_view(positive);
     for (const auto& word:topics) {
         if (word.empty() || !remaining.starts_with(word)) return false;
-        for (const auto& no:excluded)
+        if (!registered_objects) for (const auto& no:excluded)
             if (!no.empty() && (word.find(no)!=word.npos || no.find(word)!=no.npos)) return false;
         remaining.remove_prefix(word.size());
         if (remaining.starts_with("的")) remaining.remove_prefix(std::string_view("的").size());

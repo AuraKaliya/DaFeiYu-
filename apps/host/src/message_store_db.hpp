@@ -2,6 +2,7 @@
 #include "message_store.hpp"
 #include <winsqlite/winsqlite3.h>
 #include <mutex>
+#include <set>
 
 namespace dfy::app::message_db {
 struct MemoryBasis { std::string kind,dependency; std::int64_t record; };
@@ -24,13 +25,20 @@ void link_case_member(sqlite3* db,const std::string& profile,const std::string& 
 void revoke_case_basis(sqlite3* db,const std::string& dependency);
 // 新登记和升级已有比较共用同一份主题字段索引。
 void index_case_terms(sqlite3* db,const std::string& name,const nlohmann::json& scope);
-// 对仍有可见依据的比较按对象与条件消歧，平局时要求澄清。
-std::string resolve_case_terms(sqlite3* db,const std::vector<std::string>& topics,bool& ambiguous);
 // 为当前连接登记字宽折叠及数字边界函数，不改写档案。
 void register_case_matching(sqlite3* db);
-struct CaseTermMatch {std::string name; bool ambiguous=false,registered=false;};
+struct CaseTermMatch {
+    std::string name;
+    bool ambiguous=false,registered=false,excluded=false;
+    // 只在同一匹配等级内排除登记键，保留同名的其他候选和仍未解决的歧义。
+    void consider(const std::string& candidate,const std::set<std::string>& denied);
+};
+// 仅按档案的对象名、登记别称和比较键展开排除范围，不读取原件和证据。
+std::set<std::string> excluded_case_names(sqlite3* db,const std::vector<std::string>& words);
+// 对有可见依据的最高匹配组应用排除范围，多个候选仍需主人澄清。
+CaseTermMatch resolve_case_terms(sqlite3* db,const std::vector<std::string>& topics,const std::set<std::string>& denied);
 // 检查整项登记名或组合问词，保留已登记主对象对相近候选的约束。
-CaseTermMatch resolve_composed_terms(sqlite3* db,const std::vector<std::string>& topics,bool whole_only=false);
+CaseTermMatch resolve_composed_terms(sqlite3* db,const std::vector<std::string>& topics,const std::set<std::string>& denied,bool whole_only=false);
 // 在任务原件的写事务内索引独立核验过的观察，旧档案升级也复用同一规则。
 void index_task_observation(sqlite3* db, std::int64_t id, const nlohmann::json& task);
 // 将结构化预测应用到独立读回，供个人理解和知识验核共用。
@@ -51,9 +59,10 @@ inline void check(int code) {
 inline void sql(sqlite3* db, const char* text) { check(sqlite3_exec(db,text,nullptr,nullptr,nullptr)); }
 
 struct Transaction {
+    enum Mode { write, read };
     sqlite3* db;
-    // 在执行检查之前取得写入序列，确保并发重试看到已提交结果。
-    explicit Transaction(sqlite3* connection) : db(connection) { sql(db,"BEGIN IMMEDIATE"); }
+    // 写入先取得写序列，纯读按首次查询冻结目录与原件的同一快照。
+    explicit Transaction(sqlite3* connection,Mode mode=write) : db(connection) { sql(db,mode==write ? "BEGIN IMMEDIATE" : "BEGIN"); }
     // 失败或异常离开时撤销本次写入。
     ~Transaction() { if (db) sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr); }
     // 写盘成功后转移到已完成状态，提交失败仍保留回滚责任。
