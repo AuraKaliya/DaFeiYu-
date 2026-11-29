@@ -146,6 +146,55 @@ test('support uses foot overlap with loaded collision faces on the requested tic
   f.vitals.close();
 });
 
+// 观察本人效果的更新、估算耗尽和明确移除，按来源隔离旁人、换身体及未见包的情况。
+test('self effects distinguish an applied packet, nominal expiry and explicit removal', () => {
+  const f = fixture(), bot = f.bot;
+  bot.registry.effects = [{id:0,name:'Speed'},{id:1,name:'Slowness'},{id:2,name:'Haste'}];
+  const read = (effect = 'slowness') => f.vitals.read('potion','a',{effect}).effects;
+  const apply = (entity,id,amplifier,duration) => bot.emit('entityEffect',entity,{id,amplifier,duration});
+  assert.equal(f.read().effects,undefined);
+  assert.deepEqual(observationInput({mode:'effects',effect:'slowness'}).options,{effect:'slowness'});
+  assert.throws(() => observationInput({mode:'effects',effect:'Slow/Ness'}),{code:'observe_effect_parameters'});
+  assert.equal(read('unknown_spell').coverage,'unregistered_name');
+  assert.deepEqual(read().entries,[]);
+  apply({id:18},1,2,300);
+  assert.deepEqual(read().entries,[]);
+  apply(bot.entity,1,1,20);
+  f.advance(150);
+  assert.deepEqual(read().entries[0],{id:1,name:'slowness',state:'observed',source:'entity_effect',sampledAtMs:1000,
+    amplifier:1,durationTicks:20,estimatedRemainingTicks:17});
+  f.advance(850);
+  assert.equal(read().entries[0].state,'expiry_unconfirmed');
+  apply(bot.entity,1,0,-1);
+  assert.deepEqual([read().entries[0].state,read().entries[0].estimatedRemainingTicks],['observed',null]);
+  bot.emit('entityEffectEnd',bot.entity,{id:1});
+  assert.deepEqual(read().entries[0],{id:1,name:'slowness',state:'removed',source:'remove_entity_effect',sampledAtMs:2000});
+  apply(bot.entity,0,0,100);
+  assert.equal(read('speed').entries[0].name,'speed');
+  apply(bot.entity,0,-2,100);
+  assert.deepEqual(read('speed').entries,[]);
+  for (let id = 3; id <= 12; ++id) {
+    bot.registry.effects[id] = {id,name:'Effect'+id};
+    apply(bot.entity,id,0,100);
+  }
+  const all = f.vitals.read('list','a',{}).effects;
+  assert.deepEqual([all.entries.length,all.omitted,all.entries[0].id],[8,3,12]);
+  bot.emit('death');
+  bot.isAlive = false;
+  assert.equal(read().coverage,'unavailable');
+  bot.isAlive = true;
+  assert.deepEqual(read().entries,[]);
+  apply(bot.entity,1,1,20);
+  bot.entity = {id:17};
+  assert.deepEqual(read().entries,[]);
+  apply(bot.entity,1,1,20);
+  f.spawn();
+  assert.deepEqual(f.vitals.read('potion','b',{effect:'slowness'}).effects.entries,[]);
+  f.vitals.close();
+  assert.throws(read,{code:'observe_vitals_unavailable'});
+  assert.equal(bot.listenerCount('entityEffect'),0);
+});
+
 // 让同一本人的余气包分别遇到干岸、封闭水体和缺失地形，核对纯观察的证据边界。
 test('shore evidence separates a dry route, known obstruction and incomplete coverage', () => {
   const f = fixture();

@@ -288,6 +288,29 @@ void vitals_protocol() {
     motion["onGround"] = false;
     if (!read().arrived) throw std::runtime_error("airborne support reading lost");
     sample.erase("support");
+    motion = {{"state","unknown"}};
+    command["arguments"] = {{"mode","effects"},{"effect","slowness"}};
+    rejects(read);
+    auto& effects = sample["effects"] = {{"coverage","observed_registered_packets"},{"timing","nominal_20tps"},{"target","slowness"},
+        {"omitted",0},{"entries",Json::array()}};
+    if (!read().arrived) throw std::runtime_error("unobserved effect query lost");
+    auto& entry = effects["entries"].emplace_back(Json{{"id",1},{"name","slowness"},{"state","observed"},{"source","entity_effect"},
+        {"sampledAtMs",42},{"amplifier",2},{"durationTicks",20},{"estimatedRemainingTicks",20}});
+    if (!read().arrived || read().changed) throw std::runtime_error("effect observation changed the world");
+    sample["readAtMs"] = 1042;
+    rejects(read);
+    entry["estimatedRemainingTicks"] = 0;
+    entry["state"] = "expiry_unconfirmed";
+    if (!read().arrived) throw std::runtime_error("estimated expiry lost");
+    entry["state"] = "removed";
+    rejects(read);
+    entry = {{"id",1},{"name","slowness"},{"state","removed"},{"source","remove_entity_effect"},{"sampledAtMs",1000}};
+    if (!read().arrived) throw std::runtime_error("explicit removal lost");
+    entry["name"] = "speed";
+    rejects(read);
+    sample["readAtMs"] = 42;
+    sample.erase("effects");
+    command["arguments"].erase("effect");
     command["arguments"]["mode"] = "vitals";
     sample.erase("motion");
     sample["health"] = {{"state","sampled"},{"source","update_health"},{"points",19.5},{"food",12},{"sampledAtMs",42}};

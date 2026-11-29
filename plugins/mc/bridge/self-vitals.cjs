@@ -1,3 +1,5 @@
+const { trackSelfEffects } = require('./self-effects.cjs');
+
 // 从已加载方块识别水体，含水方块也保留其实际水属性。
 function waterBlock(block) {
   return block?.name === 'water' || block?.name === 'bubble_column' || block?.getProperties?.().waterlogged === true;
@@ -33,6 +35,7 @@ function advanceAirEpisode(prior, reading, nextId) {
 // 步骤：绑定出生与实体 → 分别记录样本 → 查询时核对现场与运动时效 → 关闭后归还监听。
 function trackSelfVitals(bot, currentGeneration, now = () => Math.floor(performance.now())) {
   let health, air, motion, closed = false;
+  const effects = trackSelfEffects(bot,capture,belongs);
   let episode = 0, sequence = 0, lastNotice;
   // 核对已记录样本与正在读取的出生、实体对象和地图一致。
   function belongs(entry,generation) {
@@ -104,7 +107,7 @@ function trackSelfVitals(bot, currentGeneration, now = () => Math.floor(performa
     },
     // 仅复制与本次原工作和当前角色相符的读数，重复查询保留原来的采样时刻。
     // 步骤：核对出生、实体与地图 → 分别选取有来源的状态 → 附上同次空气耗尽记录。
-    read(id, generation) {
+    read(id, generation, effectQuery) {
       const entity = bot.entity, actor = bot.player?.uuid, dimension = bot.game?.dimension;
       if (closed || !generation || currentGeneration() !== generation || !actor || !dimension ||
           !Number.isInteger(entity?.id) || entity.id < 0 || entity.id > 2147483647)
@@ -115,11 +118,13 @@ function trackSelfVitals(bot, currentGeneration, now = () => Math.floor(performa
       const recent = belongs(motion,generation) && hasOwnPhysics() &&
         readAtMs - motion.reading.sampledAtMs <= 250;
       return { id, generation, actor, entityId: entity.id, dimension, readAtMs, motion:recent ? { ...motion.reading } : { state:'unknown' },
+        ...(effectQuery && {effects:effects.read(generation,readAtMs,effectQuery.effect)}),
         health: same(health), air: same(air), ...(belongs(air,generation) && air.episode && { airEpisode: { ...air.episode } }) };
     },
     // 结束连接时归还协议与角色监听，并释放关联实体。
     close() {
       closed = true;
+      effects.close();
       bot._client?.removeListener('update_health',onHealth);
       bot._client?.removeListener('entity_metadata',onMetadata);
       bot.removeListener('physicsTick',onPhysicsTick);
