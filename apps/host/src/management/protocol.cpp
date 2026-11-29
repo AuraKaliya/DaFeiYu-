@@ -1,5 +1,6 @@
 #include "protocol.hpp"
 #include "host.hpp"
+#include "run_protocol.hpp"
 #include "message_protocol.hpp"
 #include "mailbox_protocol.hpp"
 #include "plugin_directory.hpp"
@@ -8,16 +9,6 @@
 
 namespace dfy::management {
 namespace {
-// 读取完整非零十进制身份，保留 64 位精度。
-std::uint64_t run_id_part(const nlohmann::json& value) {
-    const auto& text = value.get_ref<const std::string&>();
-    std::uint64_t id = 0;
-    const auto result = std::from_chars(text.data(),text.data()+text.size(),id);
-    if (result.ec != std::errc{} || result.ptr != text.data()+text.size() || !id)
-        throw std::invalid_argument("UI: invalid run identity");
-    return id;
-}
-
 // 将原业务及实际退出状态转换为稳定的界面状态名。
 std::string_view operation_state(runtime::OperationState state) noexcept {
     switch (state) {
@@ -173,13 +164,10 @@ nlohmann::json dialogue_response(Host& host, const nlohmann::json& request, cons
 }
 
 // 按可选回合过滤公开运行摘要，不携带聊天正文。
-nlohmann::json run_snapshot(const Host* host, const nlohmann::json& request) {
-    std::optional<agent::RunId> expected;
-    if (request.size() == 6) expected = agent::RunId{run_id_part(request.at("session")),run_id_part(request.at("turn"))};
-
-    const auto snapshot = host ? host->snapshot() : std::nullopt;
+nlohmann::json run_snapshot(const Host& host, const RequestHeader& header) {
+    const auto snapshot = host.snapshot();
     nlohmann::json run = nullptr;
-    if (snapshot && (!expected || *expected == agent::RunId{snapshot->status.session,snapshot->status.turn})) {
+    if (snapshot && (!header.session || (header.session==snapshot->status.session && header.turn==snapshot->status.turn))) {
         const auto& status = snapshot->status;
         run = {{"session",std::to_string(status.session)},{"turn",std::to_string(status.turn)},
             {"result",operation_state(status.result)},{"exit",operation_state(status.exit)},
@@ -202,15 +190,11 @@ std::uint64_t management_number(const nlohmann::json& value) {
 // 在正式本体入口解析一次版本化请求，读取状态或提交具体对话命令。
 // 步骤：校验版本与身份 → 区分公开查询和会话请求 → 经宿主处理并回传原请求号。
 nlohmann::json dispatch(Host* host, const nlohmann::json& request, const std::string& client) {
-    if (!request.is_object() || request.at("version") != "1") throw std::invalid_argument("management: invalid protocol");
-    const auto& id = request.at("request").get_ref<const std::string&>();
-    const auto& type = request.at("type").get_ref<const std::string&>();
-    if (id.empty() || id.size()>64) throw std::invalid_argument("management: invalid request identity");
-
-    if (type == "state.read" && (request.size()==4 || request.size()==6) && request.at("topic")=="run")
-        return {{"event","state.snapshot"},{"version","1"},{"topic","run"},{"request",id},
-            {"available",host != nullptr},{"run",run_snapshot(host,request)}};
-    if (!host) throw std::runtime_error("management: host unavailable");
+    if (!host) return disconnected_reply(request);
+    const auto header = request_header(request);
+    if (header.reads_run) return header.run_reply(true,run_snapshot(*host,header));
+    const auto& type = header.type;
+    const auto& id = header.id;
     if (type.starts_with("settings.")) return settings_request(*host,request,client);
     if (type=="plugins.list") return plugin_directory_request(*host,request);
     if (type.starts_with("plugins.")) return plugin_action_request(*host,request,client);

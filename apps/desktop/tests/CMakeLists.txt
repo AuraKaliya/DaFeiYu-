@@ -5,6 +5,7 @@ target_sources(dafeiyu PRIVATE
   ui_mailbox_panel.cpp ui_plugin_settings.cpp ui_plugin_windows.cpp ui_plugin_actions.cpp ui_host_settings.cpp)
 target_include_directories(dafeiyu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(dafeiyu PRIVATE DFY_UI_RUN_STATUS_TEST)
+target_link_libraries(dafeiyu PRIVATE dfy_management)
 add_dependencies(dafeiyu dfy_status_example)
 
 dfy_test_executable(dfy_ui_scope_tests ui_frame_scope.cpp)
