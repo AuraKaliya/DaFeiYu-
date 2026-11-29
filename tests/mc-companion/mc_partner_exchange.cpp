@@ -16,7 +16,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc != 4) throw std::runtime_error("package, test directory and mode required");
         const std::filesystem::path root = argv[2];
-        std::atomic_bool permit{false};
+        std::atomic_bool permit{false}, partner_stopped{false};
         std::atomic_uint delegated{0}, main_calls{0};
         Config config;
         config.provider = "deepseek";
@@ -30,6 +30,11 @@ int wmain(int argc, wchar_t** argv) {
             if (std::ranges::any_of(input.tools,[](const auto& item) { return item.name == "read_game_receipts"; })) {
                 const auto step = ++main_calls;
                 if (last.role == Role::tool) {
+                    if (last.tool_call_id == "retry-after-stop") {
+                        if (last.content.find("queued") != std::string::npos)
+                            throw std::runtime_error("revoked pairing reused its queued receipt");
+                        return {{Role::assistant,"partner no longer available"}};
+                    }
                     if (last.content.find("queued") == std::string::npos) throw std::runtime_error("mailbox tool omitted its receipt");
                     if (step == 2) return {{Role::assistant,"",{{"retry-mail","delegate_game_task",
                         R"({"text":"give a local greeting"})"}}},FinishReason::tool_calls};
@@ -39,6 +44,15 @@ int wmain(int argc, wchar_t** argv) {
                         });
                         if (first == input.messages.end() || first->content != last.content)
                             throw std::runtime_error("same-turn retry lost the original queued receipt");
+                    }
+                    // 等待原插件停止后，再让同一主回合精确重试已投递的询问。
+                    if (step == 5) {
+                        const auto until = std::chrono::steady_clock::now()+std::chrono::seconds(5);
+                        while (!partner_stopped && std::chrono::steady_clock::now()<until)
+                            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                        if (!partner_stopped) throw std::runtime_error("partner did not stop before retry");
+                        return {{Role::assistant,"",{{"retry-after-stop","query_game_progress",
+                            R"({"text":"where is the player now?"})"}}},FinishReason::tool_calls};
                     }
                     return {{Role::assistant,"request queued"}};
                 }
@@ -109,12 +123,13 @@ int wmain(int argc, wchar_t** argv) {
                 if (item.kind == CompanionMessageKind::report && item.reply_to == task) {
                     if (!effect || !permit || item.text != "report from partner") throw std::runtime_error("delegation hid its actual effect or result");
                     host.stop_companion(id);
+                    partner_stopped = true;
                     stopping = true;
                 }
             }
             cursor = delta.latest;
-            if (stopping && state->closed) {
-                if (main_calls != 5) throw std::runtime_error("main Agent did not complete both authorized rounds and the retry");
+            if (stopping && state->closed && !host.conversation().busy()) {
+                if (main_calls != 6) throw std::runtime_error("main Agent did not verify active and stopped pairing retries");
                 host.conversation().close();
                 if (host.close_plugins() != plugins::ShutdownResult::closed) throw std::runtime_error("game plugin failed to close");
                 return 0;
