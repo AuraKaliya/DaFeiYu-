@@ -18,9 +18,18 @@ async function checkMeal(server, actor, bot, config, ask) {
     assert.equal(hand,0);
     const before = reading();
     assert.equal(actor.inventory.slots[slot]?.name,'bread');
-    const complete = mode === 'fixed_complete';
+    const complete = mode === 'fixed_complete' || mode === 'fixed_player_slot';
+    const direct = mode === 'fixed_player_slot';
     setTimeout(() => {
-      actor.inventory.updateSlot(slot,before.count > 1 ? new Item(bread,before.count-1) : null);
+      const write = actor._client.write;
+      // 对照同一版本支持的两种库存包。服端原槽照常扣量，只替换发往本人的槽同步编码。
+      if (direct) actor._client.write = function(name,packet) {
+        if (name === 'set_slot' && packet.windowId === 0 && packet.slot === slot)
+          return write.call(this,'set_player_inventory',{slotId:actor.heldItemSlot,contents:packet.item});
+        return write.call(this,name,packet);
+      };
+      try { actor.inventory.updateSlot(slot,before.count > 1 ? new Item(bread,before.count-1) : null); }
+      finally { actor._client.write = write; }
       actor._client.write('entity_status',{entityId:actor.id,entityStatus:9});
       if (complete) actor.updateFood(Math.min(20,before.food+5));
     },150);
@@ -68,7 +77,7 @@ async function checkMeal(server, actor, bot, config, ask) {
     await run('native',order,'已经尝试吃面包，还没收到完成、库存或饥饿的确认。','unconfirmed',{count:2,food:13},1);
     await retry(rounds.at(-1));
     await run('fixed_complete',order,success,'verified',{count:1,food:18},1);
-    await run('fixed_complete',order,success,'verified',{count:0,food:20},1);
+    await run('fixed_player_slot',order,success,'verified',{count:0,food:20},1);
     await run('fixed_complete','我有面包可以吃吗？','要我吃一块面包的话，请明确告诉我。','not_attempted',{count:0,food:20},0);
     await setScene(1,13);
     await run('fixed_missing_health','请你自己吃一个面包','主手面包少了一块，饥饿值变化还没收到确认。','partial',{count:0,food:13},1);

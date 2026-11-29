@@ -86,3 +86,25 @@ test('intervening slot and food changes cannot be credited as an unequivocal mea
   await assert.rejects(other.done,{code:'bread_unconfirmed'});
   assert.equal(other.job.receipt.result.meal.conflict.source,'held_item_changed');
 });
+
+// 玩家库存专用包的槽号以快捷栏零起算，实际扣除原槽可以提供独立库存证据。
+test('direct player inventory packets identify the original hand slot', async () => {
+  const g = game(), attempt = g.run();
+  g.slots[36] = {...g.slots[36],count:1};
+  g.bot._client.emit('set_player_inventory',{slotId:0});
+  g.food(); g.finish();
+  await attempt.done;
+  assert.equal(attempt.job.receipt.result.meal.state,'verified');
+});
+
+// 旁槽的临时面包增减不能被最终恢复掩盖，两个协议入口对相同库存统一核对。
+test('changes outside the held slot keep separate evidence', async () => {
+  const other = game(), conflicting = other.run();
+  other.slots[10] = {...other.slots[36]};
+  other.bot._client.emit('set_player_inventory',{slotId:10});
+  other.slots[10] = null;
+  other.bot._client.emit('set_slot',{windowId:0,slot:10});
+  other.stock(); other.food(); other.finish();
+  await assert.rejects(conflicting.done,{code:'bread_unconfirmed'});
+  assert.equal(conflicting.job.receipt.result.meal.conflict.source,'inventory_changed');
+});

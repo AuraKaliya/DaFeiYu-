@@ -53,11 +53,14 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
     if (!sameHand() || (bot.heldItem && (bot.heldItem.type !== type.id || count(slot,slot+1) === null))) conflict('held_item_changed');
   };
   const bodyChanged = () => { conflict('body_changed'); wake(); };
-  // 仅把原身体的目标槽或玩家全量背包包作为库存证据。
-  function inventoryUpdate(packet) {
-    if (!sameHand() || packet.windowId !== 0 || (Object.hasOwn(packet,'slot') && packet.slot !== slot)) return;
+  // 旁槽只检查是否干扰库存总量，原槽或全量同步才为主手扣量提供证据。
+  function sampleInventory(changedSlot) {
+    if (!sameHand() || (changedSlot !== undefined &&
+        (!Number.isInteger(changedSlot) || changedSlot < inv.inventoryStart || changedSlot >= inv.inventoryEnd))) return;
     const nextHand = inv.slots[slot] && inv.slots[slot].type !== type.id ? null : count(slot,slot+1);
     const nextStock = count(inv.inventoryStart,inv.inventoryEnd);
+    if (nextStock === null || nextHand === null || nextStock-nextHand !== stock-hand) conflict('inventory_changed');
+    if (changedSlot !== undefined && changedSlot !== slot) return;
     if (![hand,hand-1].includes(nextHand) || ![stock,stock-1].includes(nextStock) ||
         (meal.handAfter === hand-1 && nextHand !== hand-1) || (meal.stockAfter === stock-1 && nextStock !== stock-1)) conflict('inventory_changed');
     meal.handAfter = nextHand;
@@ -65,6 +68,11 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
     meal.inventoryAtMs = Math.floor(performance.now());
     if (verified()) wake();
   }
+  const inventoryUpdate = packet => { if (packet.windowId === 0) sampleInventory(packet.slot); };
+  // 1.21.4 的直接玩家背包包以 0～8 表示快捷栏、9～35 表示主背包。
+  const playerInventory = ({slotId}) => {
+    if (Number.isInteger(slotId) && slotId >= 0 && slotId < 36) sampleInventory(slotId < 9 ? inv.hotbarStart+slotId : slotId);
+  };
   // 饥饿和完成使用有各自的游戏包，不能互相代替。
   function healthUpdate(packet) {
     if (!sameHand() || !Number.isInteger(packet.food) || packet.food < 0 || packet.food > 20) return;
@@ -89,7 +97,8 @@ async function eatBread(bot, world, inbox, job, args, waitMs = 3000) {
     }
   }
   const abort = () => { release(); clearTimeout(timer); timer = setTimeout(wake,Math.min(waitMs,250)); };
-  const packets = [['set_slot',inventoryUpdate],['window_items',inventoryUpdate],['update_health',healthUpdate],['entity_status',useStatus]];
+  const packets = [['set_slot',inventoryUpdate],['window_items',inventoryUpdate],['set_player_inventory',playerInventory],
+    ['update_health',healthUpdate],['entity_status',useStatus]];
   for (const [event,listener] of packets) bot._client.on(event,listener);
   const bindings = [['heldItemChanged',heldChanged],['death',bodyChanged],['respawn',bodyChanged],['end',bodyChanged],['windowOpen',bodyChanged]];
   for (const [event,listener] of bindings) bot.on(event,listener);
