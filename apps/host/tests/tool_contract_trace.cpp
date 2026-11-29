@@ -1,7 +1,10 @@
 #include "run_log.hpp"
 #include "trace_commands.hpp"
+#include <dafeiyu/model_protocol.hpp>
 #include <dafeiyu/session.hpp>
 #include <nlohmann/json.hpp>
+#include <algorithm>
+#include <array>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -156,6 +159,49 @@ void verify(const std::filesystem::path& root) {
         "contract reference did not resolve to its own version and history");
 }
 
+// 对比同一实发请求的等价参数、不同顺序与空工具，核对思考字段的实际编码差异。
+// 步骤：写入四次准备记录 → 用供应商编码对照尺寸 → 核对工具顺序和消息公共前缀。
+void projection_variants(const std::filesystem::path& root) {
+    auto log=std::make_shared<app::RunLog>(root);
+    auto sink=log->sinks("projection",true);
+    model::Request actual{{{Role::user,"first"},{Role::assistant,"answer"},{Role::user,"next"}},
+        {{"first","first tool",R"({"type":"object"})"},{"second","second tool","{}"}}};
+    actual.messages[1].reasoning_content="retained only while tools are available";
+    auto equivalent=actual.tools, reordered=actual.tools;
+    equivalent.front().parameters=R"({ "type" : "object" })";
+    std::reverse(reordered.begin(),reordered.end());
+    const std::vector<ToolDefinition> empty;
+    const std::array<const std::vector<ToolDefinition>*,4> variants{&actual.tools,&equivalent,&reordered,&empty};
+    ModelCapture captured{ModelCapturePhase::prepared,{{{1,1},1},1},"fixed","fixed"};
+    captured.input=&actual;
+    captured.thinking=true;
+    captured.purpose="fixture";
+    for (const auto* tools:variants) {
+        captured.projected_tools=tools;
+        sink.model(captured);
+    }
+    std::ifstream file(log->path(),std::ios::binary);
+    std::vector<Json> projections;
+    for (std::string line; std::getline(file,line);) {
+        const auto row=Json::parse(line);
+        if (row.at("kind")=="model.prepared") projections.push_back(row.at("projection"));
+    }
+    check(projections.size()==variants.size(),"missing projection sample");
+    const auto original_bytes=model::encode_request_fields(actual,true).size();
+    for (std::size_t i=0;i<variants.size();++i) {
+        auto projected=actual;
+        projected.tools=*variants[i];
+        check(projections[i].at("originalFieldBytes")==original_bytes &&
+            projections[i].at("projectedFieldBytes")==model::encode_request_fields(projected,true).size(),
+            "shadow field size differs from provider encoder");
+    }
+    check(!projections[0].contains("firstToolDifference") && !projections[1].contains("firstToolDifference") &&
+        projections[0].at("toolsSha256")==projections[1].at("toolsSha256") && projections[1].at("commonMessages")==3 &&
+        projections[2].at("firstToolDifference")==0 && projections[2].at("commonMessages")==3 &&
+        projections[3].at("firstToolDifference")==0 && projections[3].at("commonMessages")==1 &&
+        projections[3].at("firstChangedRole")=="assistant","tool comparison lost ordering or thinking-dependent messages");
+}
+
 // 验证小模型窗口压缩普通问答后，下一步的有效定义仍可沿原发现位置取得完整参数。
 // 步骤：在同一授权下积累长答复 → 确认供应商投影已经归档 → 回读首次定义并对照当步工具。
 void compressed_contract(const std::filesystem::path& root) {
@@ -205,6 +251,7 @@ int wmain(int argc, wchar_t** argv) {
         if (argc!=2) return 2;
         verify(argv[1]);
         compressed_contract(argv[1]);
+        projection_variants(argv[1]);
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
