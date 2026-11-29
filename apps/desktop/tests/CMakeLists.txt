@@ -1,12 +1,15 @@
-# 探针代码仅进入带测试的桌面目标。
-target_sources(dafeiyu PRIVATE
+# 用独立协议测试窗口接入真实页面和本体夹具，读取同一配置的正式运行资源。
+dfy_test_executable(dfy_ui_panel_tests WIN32)
+dfy_configure_desktop_window(dfy_ui_panel_tests)
+target_sources(dfy_ui_panel_tests PRIVATE
   ui_run_status_probe.cpp ui_run_status_probe.hpp ui_fixture_messages.hpp ui_room_preview.cpp
   ui_main_panel.cpp ui_main_panel_fixture.hpp ui_dialogue_queue.cpp ui_dialogue_recovery.cpp ui_tray_panel.cpp ui_history_panel.cpp
   ui_mailbox_panel.cpp ui_plugin_settings.cpp ui_plugin_windows.cpp ui_plugin_actions.cpp ui_host_settings.cpp)
-target_include_directories(dafeiyu PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_compile_definitions(dafeiyu PRIVATE DFY_UI_RUN_STATUS_TEST)
-target_link_libraries(dafeiyu PRIVATE dfy_management)
-add_dependencies(dafeiyu dfy_status_example)
+target_include_directories(dfy_ui_panel_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(dfy_ui_panel_tests PRIVATE DFY_UI_RUN_STATUS_TEST
+  "DFY_UI_TEST_ASSETS=L\"$<TARGET_FILE_DIR:dafeiyu>/ui\"")
+target_link_libraries(dfy_ui_panel_tests PRIVATE dfy_management)
+add_dependencies(dfy_ui_panel_tests dafeiyu dfy_status_example)
 
 dfy_test_executable(dfy_ui_scope_tests ui_frame_scope.cpp)
 target_link_libraries(dfy_ui_scope_tests PRIVATE dfy_ui_scope dfy_build_options)
@@ -35,10 +38,10 @@ foreach(mode IN ITEMS smoke offline interaction lifecycle close-early close-cont
   set_tests_properties("ui.${mode}" PROPERTIES TIMEOUT 35)
 endforeach()
 foreach(sample IN ITEMS idle busy)
-  add_test(NAME ui.room_preview_${sample} COMMAND dafeiyu --check-room-preview ${sample})
+  add_test(NAME ui.room_preview_${sample} COMMAND dfy_ui_panel_tests --check-room-preview ${sample})
   set_tests_properties(ui.room_preview_${sample} PROPERTIES TIMEOUT 45 ENVIRONMENT "TEMP=${run_status_temp};TMP=${run_status_temp}")
 endforeach()
-add_test(NAME ui.main_panel COMMAND dafeiyu --check-main-panel)
+add_test(NAME ui.main_panel COMMAND dfy_ui_panel_tests --check-main-panel)
 set_tests_properties(ui.main_panel PROPERTIES TIMEOUT 45 ENVIRONMENT "TEMP=${run_status_temp};TMP=${run_status_temp}")
-add_test(NAME ui.plugin_settings_samples COMMAND dafeiyu --check-plugin-settings)
+add_test(NAME ui.plugin_settings_samples COMMAND dfy_ui_panel_tests --check-plugin-settings)
 set_tests_properties(ui.plugin_settings_samples PROPERTIES TIMEOUT 45 ENVIRONMENT "TEMP=${run_status_temp};TMP=${run_status_temp}")
