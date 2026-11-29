@@ -9,6 +9,8 @@ enum class GameAction { inspect, mine, home, partner };
 enum class GameEffect { none, observed, unknown };
 struct GameResult { bool success; GameEffect effect; std::string payload; bool accepted = false; };
 struct GameAdmission { std::uint32_t status; std::optional<GameResult> blocked; };
+enum class ActionSignal { running, exited, refused, stop, unavailable, recovered, invalid, unknown_exit };
+using ActionObserver = std::function<void(ActionSignal,std::string_view,GameEffect)>;
 // 在原生工具票据内依次提交、查询、停止同一游戏动作，失联后不重发接纳。
 class GameWork {
   public:
@@ -25,6 +27,10 @@ class GameWork {
     void on_receipt(std::function<void(const PartnerReply*,std::uint32_t)> observer) { observer_ = std::move(observer); }
     // 通知原回执或退出未明，诊断失败不影响工作结算。
     void notify_receipt(const PartnerReply* reply, std::uint32_t blocked_status = 0) const noexcept;
+    // 订阅行动层状态变化，回执只在同步调用内借出。
+    void observe_action(ActionObserver observer) { action_observer_ = std::move(observer); }
+    // 向本工作观察者交付阶段和原执行效果，隔离日志服务异常。
+    void signal(ActionSignal phase, std::string_view detail = {}, GameEffect effect = GameEffect::unknown) const noexcept;
     // 查询是否可能已有动作接纳，用于错误时保守标记效果。
     bool attempted() const noexcept { return attempted_; }
     // 读取原桥接身份和实际技能以便登记宿主工作。
@@ -41,6 +47,7 @@ class GameWork {
     const std::string& progress() const noexcept { return progress_; }
   private:
     std::function<void(const PartnerReply*,std::uint32_t)> observer_;
+    ActionObserver action_observer_;
     const BridgeConfig config_;
     GameAction action_;
     std::string id_, arguments_, skill_, progress_;

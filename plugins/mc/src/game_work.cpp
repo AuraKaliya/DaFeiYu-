@@ -46,6 +46,11 @@ void GameWork::notify_receipt(const PartnerReply* reply, std::uint32_t blocked_s
     }
 }
 
+// 仅在本工作启用了日志时同步交付，观察者故障不改变行动。
+void GameWork::signal(ActionSignal phase, std::string_view detail, GameEffect effect) const noexcept {
+    if (action_observer_) try { action_observer_(phase,detail,effect); } catch (...) {}
+}
+
 // 放弃本地旧读口，延长一次查询原动作退出的时间。
 void GameWork::recheck_exit() noexcept {
     pipe_.reset();
@@ -74,9 +79,18 @@ std::optional<GameResult> GameWork::read_exit() {
         if (value.exited) {
             notify_receipt(&value);
             exited_ = true;
-            return terminal_result(skill_,std::move(value));
+            auto result = terminal_result(skill_,std::move(value));
+            signal(ActionSignal::recovered);
+            signal(ActionSignal::exited,result.payload,result.effect);
+            return result;
         }
-    } catch (const std::exception&) { pipe_.reset(); }
+    } catch (const PipeTransportError&) {
+        signal(ActionSignal::unavailable,"bridge_unavailable");
+        pipe_.reset();
+    } catch (const std::exception&) {
+        signal(ActionSignal::invalid,"invalid_receipt");
+        pipe_.reset();
+    }
     next_ = now + std::chrono::seconds(1);
     return {};
 }
@@ -86,21 +100,34 @@ std::optional<GameResult> GameWork::read_exit() {
 std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_begin,
     const std::function<GameAdmission()>& before_begin) {
     const auto now = std::chrono::steady_clock::now();
+    if (!stopping_ && (cancelled || now >= deadline_) && attempted_) signal(ActionSignal::stop,cancelled ? "cancelled" : "deadline");
     stopping_ = stopping_ || cancelled || now >= deadline_;
     if (stopping_) {
-        if (!attempted_) return GameResult{false, GameEffect::none, {}};
+        if (!attempted_) {
+            signal(ActionSignal::refused,"cancelled_before_dispatch",GameEffect::none);
+            return GameResult{false, GameEffect::none, {}};
+        }
         if (stop_deadline_ == decltype(stop_deadline_){}) stop_deadline_ = now + std::chrono::seconds(4);
-        if (now >= stop_deadline_) throw std::runtime_error("MC: game exit unconfirmed");
+        if (now >= stop_deadline_) {
+            signal(ActionSignal::unknown_exit);
+            throw std::runtime_error("MC: game exit unconfirmed");
+        }
     }
     if (!allow_begin && !attempted_) return {};
     if (!pipe_ && now < next_) return {};
+    const auto policy_failure = [&] {
+        signal(ActionSignal::refused,skill_ == "eat_bread" ? "meal_policy_unavailable" : "placement_policy_unavailable",GameEffect::none);
+        return missing_survival_policy(skill_);
+    };
+    bool checking_reply=false;
     try {
         if (phase_ == Phase::survival_policy) {
             if (!pipe_) pipe_ = std::make_unique<PipeExchange>(config_.channel,survival_policy_request(id_,config_,skill_));
             const auto wire = pipe_->poll();
             if (!wire) return {};
             pipe_.reset();
-            if (!survival_policy_reply(*wire,id_,skill_)) return missing_survival_policy(skill_);
+            checking_reply=true;
+            if (!survival_policy_reply(*wire,id_,skill_)) return policy_failure();
             phase_ = Phase::begin;
             transport_failures_ = 0;
             return {};
@@ -115,6 +142,7 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
             if (phase_ == Phase::begin && before_begin) {
                 if (!admission_) admission_ = before_begin();
                 if (admission_->blocked) {
+                    signal(ActionSignal::unavailable,admission_->blocked->payload,GameEffect::none);
                     notify_receipt(nullptr,admission_->status);
                     return admission_->blocked;
                 }
@@ -126,12 +154,19 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
         if (!wire) return {};
         pipe_.reset();
         transport_failures_ = 0;
+        checking_reply=true;
         if (action_ == GameAction::partner) {
             auto value = partner_reply(*wire, id_, config_.controller, skill_, arguments_);
             notify_receipt(&value);
             exited_ = value.exited;
             progress_ = std::move(value.progress);
-            if (value.exited) return terminal_result(skill_,std::move(value));
+            signal(ActionSignal::recovered);
+            if (value.exited) {
+                auto result = terminal_result(skill_,std::move(value));
+                signal(ActionSignal::exited,result.payload,result.effect);
+                return result;
+            }
+            signal(ActionSignal::running);
             if (defer && !stopping_) {
                 phase_ = Phase::read;
                 return GameResult{true, GameEffect::unknown, {}, true};
@@ -139,19 +174,26 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
         } else if (action_ == GameAction::inspect) {
             auto value = inspect_reply(*wire, id_, arguments_);
             exited_ = value.exited;
+            signal(ActionSignal::recovered);
+            signal(value.exited ? ActionSignal::exited : ActionSignal::running,value.payload,value.moved ? GameEffect::observed : GameEffect::none);
             if (value.exited) return GameResult{value.arrived, value.moved ? GameEffect::observed : GameEffect::none, std::move(value.payload)};
         } else if (action_ == GameAction::mine) {
             auto value = mine_reply(*wire, id_, arguments_);
             exited_ = value.exited;
+            signal(ActionSignal::recovered);
+            signal(value.exited ? ActionSignal::exited : ActionSignal::running,value.payload,value.started ? GameEffect::unknown : GameEffect::none);
             if (value.exited) return GameResult{value.finished, value.started ? GameEffect::unknown : GameEffect::none, std::move(value.payload)};
         } else {
             auto value = return_reply(*wire, id_, arguments_);
             exited_ = value.exited;
+            signal(ActionSignal::recovered);
+            signal(value.exited ? ActionSignal::exited : ActionSignal::running,value.payload,value.arrived ? GameEffect::observed : GameEffect::unknown);
             if (value.exited) return GameResult{value.arrived, GameEffect::unknown, std::move(value.payload)};
         }
         phase_ = Phase::read;
         next_ = now + std::chrono::milliseconds(80);
     } catch (const PipeTransportError&) {
+        signal(ActionSignal::unavailable,"bridge_unavailable");
         pipe_.reset();
         next_ = now + std::chrono::milliseconds(150);
         if (stopping_) return {};
@@ -159,14 +201,19 @@ std::optional<GameResult> GameWork::poll(bool cancelled, bool defer, bool allow_
         if (attempted_) phase_ = Phase::read;
         // 收件正在核验同一绑定时，继续查原工作，避免短时共用传输故障提前触发停止。
         if (++transport_failures_ >= 3 && allow_begin) {
-            if (phase_ == Phase::survival_policy) return missing_survival_policy(skill_);
+            if (phase_ == Phase::survival_policy) return policy_failure();
             if (!attempted_) throw;
             stopping_ = true;
         }
     } catch (...) {
         pipe_.reset();
-        if (phase_ == Phase::survival_policy) return missing_survival_policy(skill_);
-        if (!attempted_ || phase_ == Phase::stop) throw;
+        if (checking_reply) signal(ActionSignal::invalid,"invalid_receipt");
+        else signal(ActionSignal::unavailable,"work_service_unavailable");
+        if (phase_ == Phase::survival_policy) return policy_failure();
+        if (!attempted_ || phase_ == Phase::stop) {
+            if (attempted_) signal(ActionSignal::unknown_exit);
+            throw;
+        }
         stopping_ = true;
     }
     return {};
