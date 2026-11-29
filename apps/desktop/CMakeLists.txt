@@ -14,12 +14,13 @@ target_compile_definitions(dafeiyu PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE 
 set_target_properties(dafeiyu PROPERTIES FOLDER App
   VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:dafeiyu>"
   RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin/$<CONFIG>")
-# 运行和安装使用同一份前端产物，Vite 每次重建专用资产目录以移除已退休的文件。
+# 运行和安装使用同一份前端产物；每个配置单独校验 Vite 生成的入口、分块和许可证。
 find_program(DFY_NPM_EXECUTABLE NAMES npm.cmd REQUIRED)
 set(DFY_UI_WEB "${CMAKE_CURRENT_SOURCE_DIR}/web")
 add_custom_target(dfy_ui_assets
   COMMAND "${CMAKE_COMMAND}" "-DWEB_DIR=${DFY_UI_WEB}" "-DNPM=${DFY_NPM_EXECUTABLE}"
-    "-DASSET_DIR=${PROJECT_BINARY_DIR}/bin/$<CONFIG>/ui" "-DLOCK_FILE=${PROJECT_SOURCE_DIR}/build/desktop-web.lock"
+    "-DASSET_DIR=${PROJECT_BINARY_DIR}/bin/$<CONFIG>/ui" "-DSTATE_DIR=${CMAKE_CURRENT_BINARY_DIR}/web/$<CONFIG>"
+    "-DLOCK_FILE=${PROJECT_SOURCE_DIR}/build/desktop-web.lock"
     -P "${PROJECT_SOURCE_DIR}/cmake/BuildDesktopWeb.cmake" VERBATIM)
 set_target_properties(dfy_ui_assets PROPERTIES FOLDER App)
 add_dependencies(dafeiyu dfy_ui_assets dafeiyu-host)
