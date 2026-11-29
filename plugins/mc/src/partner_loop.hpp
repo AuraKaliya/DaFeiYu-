@@ -34,10 +34,15 @@ struct PartnerWork { std::uint64_t invocation = 0; std::string_view skill; };
 // Minecraft 插件拥有事件处理、角色规则与游戏技能，模型工具循环借用宿主子会话。
 class PartnerLoop {
   public:
-    // 向可选宿主日志服务登记跟随、取箱和交物事件。
+    // 向可选宿主日志服务登记行动接纳、实效、拒绝与故障事件。
     void register_action_log(dfy_v2_query_interface_fn host) noexcept;
     // 在游戏首次轮询前绑定行动日志所需的原工具身份。
-    void watch_transfer(GameWork& work, const ActionOrigin& origin) noexcept { transfers_.watch(work,origin); }
+    void watch_action(GameWork& work, const ActionOrigin& origin, std::string_view logical, std::string logical_id = {}) noexcept;
+    // 记录原工作首次终止于派发前的业务原因。
+    void log_refusal(const ActionOrigin& origin, std::string_view work, std::string_view skill,
+        const nlohmann::json& args, std::string_view reason) const noexcept;
+    // 记录显式角色释放与原票据实退。
+    void log_control(const ActionOrigin& origin, const std::string& id, const std::string& args, std::string_view phase) const noexcept;
     // 载入时登记求助和游戏渠道反馈的解析器。
     uint32_t register_questions(dfy_v2_query_interface_fn host);
     // 固定当前回合的直接来源和原工具身份，供排队或延后接纳的工作持有。
@@ -89,7 +94,7 @@ class PartnerLoop {
         std::string_view envelope, std::unique_ptr<GameWork>& action, bool wait, bool pointed, const ActionOrigin& origin);
     // 给跟随期间的直接一次性动作登记优先步骤。
     bool interrupt_follow(std::uint64_t session, std::uint64_t invocation, const std::string& work,
-        std::string_view skill, std::string_view envelope, bool wait, bool pointed, const ActionOrigin& origin);
+        std::string_view skill, std::string_view envelope, bool wait, bool pointed, const ActionOrigin& origin, std::string_view logical);
     // 判断角色的移动控制是否仍由原工作持有。
     bool has_motion() const noexcept { return motion_.has_value(); }
     // 有待执行步骤时，直接动作不得越过队列。
@@ -105,7 +110,7 @@ class PartnerLoop {
     bool delegated(std::uint64_t session) const noexcept { return session == session_ && active_delegation_.has_value(); }
     // 为游戏动作固定原参数和确认渠道，只允许当前插件角色提出。
     bool confirm_action(std::uint64_t session, std::uint64_t request, std::string_view skill, std::string_view envelope,
-        std::string work = {});
+        std::string work, const ActionOrigin& origin, const std::string& original, std::string_view logical);
     // 防止同技能重提绕过已登记的局内候选。
     bool awaiting_approval(std::string_view skill) const noexcept;
     // 对仍待确认或历史上受确认约束的同一动作保持约束。
@@ -117,7 +122,7 @@ class PartnerLoop {
     // 查询原候选的批准与重新核验结果，空字符串表示确定不执行，空可选值表示等待玩家。
     std::optional<std::string> confirm_result(std::uint64_t request) const;
     // 归还原确认并保存其终态，迟到回信可重读原决定。
-    void confirm_exited(std::uint64_t request) noexcept;
+    void confirm_exited(std::uint64_t request, std::string_view unstarted = {}) noexcept;
     // 查询已绑定玩家和实际回合水位。
     dfy_v2_partner_status status() const noexcept;
     // 区分私有收件可读与角色动作就绪。
@@ -176,6 +181,8 @@ class PartnerLoop {
     void resume_follow(const BridgeConfig& config, bool body_busy);
     // 仅在跟随实际占用角色时请求其退出当前执行段。
     void pause_follow() noexcept;
+    // 以原工作结算已经释放移动控制的持续跟随。
+    void end_suspended_follow(std::string_view reason) noexcept;
     // 批量结算未执行的步骤并释放队列。
     void clear_queue(std::string_view reason, std::uint64_t group = 0);
     // 接纳当前目标下的短任务图，验证通过后才替换上次任务图。
@@ -271,6 +278,11 @@ class PartnerLoop {
     TransferLog transfers_;
     const dfy_v2_log_api* action_log_ = nullptr;
     dfy_v2_handle follow_event_{};
+    std::map<std::string,dfy_v2_handle,std::less<>> action_events_;
+    // 以声明过的字段记录行动状态，只接受当前调用关联的原工作。
+    void write_action(std::string_view event, const ActionOrigin& origin, std::string_view work, std::string_view skill,
+        const nlohmann::json& args, std::string_view status, std::string_view reason, std::string_view effect,
+        const nlohmann::json& receipt = {}) const noexcept;
     // 只在逻辑跟随首次实际接纳时提交原调用、来源和采用的距离。
     void log_follow(const ActionOrigin& origin, const std::string& work, const nlohmann::json& args) noexcept;
     PartnerTask task_;
@@ -307,6 +319,7 @@ class PartnerLoop {
         bool pausing = false, suspended = false, needs_route_check = false;
         FollowAttention attention;
         bool attention_pending = false;
+        ActionOrigin origin;
     };
     std::optional<Follow> follow_;
     struct AttentionTurn { std::string work; std::uint64_t episode; };
@@ -322,6 +335,7 @@ class PartnerLoop {
         std::optional<std::size_t> plan_node;
         bool pointed = false;
         ActionOrigin origin;
+        std::string_view logical;
     };
     std::deque<QueuedAction> queued_;
     struct PlanNode {
@@ -334,6 +348,7 @@ class PartnerLoop {
         std::size_t layer = 0;
         State state = State::pending;
         std::unique_ptr<GameWork> reading;
+        bool dispatched = false;
     };
     struct Plan {
         std::uint64_t id, revision, order, request, supersedes;
@@ -430,6 +445,8 @@ class PartnerLoop {
         std::chrono::steady_clock::time_point deadline;
         bool ask_game = false, presentation_attempted = false, presented = false;
         std::optional<ApprovalWork> work;
+        ActionOrigin origin;
+        std::string original, logical;
     };
     std::optional<Confirmation> confirmation_;
     nlohmann::json approval_result_;

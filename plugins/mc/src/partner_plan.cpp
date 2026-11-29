@@ -258,11 +258,14 @@ void PartnerLoop::finish_plan_node(std::size_t index, bool ok, const Json& resul
     auto& node = plan_->nodes.at(index);
     if (node.state != PlanNode::State::running) return;
     node.state = ok ? PlanNode::State::done : result.at("status") == "skipped" ? PlanNode::State::skipped : PlanNode::State::failed;
+    if (!node.dispatched && !ok)
+        log_refusal(plan_->call_origin,node.work,node.skill,node.arguments,result.value("reasonCode",result.value("reason","prerequisite_failed")));
     node.result = plan_evidence(result);
     if (!ok && !node.pickup.empty() && result.at("status") == "done") {
         node.result["status"] = "blocked";
         node.result["reasonCode"] = "pickup_unverified";
         node.result["gameStatus"] = result.at("status");
+        write_action("action.settled",plan_->call_origin,node.work,node.skill,node.arguments,"blocked","pickup_unverified","unknown",result);
     }
 }
 
@@ -272,8 +275,12 @@ void PartnerLoop::cancel_plan(std::string_view reason) {
     if (!plan_ || !plan_->active || !plan_->cancellation.empty()) return;
     plan_->cancellation = reason;
     clear_queue(reason,plan_->id);
-    if (motion_ && motion_->plan_node) motion_->stopping = true;
+    if (motion_ && motion_->plan_node) {
+        motion_->action->signal(ActionSignal::stop,reason);
+        motion_->stopping = true;
+    }
     for (auto& node : plan_->nodes) if (node.state == PlanNode::State::pending) {
+        log_refusal(plan_->call_origin,node.work,node.skill,node.arguments,reason);
         node.state = PlanNode::State::skipped;
         node.result = {{"status","skipped"},{"reason",reason}};
     }
@@ -306,12 +313,14 @@ void PartnerLoop::advance_plan(const BridgeConfig& config, bool closing) {
                 const auto request = Json{{"context",{{"generation",session_world_},{"order",feed_.cursor()}}},
                     {"arguments",node.arguments}}.dump();
                 node.reading = std::make_unique<GameWork>(GameAction::partner,config,node.work,request,std::string(skill));
-                watch_transfer(*node.reading,plan.call_origin);
+                watch_action(*node.reading,plan.call_origin,node.skill);
+                node.dispatched=true;
             } else {
                 auto args = node.arguments;
                 if (node.skill == "route") task_.accept_route(args);
                 queued_.push_back({plan.order,plan.request,plan.id,plan.revision,node.work,skill,std::move(args),node.pickup,true,false,index});
                 queued_.back().origin = plan.call_origin;
+                queued_.back().logical = node.skill;
                 pause_follow();
             }
         }

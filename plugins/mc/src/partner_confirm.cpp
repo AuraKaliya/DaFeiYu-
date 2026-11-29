@@ -58,7 +58,7 @@ std::string confirmation_question(std::string_view skill, const Json& args) {
 // 为任一支持确认的候选固定原参数、玩家和渠道。
 // 步骤：核对回合身份 → 分离执行参数和确认渠道 → 登记原候选及期限并投递请求。
 bool PartnerLoop::confirm_action(std::uint64_t session, std::uint64_t request, std::string_view skill, std::string_view envelope,
-    std::string work) {
+    std::string work, const ActionOrigin& origin, const std::string& original_id, std::string_view logical) {
     if (!request || session != session_ || !request_ || confirmation_ || !permits(session) || !feed_.ready()) return false;
     const auto original = Json::parse(envelope);
     const auto& context = original.at("context");
@@ -81,6 +81,9 @@ bool PartnerLoop::confirm_action(std::uint64_t session, std::uint64_t request, s
     const auto now = std::chrono::steady_clock::now();
     Confirmation item{request,order_,0,session_world_,feed_.owner(),std::string(skill),std::move(question),std::move(args),{},
         now+std::chrono::seconds(25),route == "game"};
+    item.origin=origin;
+    item.original=original_id;
+    item.logical=logical;
     if (!work.empty()) item.work = ApprovalWork{session,request_,task_.revision(),std::move(work)};
     if (!item.ask_game) {
         Question routed{request,item.order,0,item.world,item.player,item.question,"main",item.deadline};
@@ -174,15 +177,18 @@ void PartnerLoop::confirm_once(std::string_view status, std::string_view source,
     if (!item.decision.is_null()) return;
     Json fact{{"id",item.request},{"revision",1},{"generation",item.world},{"player",item.player},
         {"order",item.order},{"skill",item.skill},{"status",status},{"source",source}};
+    if (status!="approved") log_refusal(item.origin,item.original,item.logical,item.arguments,status);
     publish("mc.confirmation.decision",fact);
     item.decision = std::move(fact);
     item.approved_order = approved_order;
 }
 
 // 释放原候选与其提问，保留已经发布的唯一裁定。
-void PartnerLoop::confirm_exited(std::uint64_t request) noexcept {
+void PartnerLoop::confirm_exited(std::uint64_t request, std::string_view unstarted) noexcept {
     if (!confirmation_ || confirmation_->request != request) return;
     try { confirm_once("withdrawn","host"); } catch (...) {}
+    const auto& item=*confirmation_;
+    if (item.approved_order && !unstarted.empty()) log_refusal(item.origin,item.original,item.logical,item.arguments,unstarted);
     const auto q = questions_.find(request);
     if (q != questions_.end() && q->second.approval) questions_.erase(q);
     confirmation_.reset();
@@ -215,7 +221,7 @@ void PartnerLoop::advance_confirmation() {
 void PartnerLoop::advance_confirmed_work(const BridgeConfig& config, bool closing, bool body_busy) {
     if (!confirmation_ || !confirmation_->work) return;
     auto& item = *confirmation_;
-    if (closing) { confirm_exited(item.request); return; }
+    if (closing) { confirm_exited(item.request,"withdrawn"); return; }
     if (feed_.recovering()) return;
     const auto envelope = confirm_result(item.request);
     if (!envelope) return;
@@ -225,12 +231,15 @@ void PartnerLoop::advance_confirmed_work(const BridgeConfig& config, bool closin
         const std::string_view skill = item.skill == "collect" ? "collect" : "place";
         const auto& work = *item.work;
         auto action = std::make_unique<GameWork>(GameAction::partner,config,work.id,*envelope,item.skill);
+        watch_action(*action,item.origin,item.logical);
         motion_.emplace(Motion{item.order,work.session,work.turn,item.request,item.world,work.id,skill,std::move(action)});
         motion_->task = task_.id();
         motion_->revision = work.revision;
         motion_->accepted = false;
     } else {
         auto fact = item.decision;
+        if (item.approved_order) log_refusal(item.origin,item.original,item.logical,item.arguments,
+            std::chrono::steady_clock::now() >= item.deadline ? "expired" : "approval_scope_stale");
         fact["execution"] = item.approved_order ? "stale" : "skipped";
         fact["work"] = item.work->id;
         const bool bound = fact_stream_.bound(session_);

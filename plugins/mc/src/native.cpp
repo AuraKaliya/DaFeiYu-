@@ -23,7 +23,7 @@ struct NativeJob {
     enum class Method { world, survey, inbox, ask, admit, receipt, control, local } method = Method::world;
     std::chrono::steady_clock::time_point next{};
     bool attempted = false;
-    bool cancelled = false;
+    bool cancelled = false, control_requested = false;
     std::uint32_t effect = DFY_V2_TOOL_NOT_APPLIED;
     std::uint64_t partner_session = 0, invocation = 0;
     bool confirmation = false, waiting = false;
@@ -34,7 +34,7 @@ struct NativeJob {
     std::uint64_t resolves = 0;
     SceneBatch scene_batch{};
     dfy::mc::ActionOrigin origin;
-    std::string_view skill;
+    std::string_view skill, logical_skill;
     std::unique_ptr<dfy::mc::GameWork> action;
     std::unique_ptr<dfy::mc::PipeExchange> pipe;
 };
@@ -324,7 +324,7 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
             (raw->partner.has_motion() || raw->partner.has_queued_action() || body_job(*raw));
         if (busy) {
             if (!partner_turn || confirmed || skill->name == "follow" || body_job(*raw) ||
-                !raw->partner.interrupt_follow(call->session,call->invocation,job.id,game_skill,job.arguments,wait_for_work,*pointed,job.origin))
+                !raw->partner.interrupt_follow(call->session,call->invocation,job.id,game_skill,job.arguments,wait_for_work,*pointed,job.origin,skill->name))
                 return report(DFY_V2_BUSY,error);
             job.output = nlohmann::json{{"status","queued"},{"work",job.id}}.dump();
             job.ready = job.success = true;
@@ -344,7 +344,7 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
         } else if (confirmed) {
             if (pending_approval) job.output = nlohmann::json{{"status","waiting"},{"item",call->invocation}}.dump();
             if (!raw->partner.confirm_action(call->session,call->invocation,legacy ? skill->name : game_skill,job.arguments,
-                pending_approval ? job.id : std::string{}))
+                pending_approval ? job.id : std::string{},job.origin,job.id,skill->name))
                 return report(DFY_V2_INVALID_CONTEXT,error);
             if (pending_approval) job.ready = job.success = true;
         } else if (partner && !local) {
@@ -363,7 +363,7 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
                 reply_args = std::move(args);
             }
             auto work = std::make_unique<dfy::mc::GameWork>(dfy::mc::GameAction::partner,raw->config,job.id,job.arguments,std::string(game_skill));
-            raw->partner.watch_transfer(*work,job.origin);
+            raw->partner.watch_action(*work,job.origin,skill->name);
             const auto original = game_skill == "reply" ? raw->partner.reserve_reply(call->session,job.id,finish,reply_args) : std::string{};
             if (original.empty()) job.action = std::move(work);
             else {
@@ -371,8 +371,11 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
                 job.ready = job.success = true;
                 job.method = NativeJob::Method::local;
             }
-        } else if (inspect || mine || home) job.action = std::make_unique<dfy::mc::GameWork>(
-            mine ? dfy::mc::GameAction::mine : home ? dfy::mc::GameAction::home : dfy::mc::GameAction::inspect, raw->config, job.id, job.arguments);
+        } else if (inspect || mine || home) {
+            job.action = std::make_unique<dfy::mc::GameWork>(mine ? dfy::mc::GameAction::mine :
+                home ? dfy::mc::GameAction::home : dfy::mc::GameAction::inspect,raw->config,job.id,job.arguments);
+            raw->partner.watch_action(*job.action,job.origin,mine ? "mine" : home ? "return" : "inspect");
+        }
         else if (control) job.wire = dfy::mc::control_request(job.id, raw->config.key, job.arguments);
         else if (survey) job.wire = dfy::mc::survey_request(job.id, raw->config.key, job.arguments);
         else if (ask) job.wire = dfy::mc::question_request(job.id, raw->config.key, job.arguments);
@@ -393,6 +396,7 @@ dfy_v2_status DFY_V2_CALL begin(dfy_v2_instance* raw, dfy_v2_string_view name, c
         job.partner_session = call->session;
         job.invocation = call->invocation;
         job.skill = game_skill;
+        job.logical_skill = skill->name;
         job.confirmation = job.waiting = confirmed && !pending_approval;
     }
     job.controls_body = controls_body && !pending_approval;
@@ -432,8 +436,11 @@ dfy_v2_status DFY_V2_CALL poll(dfy_v2_instance* raw, dfy_v2_tool_ticket ticket, 
                 if (decision->empty()) {
                     job->output = R"({"status":"blocked","reason":"confirmation did not authorize this action"})";
                     job->ready = true;
-                } else job->action = std::make_unique<dfy::mc::GameWork>(dfy::mc::GameAction::partner,raw->config,job->id,
-                    std::move(*decision),std::string(job->skill));
+                } else {
+                    job->action = std::make_unique<dfy::mc::GameWork>(dfy::mc::GameAction::partner,raw->config,job->id,
+                        std::move(*decision),std::string(job->skill));
+                    raw->partner.watch_action(*job->action,job->origin,job->logical_skill);
+                }
             }
         } catch (...) { job->ready = true; }
     } else if (job->action) {
@@ -443,7 +450,10 @@ dfy_v2_status DFY_V2_CALL poll(dfy_v2_instance* raw, dfy_v2_tool_ticket ticket, 
                 (job->skill == "collect" || job->skill == "place" || job->skill == "fill_target" || job->skill == "give_item" || job->skill == "store_item" || job->skill == "withdraw_item")) {
                 const auto question = raw->partner.action_question(job->partner_session,job->skill,
                     nlohmann::json::parse(job->action->arguments()).at("arguments"),job->resolves);
-                if (!question.is_null()) value = dfy::mc::GameResult{true,dfy::mc::GameEffect::none,question.dump()};
+                if (!question.is_null()) {
+                    job->action->signal(dfy::mc::ActionSignal::refused,question.value("reasonCode",question.value("reason","question_scope")),dfy::mc::GameEffect::none);
+                    value = dfy::mc::GameResult{true,dfy::mc::GameEffect::none,question.dump()};
+                }
             }
             if (!value)
                 value = raw->partner.poll_game(*job->action,job->partner_session,job->cancelled,job->defer_motion,
@@ -483,6 +493,12 @@ dfy_v2_status DFY_V2_CALL poll(dfy_v2_instance* raw, dfy_v2_tool_ticket ticket, 
                 switch (job->method) {
                 case NativeJob::Method::control:
                     job->output = dfy::mc::control_reply(*reply, job->id, job->arguments);
+                    if (!job->control_requested) {
+                        raw->partner.log_control(job->origin,job->id,job->arguments,"requested");
+                        job->control_requested=true;
+                    }
+                    if (!job->output.empty()) raw->partner.log_control(job->origin,job->id,job->arguments,
+                        nlohmann::json::parse(job->output).at("phase").get<std::string>());
                     job->effect = DFY_V2_TOOL_APPLIED;
                     if (job->output.empty()) {
                         job->pipe.reset();
@@ -508,6 +524,8 @@ dfy_v2_status DFY_V2_CALL poll(dfy_v2_instance* raw, dfy_v2_tool_ticket ticket, 
                 job->success = job->ready = true;
             }
         } catch (...) {
+            if (job->method==NativeJob::Method::control && job->attempted)
+                raw->partner.log_control(job->origin,job->id,job->arguments,"unconfirmed");
             // 旧桥接只提供普通世界快照，缺少探索依据时仍保留位置查询。
             if (job->method == NativeJob::Method::survey) {
                 try {
@@ -544,7 +562,8 @@ dfy_v2_status DFY_V2_CALL release(dfy_v2_instance* raw, dfy_v2_tool_ticket ticke
     auto* job = find_job(raw, ticket);
     if (!job) return report(DFY_V2_INVALID_HANDLE, error);
     if (!job->exited) return report(DFY_V2_BUSY, error);
-    if (job->confirmation) raw->partner.confirm_exited(job->invocation);
+    if (job->confirmation) raw->partner.confirm_exited(job->invocation,
+        job->action ? "" : job->cancelled ? "withdrawn" : "approval_scope_stale");
     // 只有本批已读回真实采样的工具才能成为其他调用的证据来源。
     if (job->success && job->skill == "observe" && job->scene_batch == raw->scene_batch && raw->scene_readings.size() < 64) {
         try {

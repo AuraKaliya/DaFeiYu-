@@ -85,12 +85,14 @@ nlohmann::json PartnerLoop::queue_actions(std::uint64_t invocation, const Json& 
         ids.push_back(id);
         pending.push_back({order_,request_,invocation,task_.revision(),std::move(id),action->executor,std::move(parameters),std::string(required),interrupt});
         pending.back().origin=origin;
+        pending.back().logical=action->name;
     }
 
     if (replace) {
         clear_queue("replaced");
         if (follow_) follow_->pausing = false;
-        if (motion_->skill != "follow") follow_.reset();
+        if (motion_->skill != "follow") end_suspended_follow("replaced");
+        motion_->action->signal(ActionSignal::stop,"replaced");
         motion_->stopping = true;
         replacing_motion_ = true;
     }
@@ -104,7 +106,7 @@ nlohmann::json PartnerLoop::queue_actions(std::uint64_t invocation, const Json& 
 // 保存直接动作并请求跟随释放角色，原任务与普通排队项继续保留。
 // 步骤：检查在途行为和回合 → 验证收件身份 → 登记优先动作并暂停。
 bool PartnerLoop::interrupt_follow(std::uint64_t session, std::uint64_t invocation, const std::string& work,
-    std::string_view skill, std::string_view envelope, bool wait, bool pointed, const ActionOrigin& origin) {
+    std::string_view skill, std::string_view envelope, bool wait, bool pointed, const ActionOrigin& origin, std::string_view logical) {
     if ((plan_ && plan_->active) || !follow_ || session != session_ || !request_ || delegated(session) || !permits(session) ||
         !feed_.ready() || feed_.departed() || queued_.size() >= queue_limit ||
         (motion_ && motion_->skill == "follow" && motion_->stopping && !follow_->pausing)) return false;
@@ -115,10 +117,19 @@ bool PartnerLoop::interrupt_follow(std::uint64_t session, std::uint64_t invocati
     QueuedAction action{order_,request_,invocation,task_.revision(),work,skill,input.at("arguments"),{},true,wait};
     action.pointed = pointed;
     action.origin = origin;
+    action.logical = logical;
     queued_.insert(position,std::move(action));
     pause_follow();
     wait_for_work_ = wait_for_work_ || wait;
     return true;
+}
+
+// 终止已经交出移动控制的逻辑跟随，归档原工作并保留最后已证的执行边界。
+void PartnerLoop::end_suspended_follow(std::string_view reason) noexcept {
+    if (!follow_) return;
+    write_action("action.stop_requested",follow_->origin,follow_->id,"follow",follow_->arguments,"stopping",reason,"unknown");
+    write_action("action.finished",follow_->origin,follow_->id,"follow",follow_->arguments,"stopped",reason,"unknown");
+    follow_.reset();
 }
 
 // 请求结束跟随当前执行段，后续按实际退出决定能否交接。
@@ -145,6 +156,8 @@ void PartnerLoop::resume_follow(const BridgeConfig& config, bool body_busy) {
     auto action = std::make_unique<GameWork>(GameAction::partner,config,work,envelope,"follow");
     motion_.emplace(Motion{follow.order,session_,follow.request,follow.invocation,session_world_,work,"follow",std::move(action)});
     motion_->accepted = false;
+    watch_action(*motion_->action,follow.origin,"follow",follow.id);
+    motion_->origin=follow.origin;
     ++follow.segment;
     follow.suspended = false;
 }
@@ -155,6 +168,7 @@ void PartnerLoop::clear_queue(std::string_view reason, std::uint64_t group) {
     std::erase_if(queued_,[&](const auto& step) {
         if (group && step.invocation != group) return false;
         ids.push_back(step.work);
+        if (!step.plan_node) log_refusal(step.origin,step.work,step.logical,step.arguments,reason);
         if (step.plan_node) finish_plan_node(*step.plan_node,false,{{"status","skipped"},{"reason",reason}});
         else if (step.notify || std::ranges::find(settlements_,step.invocation,&WorkSettlement::invocation) != settlements_.end())
             settle_work(step.invocation,{{"invocation",step.invocation},{"skill",step.skill},{"bridgeWork",step.work},
@@ -197,12 +211,14 @@ void PartnerLoop::advance_queue(const BridgeConfig& config, bool closing, bool b
     const auto envelope = Json{{"context",{{"generation",session_world_},{"order",feed_.cursor()}}},
         {"arguments",std::move(args)}}.dump();
     auto action = std::make_unique<GameWork>(GameAction::partner,config,step.work,envelope,std::string(step.skill));
-    watch_transfer(*action,step.origin);
+    watch_action(*action,step.origin,step.logical);
+    if (step.plan_node) plan_->nodes.at(*step.plan_node).dispatched = true;
     if (step.skill == "follow") follow_ = Follow{step.order,step.request,step.invocation,1,step.work,step.arguments};
     motion_.emplace(Motion{step.order,session_,step.request,step.invocation,session_world_,step.work,step.skill,std::move(action)});
     motion_->accepted = false;
     motion_->queued = true;
     motion_->origin=step.origin;
+    if (step.skill=="follow") follow_->origin=step.origin;
     motion_->task = task_.id();
     motion_->revision = step.revision;
     motion_->pickup = step.pickup;

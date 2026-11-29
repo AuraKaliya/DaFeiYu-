@@ -702,7 +702,7 @@ Json PartnerLoop::local_skill(std::uint64_t session, std::uint64_t invocation, s
     if (skill == "stop_motion") {
         const auto work = args.at("work").get<std::string>();
         if (follow_ && work == follow_->id && (!motion_ || motion_->skill != "follow")) {
-            follow_.reset();
+            end_suspended_follow("stopped");
             publish("mc.partner.motion",{{"status","cancelled"},{"work",work},{"phase","paused"}});
             return {{"status","stopped"},{"work",work}};
         }
@@ -711,6 +711,7 @@ Json PartnerLoop::local_skill(std::uint64_t session, std::uint64_t invocation, s
         if (motion_->plan_node) cancel_plan("stopped");
         clear_queue("stopped");
         if (motion_->skill == "follow" && follow_) follow_->pausing = false;
+        motion_->action->signal(ActionSignal::stop,"stopped");
         motion_->stopping = true;
         return {{"status","stopping"},{"work",work}};
     }
@@ -1146,6 +1147,7 @@ void PartnerLoop::publish_action(Json& fact, std::unique_ptr<GameWork>& action) 
     }
     if (submitted) fact["bridgeExited"] = action->exited();
     if (exit_unknown) {
+        action->signal(ActionSignal::unknown_exit);
         action->notify_receipt(nullptr);
         if (fact.at("skill") == "give_item") {
             const auto args = Json::parse(action->arguments()).at("arguments");
@@ -1287,7 +1289,7 @@ void PartnerLoop::adopt_motion(std::uint64_t invocation, std::string_view skill,
     if (motion_) throw std::logic_error("MC partner: motion already active");
     if (skill == "follow") {
         follow_ = Follow{order_,request_,invocation,1,work,Json::parse(envelope).at("arguments")};
-        log_follow(origin,work,follow_->arguments);
+        follow_->origin=origin;
     }
     motion_.emplace(Motion{order_,session_,request_,invocation,session_world_,work,skill,std::move(action)});
     motion_->pointed = pointed;
@@ -1333,7 +1335,7 @@ void PartnerLoop::track_follow(const Json& evidence, bool terminal) {
 // 独立于模型回合轮询已接纳的动作，并记录原动作的真实终态。
 // 步骤：复核尚未下发的变更 → 推进或停止原工作 → 归档归属和结果并唤醒。
 void PartnerLoop::advance_motion(bool stopping) {
-    if (stopping && (!motion_ || motion_->skill != "follow")) follow_.reset();
+    if (stopping && (!motion_ || motion_->skill != "follow")) end_suspended_follow("cancelled");
     if (!motion_) return;
     auto& motion = *motion_;
     Json fact{{"generation",motion.world},{"order",motion.order},{"session",motion.session},
@@ -1345,21 +1347,23 @@ void PartnerLoop::advance_motion(bool stopping) {
         fact["segment"] = follow_->segment;
     }
     if (motion.pointed) fact["pointedDig"] = true;
+    if (stopping && motion.skill=="follow" && follow_) follow_->pausing=false;
     motion.stopping = motion.stopping || stopping;
     std::optional<GameResult> result;
     try {
         if (!motion.stopping && !motion.action->attempted() &&
             (motion.skill == "collect" || motion.skill == "place" || motion.skill == "fill_target" || motion.skill == "craft" || motion.skill == "give_item" || motion.skill == "store_item" || motion.skill == "withdraw_item")) {
             const auto question = action_question(motion.session,motion.skill,Json::parse(motion.action->arguments()).at("arguments"));
-            if (!question.is_null()) result = GameResult{false,GameEffect::none,question.dump()};
+            if (!question.is_null()) {
+                motion.action->signal(ActionSignal::refused,question.value("reasonCode",question.value("reason","question_scope")),GameEffect::none);
+                result = GameResult{false,GameEffect::none,question.dump()};
+            }
         }
         if (!result) result = poll_game(*motion.action,motion.session,motion.stopping,!motion.accepted,!feed_.recovering(),motion.order);
     }
     catch (...) { result = GameResult{false,GameEffect::unknown,{}}; }
 
     if (result && result->accepted) {
-        if (!motion.accepted && motion.skill=="follow" && follow_ && motion.work==follow_->id)
-            log_follow(motion.origin,follow_->id,follow_->arguments);
         motion.accepted = true;
         result.reset();
     }
@@ -1441,7 +1445,8 @@ void PartnerLoop::advance_motion(bool stopping) {
         settle_work(motion.invocation,std::move(fact));
     }
     if (exit_unknown) {
-        follow_.reset();
+        if (motion.skill!="follow") end_suspended_follow("exit_unconfirmed");
+        else follow_.reset();
         cancel_plan("exit_unconfirmed");
         clear_queue("exit_unconfirmed");
     } else if (failed) clear_queue("prerequisite_failed",motion.invocation);
