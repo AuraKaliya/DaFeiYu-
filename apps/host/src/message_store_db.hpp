@@ -5,6 +5,8 @@
 
 namespace dfy::app::message_db {
 struct MemoryBasis { std::string kind,dependency; std::int64_t record; };
+// 在写入回执或从旧档案重建索引时，同事务核对一条消息的待办状态。
+void index_delivery(sqlite3* db,std::int64_t id,const nlohmann::json& receipt);
 // 只接受当前档案签发的完整原件号。
 std::int64_t memory_message(std::string_view identity,const std::string& conversation);
 // 取已获正式接纳的主人原话。
