@@ -18,6 +18,10 @@ add_test(NAME ui.fixture_business_messages COMMAND dfy_ui_fixture_messages_tests
 
 set(run_status_temp "${PROJECT_BINARY_DIR}/ui-run-temp")
 file(MAKE_DIRECTORY "${run_status_temp}")
+add_test(NAME ui.asset_incremental COMMAND "${CMAKE_COMMAND}"
+  "-DSCRIPT=${PROJECT_SOURCE_DIR}/cmake/BuildDesktopWeb.cmake" "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/assets-test/$<CONFIG>"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/web_assets_test.cmake")
+set_tests_properties(ui.asset_incremental PROPERTIES TIMEOUT 45)
 add_test(NAME ui.message_history_state COMMAND "${DFY_NPM_EXECUTABLE}" run test:history)
 set_tests_properties(ui.message_history_state PROPERTIES WORKING_DIRECTORY "${DFY_UI_WEB}" TIMEOUT 15)
 add_test(NAME ui.mailbox_observer COMMAND "${DFY_NPM_EXECUTABLE}" run test:mailbox)
