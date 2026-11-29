@@ -59,7 +59,8 @@ async function run(exe, pkg, temp, scenario = '', alternateBridge) {
     const bridgeFile = path.join(root,'bridge.json');
     fs.writeFileSync(bridgeFile,JSON.stringify(config));
     const dllPlacement = scenario.startsWith('placement-dll-');
-    const start = dllPlacement && alternateBridge ? require(path.resolve(alternateBridge,'start.cjs')).launch : launch;
+    const dllMode = scenario.startsWith('game-mode-dll-');
+    const start = (dllPlacement || dllMode) && alternateBridge ? require(path.resolve(alternateBridge,'start.cjs')).launch : launch;
     session = await start(bridgeFile);
     const bot = session.bot, replies = [], receipts = [], effectReceipts = [], mealReceipts = [], conditionsReceipts = [];
     guest.on('messagestr',text => replies.push(text));
@@ -104,6 +105,11 @@ async function run(exe, pkg, temp, scenario = '', alternateBridge) {
     }
     if (dllPlacement) {
       await require('./loopback-placement.cjs').checkPlacementDll(server,companion,bot,guest,ask,root,pkg,scenario,alternateBridge);
+      await stopHost();
+      return;
+    }
+    if (dllMode) {
+      await require('./loopback-game-mode.cjs').checkGameModeDll(server,companion,bot,ask,root,pkg,scenario,alternateBridge);
       await stopHost();
       return;
     }

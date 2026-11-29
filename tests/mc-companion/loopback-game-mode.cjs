@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { once } = require('node:events');
 const { setTimeout: delay } = require('node:timers/promises');
 const fs = require('node:fs');
@@ -60,4 +60,94 @@ async function checkGameMode(server,actor,bot,guest,config,root) {
   } finally { actor._client.removeListener('use_item',used); }
 }
 
-module.exports = {checkGameMode};
+// 让真实来宾询问本人模式并明确委托进食，同时验收新旧 DLL、桥接、原始包及服端库存。
+// 步骤：控制服端人物模式 → 核对只读问答 → 单独发送进食命令 → 对照原工作、使用次数、库存和饥饿。
+async function checkGameModeDll(server,actor,bot,ask,root,pkg,scenario,alternateBridge) {
+  const {modes,answers,unknown,first,other,eat} = require('./game-mode-scenes.cjs');
+  const Item = require('prismarine-item')(server.registry), bread = server.registry.itemsByName.bread.id;
+  const slot = 36+actor.heldItemSlot, legacyBridge = scenario === 'game-mode-dll-old-bridge';
+  const packets = [], rounds = [];
+  let stage = '';
+  const stock = () => ({count:actor.inventory.slots[slot]?.count ?? 0,food:actor.food});
+  // Flying Squid 缺少进食规则；只有收到伙伴实际使用包后才由受控服务端发出扣量、完成与饥饿包。
+  function onUse({hand,sequence}) {
+    packets.push({name:'use_item',hand,sequence});
+    if (!['stable','switch'].includes(stage)) return;
+    assert.equal(hand,0);
+    const before = stock();
+    if (stage === 'switch') actor.setGameMode(1);
+    setTimeout(() => {
+      actor.inventory.updateSlot(slot,before.count > 1 ? new Item(bread,before.count-1) : null);
+      actor._client.write('entity_status',{entityId:actor.id,entityStatus:9});
+      actor.updateFood(Math.min(20,before.food+5));
+    },80);
+  }
+  const onBlock = () => packets.push({name:'block_place'});
+  const onRelease = ({status}) => { if (status === 5) packets.push({name:'release'}); };
+  // 等正式客户端收到指定模式包和原始测试物资，其中无效 7 会被 Mineflayer 显示成生存。
+  async function prepare(value) {
+    const arrived = once(bot._client,'game_state_change',{signal:AbortSignal.timeout(3000)});
+    if (value === 7) actor._client.write('game_state_change',{reason:'change_game_mode',gameMode:value});
+    else actor.setGameMode(value);
+    await arrived;
+    actor.inventory.updateSlot(slot,new Item(bread,2));
+    actor.updateFood(13);
+    await until(() => bot.heldItem?.name === 'bread' && bot.heldItem.count === 2 && bot.food === 13,'游戏伙伴收到模式、面包与饥饿');
+    assert.equal(bot.game.gameMode,modes[value] ?? 'survival');
+  }
+  // 同时检查玩家实收和原工作信箱，统计服务端真正收到的包，并记录实际库存与饥饿。
+  async function check(question,answer,skill,useCount,reason) {
+    const before = stock(), start = packets.length;
+    const turn = await ask(question,answer);
+    const after = stock(), wire = packets.slice(start);
+    const messages = fs.readFileSync(path.join(root,'trace','events.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+    const action = messages.find(e => e.kind === 'mail.received' && e.category === 'mc.partner.action' && e.body.order === turn.order && e.body.skill === skill);
+    assert.ok(action?.body.bridgeWork);
+    const result = action.body.result;
+    if (reason) assert.equal(result.reasonCode,reason);
+    assert.equal(wire.filter(p => p.name === 'use_item').length,useCount);
+    assert.equal(wire.some(p => p.name === 'block_place'),false);
+    assert.deepEqual(after,useCount ? {count:before.count-1,food:Math.min(before.food+5,20)} : before);
+    rounds.push({...turn,stage,work:action.body.bridgeWork,result,wire,before,after});
+    return result;
+  }
+  actor._client.on('use_item',onUse);
+  actor._client.on('block_place',onBlock);
+  actor._client.on('block_dig',onRelease);
+  try {
+    for (const value of [0,1,2,3,7]) {
+      await prepare(value);
+      stage = 'query';
+      const observed = await check(value%2 ? other:first,legacyBridge ? unknown:answers[value] ?? unknown,'observe',0);
+      if (legacyBridge) assert.equal(observed.gameMode,undefined);
+      else assert.equal(observed.gameMode.value,modes[value] ?? 'unknown');
+      stage = value === 0 && !legacyBridge ? 'stable' : 'denied';
+      const answer = legacyBridge ? '当前桥接没有确认支持生存进食，我没有使用面包。' : value === 0 ?
+        '吃了一块面包，主手库存和饥饿值都核对过了。' : value === 7 ? '还没有可信的本人模式读数，我没有使用面包。':'我当前不在生存模式，没有使用面包。';
+      const reason = legacyBridge ? 'meal_policy_unavailable':value === 0 ? null:value === 7 ? 'bread_mode_unknown':'bread_requires_survival';
+      const meal = await check(eat,answer,'eat_bread',stage === 'stable' ? 1:0,reason);
+      assert.equal(meal.status,stage === 'stable' ? 'done':'blocked');
+      if (meal.meal) assert.equal(meal.meal.state,stage === 'stable' ? 'verified':'not_attempted');
+    }
+    if (!legacyBridge) {
+      await prepare(0);
+      stage = 'switch';
+      const interrupted = await check(eat,'进食期间游戏模式变过，已经使用了一次，还不能确认吃成。','eat_bread',1,'bread_unconfirmed');
+      assert.deepEqual([interrupted.status,interrupted.meal.state,interrupted.meal.startMode.value,interrupted.meal.endMode.value],
+        ['blocked','partial','survival','creative']);
+      assert.deepEqual([interrupted.meal.handAfter,interrupted.meal.stockAfter,interrupted.meal.foodAfter,interrupted.meal.useFinished],[1,1,18,true]);
+      assert.equal(rounds.at(-1).wire.filter(p => p.name === 'release').length,1);
+    }
+    const sha = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    const bridgeDir = alternateBridge ?? path.join(__dirname,'../../plugins/mc/bridge');
+    fs.writeFileSync(path.join(root,'game-mode-dll.json'),JSON.stringify({scenario,version:bot.version,node:process.version,
+      server:require('flying-squid/package.json').version,client:require('mineflayer/package.json').version,
+      dll:sha(path.resolve(pkg,'dfy_mc_companion.dll')),bridge:sha(path.resolve(bridgeDir,'eat-bread.cjs')),rounds},null,2));
+  } finally {
+    actor._client.removeListener('use_item',onUse);
+    actor._client.removeListener('block_place',onBlock);
+    actor._client.removeListener('block_dig',onRelease);
+  }
+}
+
+module.exports = {checkGameMode,checkGameModeDll};
