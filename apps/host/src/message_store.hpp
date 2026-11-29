@@ -17,6 +17,8 @@ namespace dfy::app {
 struct ToneRecallOptions;
 // 识别主聊天显式收录格式，返回原句中由主人指定的主题。
 std::optional<std::string_view> memory_capture_topic(std::string_view text);
+// 识别主人明确发出的撤回指令，缺少原件号时返回空引用供接纳入口拒绝。
+std::optional<std::string_view> memory_revocation_reference(std::string_view text);
 struct StoredMessage {
     std::int64_t id, revision, utc_ms;
     std::string source, submission;
@@ -161,7 +163,7 @@ class MessageStore : private OwnerKnowledgeReader {
     std::int64_t memory_revision() const;
     // 在一个事务内按原件身份收录或撤权，重复操作保留修订号。
     MemoryChange change_memory(std::string_view identity, const std::optional<std::string>& topic,
-        std::string_view excerpt = {}, std::string_view kind = {});
+        std::string_view excerpt = {}, std::string_view kind = {}, std::int64_t command_message = 0);
     // 把两份获准原件按重复表达或明确更正建立有来源的修订关系。
     void reflect_memory(const nlohmann::json& comparison);
     // 按主题或稳定投递号读取本体亲历，复盘结论只随完整、仍获准的依据交付。

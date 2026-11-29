@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { StoredMessage } from './message-history';
+import { memoryRevocationLabel, type StoredMessage } from './message-history';
 
 const props = defineProps<{ record: StoredMessage;
   lookup: (source: string, submission: string, consume: (row: StoredMessage | null | undefined) => void) => void }>();
@@ -14,10 +14,12 @@ const labels: Record<string, string> = {
   rejected: '未接纳', unavailable: '未能确认接纳', unknown: '投递结果待核对',
 };
 const label = computed(() => {
+  if (state.value === 'rejected' && props.record.receipt.reason === 'invalid_memory_reference') return '未接纳，撤回指令的原件号无效';
   if (state.value === 'accepted') return props.record.route === 'enqueue' ? '已从队列进入下一轮' : '';
   if (state.value === 'failed') return props.record.route === 'append' ? '本轮失败，补充未带入' : '投递失败';
   return labels[state.value] ?? '投递结果待核对';
 });
+const revocation = computed(() => memoryRevocationLabel(props.record.receipt));
 
 // 按数据库原始来源与提交身份复查，只有读回同一持久号才更新核对提示。
 function recheck(): void {
@@ -33,8 +35,9 @@ function recheck(): void {
 </script>
 
 <template>
-  <div v-if="label" class="input-receipt" :data-receipt="state">
-    <span>{{ label }}</span>
+  <div v-if="label || revocation" class="input-receipt" :data-receipt="state">
+    <span v-if="revocation">{{ revocation }}</span>
+    <span v-if="label">{{ label }}</span>
     <template v-if="label === '投递结果待核对'">
       <button type="button" :disabled="checking" @click="recheck">{{ checking ? '正在核对…' : '复查原回执' }}</button>
       <span v-if="feedback" role="status">{{ feedback }}</span>

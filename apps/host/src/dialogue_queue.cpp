@@ -98,6 +98,18 @@ void Application::advance_dialogue_queue() {
         const auto& next = display.queue.front();
         const auto started = begin_dialogue(next.text,next.mail,next.event_utc_ms,true,source_message);
         queued_after_ = agent::RunId{started.session,started.turn};
+    } catch (const InvalidMemoryRevocation&) {
+        // 先持久结算错误原件再出队，后项仍可正常启动。
+        try { if (main_messages_) main_messages_->remove_queue(message,true); }
+        catch (const std::runtime_error&) {
+            display.queue_paused = true;
+            ++display.revision;
+            return;
+        }
+        display.queue.erase(display.queue.begin());
+        if (display.queue.empty()) queued_after_.reset();
+        ++display.revision;
+        return;
     } catch (const std::exception&) {
         // 接纳失败保留原文，只有用户显式恢复才会再次尝试。
         display.queue_paused = true;

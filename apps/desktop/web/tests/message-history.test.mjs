@@ -1,8 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { useMessageHistory } from '../src/message-history.ts';
+import { memoryRevocationLabel, useMessageHistory } from '../src/message-history.ts';
 import { messageTimeline } from '../src/message-timeline.ts';
 import { originalReceipt } from '../src/dialogue-recovery.ts';
+
+// 仅凭权限事务留下的原始回执显示实效，投递取消和重启后的未知状态可独立存在。
+test('memory revocation stays visible independently of model admission', () => {
+  const effect = { reference: 'fixture/1', revision: '2', changed: true };
+  for (const state of ['waiting', 'cancelled', 'accepted', 'unknown']) {
+    assert.equal(memoryRevocationLabel({ state, memoryRevocation: effect }), '已撤回记忆读取权（权限修订 2）');
+  }
+  assert.equal(memoryRevocationLabel({ memoryRevocation: { ...effect, changed: false } }), '该记忆的读取权此前已撤回（权限修订 2）');
+  assert.equal(memoryRevocationLabel({ state: 'accepted' }), '');
+  assert.equal(memoryRevocationLabel({ memoryRevocation: { changed: true } }), '');
+});
 
 // 构造带相同原话的不同已提交消息，修订号独立于消息号。
 function sample(id, revision = id) {

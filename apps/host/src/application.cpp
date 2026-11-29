@@ -16,6 +16,12 @@
 
 namespace dfy::app {
 namespace {
+// 将原件校验失败与暂时写盘失败分开，接纳队列可据此结算或暂停。
+void revoke_user_memory(MainMessages* messages, std::string_view reference, std::uint64_t source_message) {
+    if (!messages || !std::in_range<std::int64_t>(source_message)) throw InvalidMemoryRevocation("memory: unavailable profile or source");
+    try { messages->change_memory(reference,std::nullopt,static_cast<std::int64_t>(source_message)); }
+    catch (const std::invalid_argument& error) { throw InvalidMemoryRevocation(error.what()); }
+}
 // 固定应用的编译配置、已知源码提交及后端公开档案。
 agent::RunVersionLabels build_labels(std::optional<std::string> model_profile) {
     agent::RunVersionLabels labels;
@@ -142,7 +148,11 @@ agent::InputReceipt Application::append_dialogue(agent::RunId expected, std::str
     if (text.size()>dialogue_text_limit || text.find_first_not_of(" \t\r\n")==std::string::npos || !runtime::valid_utf8(text))
         return {agent::InputAdmission::rejected};
     auto received = receive_dialogue(text,"dialogue.append");
-    const auto receipt = session_.append_input(expected,std::move(received.first),event_utc_ms,source_message);
+    std::function<void()> before_register;
+    if (const auto reference = memory_revocation_reference(text)) {
+        before_register = [this,reference,source_message] { revoke_user_memory(main_messages_.get(),*reference,source_message); };
+    }
+    const auto receipt = session_.append_input(expected,std::move(received.first),event_utc_ms,source_message,before_register);
     if (run_log_ && receipt.state == agent::InputAdmission::accepted) {
         const auto& input = conversation_.current_->inputs().back();
         run_log_->mail("mail.dispatched",dialogue_mailbox_.value,dialogue_sender_,received.second,"dialogue.append",input.text,expected,input.source_message);
@@ -177,6 +187,7 @@ agent::TurnDiagnostics Application::begin_dialogue(const std::string& text, std:
     if (conversation_.busy() || !conversation_.accepting()) throw std::logic_error("session: wait for the current request to finish");
     const auto category = queued_mail ? "dialogue.enqueue" : "dialogue.text";
     const auto received = queued_mail && queued_mail->sequence ? std::pair{text,*queued_mail} : receive_dialogue(text,category);
+    if (const auto reference = memory_revocation_reference(received.first)) revoke_user_memory(main_messages_.get(),*reference,source_message);
     // 显式收录和旧任务私聊单独入轮，待收信件保留在原信箱。
     const bool capture = main_messages_ && !queued_mail && memory_capture_topic(received.first).has_value();
     const auto result = mailbox_intake_.submit_dialogue(received.first,event_utc_ms,include_mail && !capture,source_message);

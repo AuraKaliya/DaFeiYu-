@@ -16,9 +16,15 @@ void TurnRequest::settle_inputs(InputState state, std::uint64_t step) noexcept {
 }
 
 // 将补充绑定到原活动回合，关闭、重入或过期身份不会产生新工作。
-InputReceipt Session::append_input(RunId expected, std::string text, std::optional<std::int64_t> event_utc_ms, std::uint64_t source_message) {
+InputReceipt Session::append_input(RunId expected, std::string text, std::optional<std::int64_t> event_utc_ms,
+    std::uint64_t source_message, const std::function<void()>& before_register) {
     if (working_ || !accepting() || !active_ || active_->request()->run_id() != expected) return {InputAdmission::closed};
-    return active_->append_input(std::move(text),event_utc_ms,source_message);
+    working_ = true;
+    try {
+        const auto receipt = active_->append_input(std::move(text),event_utc_ms,source_message,before_register);
+        working_ = false;
+        return receipt;
+    } catch (...) { working_ = false; throw; }
 }
 
 namespace {
