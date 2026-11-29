@@ -1,5 +1,7 @@
 #pragma once
-#include "application.hpp"
+#include "dialogue_limits.hpp"
+#include <cstdint>
+#include <string>
 #include <nlohmann/json_fwd.hpp>
 
 namespace dfy::management {

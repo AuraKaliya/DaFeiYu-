@@ -1,7 +1,7 @@
 #include "client.hpp"
 #include "protocol.hpp"
 #include "poll_log.hpp"
-#include "resident.hpp"
+#include "resident_connection.hpp"
 #include "paths.hpp"
 #include <windows.h>
 #include <algorithm>

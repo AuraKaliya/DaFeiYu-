@@ -9,7 +9,7 @@ add_executable(dafeiyu WIN32 src/main.cpp src/interaction_probe.cpp src/interact
   src/host/frame_channel.cpp src/host/frame_channel.hpp src/host/probe_host.cpp src/host/probe_host.hpp
   src/host/browser_lifetime.cpp src/host/browser_lifetime.hpp)
 target_link_libraries(dafeiyu PRIVATE dfy_ui_scope dfy_resident_tray dfy_webview2 dfy_build_options
-  dfy_management nlohmann_json::nlohmann_json ole32 shell32 user32 dwmapi)
+  dfy_management_client nlohmann_json::nlohmann_json ole32 shell32 user32 dwmapi)
 target_compile_definitions(dafeiyu PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
 set_target_properties(dafeiyu PROPERTIES FOLDER App
   VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:dafeiyu>"

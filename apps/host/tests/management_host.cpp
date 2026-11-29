@@ -1,6 +1,7 @@
 #include "../../../tests/decision_input.hpp"
 #include "management/host.hpp"
 #include "management/protocol.hpp"
+#include "management/run_protocol.hpp"
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <semaphore>
@@ -69,6 +70,17 @@ void background_turn(const std::filesystem::path& root) {
     const auto room = management::dispatch(&host,{{"version","1"},{"request","position"},{"type","room.read"}});
     const auto view = management::dispatch(&host,{{"version","1"},{"request","chat"},{"type","dialogue.read"},{"revision",""},{"command","1"}});
     const auto status = management::dispatch(&host,{{"version","1"},{"request","status"},{"type","state.read"},{"topic","run"}});
+    nlohmann::json filtered{{"version","1"},{"type","state.read"},{"topic","run"},{"request","selected"},
+        {"session",std::to_string(turn.run.session)},{"turn",std::to_string(turn.run.sequence)}};
+    const auto offline = management::disconnected_reply(filtered);
+    if (offline.at("available")!=false || !offline.at("run").is_null() || offline.at("request")!="selected" ||
+        management::dispatch(&host,filtered).at("run")!=status.at("run"))
+        throw std::runtime_error("run query changed identity across management boundaries");
+    filtered["turn"]="0";
+    bool invalid = false;
+    try { (void)management::disconnected_reply(filtered); }
+    catch (const std::invalid_argument&) { invalid = true; }
+    if (!invalid) throw std::runtime_error("offline container accepted an invalid run filter");
     if (room.at("room").at("placeName") != "书桌旁" || view.at("turns").at(0).at("answer") != turn.answer ||
         status.at("run").at("exit") != "succeeded" || status.dump().find(turn.answer) != std::string::npos)
         throw std::runtime_error("management protocol exposed the wrong projection");
