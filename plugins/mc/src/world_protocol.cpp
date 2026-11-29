@@ -4,8 +4,7 @@
 #include "partner_effect.hpp"
 #include "partner_skills.hpp"
 #include "handoff_receipt.hpp"
-#include "support_evidence.hpp"
-#include "effect_evidence.hpp"
+#include "self_observation.hpp"
 #include "meal_evidence.hpp"
 #include "pipe_exchange.hpp"
 #include <nlohmann/json.hpp>
@@ -34,15 +33,6 @@ Json parse(std::string_view text, int depth_limit = 6) {
         return true;
     });
 }
-// 验证维度是可显示的 Minecraft 资源名称。
-bool dimension(const Json& value) {
-    if (!value.is_string()) return false;
-    const auto& name = value.get_ref<const std::string&>();
-    return !name.empty() && name.size() <= 128 && std::all_of(name.begin(), name.end(), [](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || std::string_view(":/._-").find(c) != std::string_view::npos;
-    });
-}
-
 // 对照实读槽位验证普通栈的数量、可合堆容量以及缺读覆盖。
 void verify_chest_slots(const Json& range, unsigned slots) {
     if (range.at("slots") != slots) throw std::invalid_argument("MC: invalid chest slot range");
@@ -71,7 +61,7 @@ void verify_chest_transfer(const Json& proof, const Json& args, const Json& cont
                  : (proof.contains("direction") || proof.contains("destination") || proof.contains("withdrawn")))
         throw std::invalid_argument("MC: chest transfer direction or destination mismatch");
     if (proof.at("work").get_ref<const std::string&>() != work || proof.at("generation") != context.at("generation") ||
-        !dimension(proof.at("dimension")) || !game_uuid(proof.at("owner")) || !game_uuid(proof.at("actor")) ||
+        !game_resource_name(proof.at("dimension")) || !game_uuid(proof.at("owner")) || !game_uuid(proof.at("actor")) ||
         !valid_action_cell(proof.at("cell")) || !proof.at("sourceMessage").is_number_unsigned() ||
         !proof.at("pointedMessage").is_number_unsigned() || proof.at("pointedMessage") == 0 ||
         proof.at("pointedMessage") > proof.at("sourceMessage") || proof.at("sourceMessage") > context.at("order") ||
@@ -105,116 +95,6 @@ void verify_chest_transfer(const Json& proof, const Json& args, const Json& cont
         throw std::invalid_argument("MC: chest transfer not corroborated on both sides");
 }
 
-// 判断空气值是否为游戏协议可表示的有符号刻数。
-bool air_ticks(const Json& value) {
-    return value.is_number_integer() && value >= INT32_MIN && value <= INT32_MAX;
-}
-
-// 核对原缺氧记录的首末样本、最低读数和恢复证据，单次正读数仅表示恢复中。
-// 步骤：复核身份、窗口和数量 → 对照最低值与当前原始读数 → 按阶段核验连续恢复证据。
-void verify_air_episode(const Json& event, const Json& air) {
-    const auto& phase = event.at("phase");
-    const auto& samples = event.at("samples");
-    const auto& first = event.at("firstTicks");
-    const auto& last = event.at("lastTicks");
-    const auto& low = event.at("minimumTicks");
-    if (air.at("state") != "sampled" || !event.at("episode").is_number_unsigned() || event.at("episode") == 0 ||
-        !samples.is_number_unsigned() || samples == 0 || !event.at("firstAtMs").is_number_unsigned() ||
-        !event.at("lastAtMs").is_number_unsigned() || event.at("firstAtMs") > event.at("lastAtMs") ||
-        event.at("lastAtMs") > air.at("sampledAtMs") || !air_ticks(first) || !air_ticks(last) || !air_ticks(low) ||
-        first > 0 || low > first || low > last || (samples == 1 && (first != last || first != low || event.at("firstAtMs") != event.at("lastAtMs"))))
-        throw std::invalid_argument("MC: invalid air episode evidence");
-    if (phase != "recovered" && (last != air.at("ticks") || event.at("lastAtMs") != air.at("sampledAtMs")))
-        throw std::invalid_argument("MC: stale active air episode");
-    if (phase == "depleted" && last <= 0 && !event.contains("recoveryAtMs") && !event.contains("recoveryTicks")) return;
-    if ((phase != "recovering" && phase != "recovered") || !event.at("recoveryAtMs").is_number_unsigned() ||
-        event.at("recoveryAtMs") < event.at("firstAtMs") || event.at("recoveryAtMs") > event.at("lastAtMs") ||
-        !air_ticks(event.at("recoveryTicks")) || event.at("recoveryTicks") <= 0 || air.at("ticks") <= 0 || samples < 2 ||
-        (phase == "recovering" && last != event.at("recoveryTicks")) ||
-        (phase == "recovered" && (samples < 3 || last <= event.at("recoveryTicks"))))
-        throw std::invalid_argument("MC: unconfirmed air recovery");
-}
-
-// 核对岸边结论对应本人空气包、地形覆盖及可达脚格，保留缺证和明确受阻的区别。
-// 步骤：校验对象、时刻和范围 → 按采样完整性核对结论 → 对成功路径复核目标格。
-void verify_shore(const Json& sample) {
-    const auto& shore = sample.at("shore");
-    const auto& area = shore.at("coverage");
-    const auto& origin = area.at("origin");
-    const auto& air = sample.at("air");
-    const bool sampled = air.at("state") == "sampled";
-    const auto& visited = area.at("inspected");
-    const auto& unknown = area.at("unknown");
-    const auto& banks = area.at("candidates");
-    if (shore.at("entityId") != sample.at("entityId") || !shore.at("sampledAtMs").is_number_unsigned() ||
-        shore.at("sampledAtMs") < sample.at("readAtMs") || shore.contains("airSampledAtMs") != sampled ||
-        (sampled && shore.at("airSampledAtMs") != air.at("sampledAtMs")) ||
-        (!origin.is_null() && !valid_action_cell(origin)) || area.at("radius") != 4 || area.at("below") != 1 || area.at("above") != 3 ||
-        !visited.is_number_unsigned() || visited > 405 || !unknown.is_number_unsigned() || !banks.is_number_unsigned() ||
-        unknown > visited || banks > visited || !area.at("boundaryReached").is_boolean())
-        throw std::invalid_argument("MC: invalid shoreline sample");
-    const auto& state = shore.at("status");
-    const auto& reason = shore.at("reason");
-    const bool edge = area.at("boundaryReached");
-    const auto inside = [&](const Json& cell) {
-        if (origin.is_null() || !valid_action_cell(cell)) return false;
-        const auto delta = [&](const char* axis) { return cell.at(axis).get<int>()-origin.at(axis).get<int>(); };
-        return std::abs(delta("x")) <= 4 && std::abs(delta("z")) <= 4 && delta("y") >= -1 && delta("y") <= 3;
-    };
-    if ((state == "reachable") != shore.contains("stand")) throw std::invalid_argument("MC: unexpected shoreline stand");
-    if (reason == "air_unsampled" && !sampled && state == "unconfirmed" && visited == 0) return;
-    if (!sampled) throw std::invalid_argument("MC: shoreline missing self air sample");
-    if (state == "unconfirmed" && visited == 0 &&
-        (origin.is_null() ? reason == "position_unknown" : reason == "not_in_water" || reason == "actor_cell_conflict" ||
-            reason == "terrain_unknown" || (reason == "air_location_unconfirmed" && (!air.contains("waterCell") || !inside(air.at("waterCell")))))) return;
-    if (!air.contains("waterCell") || !inside(air.at("waterCell")) || visited == 0)
-        throw std::invalid_argument("MC: shoreline outside sampled water");
-    if (state == "reachable" && reason == "path_verified" && banks > 0 && inside(shore.at("stand"))) return;
-    if (state == "blocked" && unknown == 0 && ((reason == "sealed_volume" && !edge && banks == 0) ||
-        (reason == "no_path_in_range" && banks > 0))) return;
-    if (state == "unconfirmed" && ((reason == "terrain_unknown" && unknown > 0) || (reason == "path_unconfirmed" && banks > 0) ||
-        (reason == "no_bank_in_range" && banks == 0 && edge))) return;
-    throw std::invalid_argument("MC: unsupported shoreline conclusion");
-}
-
-// 核对客户端物理刻和独立可缺失的接地、垂直速度字段，过期读数不能作为当前运动。
-void verify_motion(const Json& motion, std::uint64_t read_at) {
-    if (motion.at("state") == "unknown" && motion.size() == 1) return;
-    const auto& ground = motion.at("onGround");
-    const auto& speed = motion.at("verticalBlocksPerTick");
-    if (motion.at("state") != "sampled" || motion.size() != 5 || motion.at("source") != "client.physicsTick" ||
-        !motion.at("sampledAtMs").is_number_unsigned() || (!ground.is_null() && !ground.is_boolean()) ||
-        (!speed.is_null() && (!speed.is_number() || !std::isfinite(speed.get<double>()))) || (ground.is_null() && speed.is_null()))
-        throw std::invalid_argument("MC: invalid self motion sample");
-    const auto sampled_at = motion.at("sampledAtMs").get<std::uint64_t>();
-    if (sampled_at > read_at || read_at - sampled_at > 250) throw std::invalid_argument("MC: stale self motion sample");
-}
-
-// 核对本人生命、空气和运动样本的来源、时间与量纲，未采样字段保持未知。
-// 步骤：绑定工作与现场 → 核对服务端源包 → 校验可选的空气记录、运动与岸线。
-void verify_vitals(const Json& sample, std::string_view id, const Json& generation) {
-    if (sample.at("id").get_ref<const std::string&>() != id || sample.at("generation") != generation ||
-        !game_uuid(sample.at("actor")) || !dimension(sample.at("dimension")) || !sample.at("entityId").is_number_unsigned() ||
-        sample.at("entityId") > INT32_MAX || !sample.at("readAtMs").is_number_unsigned())
-        throw std::invalid_argument("MC: invalid vitals source");
-    for (const auto key : {std::string_view("health"),std::string_view("air")}) {
-        const auto& reading = sample.at(key);
-        if (reading.at("state") == "unknown" && reading.size() == 1) continue;
-        if (reading.at("state") != "sampled" || !reading.at("sampledAtMs").is_number_unsigned() ||
-            reading.at("sampledAtMs") > sample.at("readAtMs")) throw std::invalid_argument("MC: invalid vitals sample time");
-        if (key == "health") {
-            if (reading.at("source") != "update_health" || !reading.at("points").is_number() || reading.at("points") < 0 ||
-                !reading.at("food").is_number_unsigned() || reading.at("food") > 20)
-                throw std::invalid_argument("MC: invalid health sample");
-        } else if (reading.at("source") != "entity_metadata.air_supply" || !air_ticks(reading.at("ticks")) ||
-            (reading.contains("waterCell") && !valid_action_cell(reading.at("waterCell"))))
-            throw std::invalid_argument("MC: invalid air sample");
-    }
-    if (sample.contains("airEpisode")) verify_air_episode(sample.at("airEpisode"),sample.at("air"));
-    if (sample.contains("motion")) verify_motion(sample.at("motion"),sample.at("readAtMs").get<std::uint64_t>());
-    if (sample.contains("shore")) verify_shore(sample);
-}
-
 // 验证主背包与快捷栏的容量覆盖，只接受与已读槽位一致的可用量。
 void verify_inventory_capacity(const Json& capacity, std::string_view item) {
     if (item.empty() || capacity.at("item").get_ref<const std::string&>() != item || capacity.at("scope") != "main_and_hotbar" ||
@@ -241,7 +121,7 @@ void verify_drop_observation(const Json& sample, std::string_view id, const Json
     if (sample.contains("capacity")) verify_inventory_capacity(sample.at("capacity"),filter);
     const auto& entities = sample.at("entities");
     if (args.value("mode","") != "drops" || sample.at("id").get_ref<const std::string&>() != id ||
-        sample.at("generation") != generation || !dimension(sample.at("dimension")) ||
+        sample.at("generation") != generation || !game_resource_name(sample.at("dimension")) ||
         !sample.at("sampledAtMs").is_number_unsigned() || sample.at("coverage") != "client_tracked_entities" ||
         sample.at("radius") != radius || radius < 1 || radius > 16 || sample.value("item",std::string{}) != filter ||
         !sample.at("unknownStack").is_number_unsigned() || !sample.at("unlocated").is_number_unsigned() ||
@@ -259,7 +139,7 @@ void verify_drop_observation(const Json& sample, std::string_view id, const Json
         if (!entity.at("entityId").is_number_unsigned() || entity.at("entityId") > 0x7fffffff ||
             !ids.insert(entity.at("entityId").get<std::uint32_t>()).second || (entity.contains("uuid") && !game_uuid(entity.at("uuid"))) ||
             (item.is_null() ? !entity.at("count").is_null() :
-                !dimension(item) || !entity.at("count").is_number_unsigned() || entity.at("count") == 0) ||
+                !game_resource_name(item) || !entity.at("count").is_number_unsigned() || entity.at("count") == 0) ||
             (!filter.empty() && (item.is_null() || item.get_ref<const std::string&>() != filter)))
             throw std::invalid_argument("MC: invalid dropped stack");
         const auto& point = entity.at("position");
@@ -277,11 +157,11 @@ void verify_drop_target(const Json& sample, const Json& args, const Json& genera
     const auto& original = sample.at("original");
     const auto& state = sample.at("state");
     if (!game_uuid(sample.at("entity")) || sample.at("entity") != args.at("entity") || sample.at("observation") != args.at("observation") ||
-        sample.at("generation") != generation || !dimension(sample.at("dimension")) || !sample.at("observedAtMs").is_number_unsigned() ||
+        sample.at("generation") != generation || !game_resource_name(sample.at("dimension")) || !sample.at("observedAtMs").is_number_unsigned() ||
         !sample.at("sampledAtMs").is_number_unsigned() || sample.at("observedAtMs") > sample.at("sampledAtMs") ||
         !sample.at("radius").is_number_unsigned() || sample.at("radius") < 1 || sample.at("radius") > 16 ||
         !original.at("entityId").is_number_unsigned() || (original.at("item").is_null() ? !original.at("count").is_null() :
-        !dimension(original.at("item")) || !original.at("count").is_number_unsigned() || original.at("count") == 0))
+        !game_resource_name(original.at("item")) || !original.at("count").is_number_unsigned() || original.at("count") == 0))
         throw std::invalid_argument("MC: invalid drop target source");
     const bool located = state == "tracked" || state == "stack_unknown";
     if ((!located && state != "unlocated" && state != "not_tracked") ||
@@ -295,7 +175,7 @@ void verify_drop_target(const Json& sample, const Json& args, const Json& genera
         if (!sample.at("distance").is_number() || sample.at("distance") < 0 || !sample.at("withinOriginalRadius").is_boolean())
             throw std::invalid_argument("MC: invalid drop target distance");
     }
-    if (state == "tracked" && (!dimension(sample.at("item")) || !sample.at("count").is_number_unsigned() || sample.at("count") == 0))
+    if (state == "tracked" && (!game_resource_name(sample.at("item")) || !sample.at("count").is_number_unsigned() || sample.at("count") == 0))
         throw std::invalid_argument("MC: invalid current dropped stack");
 }
 
@@ -345,7 +225,7 @@ bool verify_ground_pickup(const Json& result, const Json& args, const Json& cont
         const auto& stack = blocker.at("stack");
         if (!blocker.at("entityId").is_number_unsigned() || blocker.at("entityId") == target.at("entityId") ||
             (blocker.contains("uuid") && (!game_uuid(blocker.at("uuid")) || blocker.at("uuid") == target.at("entity"))) ||
-            !blocker.at("sampledAtMs").is_number_unsigned() || (!stack.is_null() && (!dimension(stack.at("item")) ||
+            !blocker.at("sampledAtMs").is_number_unsigned() || (!stack.is_null() && (!game_resource_name(stack.at("item")) ||
                 !stack.at("count").is_number_unsigned() || stack.at("count") == 0)))
             throw std::invalid_argument("MC: invalid neighboring drop");
         for (const auto axis : {"x","y","z"}) if (!blocker.at("position").at(axis).is_number())
@@ -461,7 +341,7 @@ bool verified_craft(const Json& result, const Json& args, bool attempted) {
 bool verified_changes(const Json& changes) {
     if (!changes.is_array() || changes.size() > 64) throw std::invalid_argument("MC: invalid cell changes");
     for (const auto& cell : changes) {
-        if (cell.size() != 5 || !dimension(cell.at("before")) || !dimension(cell.at("after")) ||
+        if (cell.size() != 5 || !game_resource_name(cell.at("before")) || !game_resource_name(cell.at("after")) ||
             cell.at("before") == cell.at("after"))
             throw std::invalid_argument("MC: invalid changed block");
         for (const auto axis : {"x","y","z"})
@@ -593,7 +473,7 @@ void verify_collect_progress(const Json& result, const Json& args, bool exited) 
         (phase != "selecting" && !finished && !has_target))
         throw std::invalid_argument("MC: missing or stale collect target");
     if (has_target) {
-        if (!dimension(step.at("block")) || (args.contains("block") &&
+        if (!game_resource_name(step.at("block")) || (args.contains("block") &&
             step.at("block").get_ref<const std::string&>() != item_name(args.at("block").get_ref<const std::string&>())))
             throw std::invalid_argument("MC: collect progress material changed");
         for (const auto axis : {"x","y","z"}) if (!step.at("targetCell").at(axis).is_number_integer() ||
@@ -626,7 +506,7 @@ void verify_meeting(const Json& result, const Json& args, bool exited) {
     const auto& step = result.at("progress");
     if (!exited || args.value("place","") != "player" || result.at("target") != "player" || result.at("arrived") != true ||
         !game_uuid(meeting.at("recipient")) || (args.contains("recipient") && args.at("recipient") != meeting.at("recipient")) ||
-        !meeting.at("entityId").is_number_unsigned() || meeting.at("entityId") > INT32_MAX || !dimension(meeting.at("dimension")) ||
+        !meeting.at("entityId").is_number_unsigned() || meeting.at("entityId") > INT32_MAX || !game_resource_name(meeting.at("dimension")) ||
         !meeting.at("sampledAtMs").is_number_unsigned() || meeting.at("sampledAtMs") > step.at("sampledAtMs"))
         throw std::invalid_argument("MC: meeting identity or sample time not verified");
     const auto delta = [&](const char* axis) {
@@ -793,7 +673,7 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
     if (result.contains("environment")) {
         const auto& sample = result.at("environment");
         if (!conditions || args.size() != 1 || sample.at("id").get_ref<const std::string&>() != id || sample.at("generation") != context.at("generation") ||
-            !game_uuid(sample.at("actor")) || !dimension(sample.at("dimension")) || (!sample.at("level").is_null() && !dimension(sample.at("level"))))
+            !game_uuid(sample.at("actor")) || !game_resource_name(sample.at("dimension")) || (!sample.at("level").is_null() && !game_resource_name(sample.at("level"))))
             throw std::invalid_argument("MC: unexpected environment or mismatched world");
         verify_world_conditions(sample);
     } else if (conditions && exited && result.at("status") == "done") {
@@ -819,7 +699,7 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
         const auto& chest = result.at("chest");
         if (args.value("mode","") != "chest" || chest.at("id").get_ref<const std::string&>() != id || chest.at("generation") != context.at("generation") ||
             chest.at("message") != args.at("message") || chest.at("item").get_ref<const std::string&>() != item_name(args.at("item").get_ref<const std::string&>()) ||
-            !game_uuid(chest.at("owner")) || !game_uuid(chest.at("actor")) || !dimension(chest.at("dimension")) ||
+            !game_uuid(chest.at("owner")) || !game_uuid(chest.at("actor")) || !game_resource_name(chest.at("dimension")) ||
             !valid_action_cell(chest.at("cell")) || !chest.at("pointedAtMs").is_number_unsigned() ||
             !chest.at("sampledAtMs").is_number_unsigned() || chest.at("pointedAtMs") > chest.at("sampledAtMs"))
             throw std::invalid_argument("MC: invalid pointed chest identity");
@@ -833,20 +713,7 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
         if (!exited) throw std::invalid_argument("MC: handoff recheck before exit");
         verify_original_handoff(result,id,context);
     }
-    if (skill == "observe") {
-        const auto mode = args.value("mode","");
-        const bool self = mode == "vitals" || mode == "support" || mode == "effects";
-        if (result.contains("vitals") || (exited && result.at("status") == "done" && self)) {
-            const bool filtered = mode == "effects" && args.contains("effect");
-            if (!self || args.size() != (filtered ? 2 : 1)) throw std::invalid_argument("MC: unexpected vitals observation");
-            const auto& vitals = result.at("vitals");
-            verify_vitals(vitals,id,context.at("generation"));
-            if (vitals.contains("support") != (mode == "support")) throw std::invalid_argument("MC: mismatched support scope");
-            if (mode == "support") verify_support(vitals);
-            if (vitals.contains("effects") != (mode == "effects")) throw std::invalid_argument("MC: mismatched effect scope");
-            if (mode == "effects") verify_effects(vitals,args);
-        }
-    }
+    if (skill == "observe") verify_self_observation(result,args,id,context.at("generation"),exited);
     if (skill == "observe" && (result.contains("handoffReceipt") || (exited && result.at("status") == "done" && args.value("mode","") == "handoff_receipt"))) {
         if (args.value("mode","") != "handoff_receipt") throw std::invalid_argument("MC: unexpected handoff receipt recheck");
         verify_handoff_recheck(result.at("handoffReceipt"),args,id,context);
@@ -868,27 +735,27 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
         const auto& samples = observation.at("samples");
         const auto requested = observation.at("requested").get<unsigned>();
         if (observation.at("id").get_ref<const std::string&>() != id || observation.at("generation") != context.at("generation") ||
-            !dimension(observation.at("dimension")) || requested < 1 || requested > 3 ||
+            !game_resource_name(observation.at("dimension")) || requested < 1 || requested > 3 ||
             !samples.is_array() || samples.size() > requested)
             throw std::invalid_argument("MC: invalid observation series");
     }
     if (skill == "observe" && result.contains("openingObservation")) {
         const auto& source = result.at("openingObservation");
         if (source.at("id").get_ref<const std::string&>() != id || source.at("message") != args.at("message") || source.at("generation") != context.at("generation") ||
-            !dimension(source.at("dimension")) || source.at("dimension") != result.at("dimension"))
+            !game_resource_name(source.at("dimension")) || source.at("dimension") != result.at("dimension"))
             throw std::invalid_argument("MC: invalid opening observation");
     }
     if (skill == "observe" && result.contains("sourceObservation")) {
         const auto& source = result.at("sourceObservation");
         if (args.value("mode","") != "detail" || source.at("id") != args.at("observation") ||
-            source.at("generation") != context.at("generation") || !dimension(source.at("dimension")) || !result.contains("survey"))
+            source.at("generation") != context.at("generation") || !game_resource_name(source.at("dimension")) || !result.contains("survey"))
             throw std::invalid_argument("MC: invalid terrain detail source");
     }
     if (skill == "observe" && result.contains("route")) {
         const auto& route = result.at("route");
         if (args.value("mode","") != "route" || (route.at("status") == "validated" &&
             (route.at("id").get_ref<const std::string&>() != id || route.at("generation") != context.at("generation") ||
-             route.at("observation") != args.at("observation") || !dimension(route.at("dimension")) ||
+             route.at("observation") != args.at("observation") || !game_resource_name(route.at("dimension")) ||
              !route.at("sourceMessage").is_number_unsigned() || !route.at("waypoints").is_array() ||
              route.at("waypoints").size() != 4))) throw std::invalid_argument("MC: invalid route observation");
     }
@@ -974,7 +841,7 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
     if (meal && (exited || result.contains("meal"))) {
         const auto& proof = result.at("meal");
         if (args.size() != 1 || args.at("sourceMessage") != context.at("order") ||
-            (!proof.at("before").is_null() && !dimension(proof.at("before").at("dimension"))))
+            (!proof.at("before").is_null() && !game_resource_name(proof.at("before").at("dimension"))))
             throw std::invalid_argument("MC: mismatched meal scope");
         if (proof.contains("original") && ((exited && result.value("reasonCode","") != "bread_already_attempted") ||
             !controller_id(proof.at("original").at("controller").get_ref<const std::string&>()) ||
@@ -1057,7 +924,7 @@ static bool presence_fact(const Json& value) {
 
 // 校验原话现场的采样时间、维度和可选玩家坐标。
 static bool message_scene(const Json& value) {
-    if (!value.is_object() || value.size() != 3u + value.count("facing") + value.count("eye") || !dimension(value.at("dimension")) ||
+    if (!value.is_object() || value.size() != 3u + value.count("facing") + value.count("eye") || !game_resource_name(value.at("dimension")) ||
         !value.at("sampledAtMs").is_number_unsigned() || value.at("sampledAtMs") > 9007199254740991ULL) return false;
     const auto& position = value.at("position");
     if (position.is_null()) return !value.contains("facing") && !value.contains("eye");
@@ -1092,7 +959,7 @@ std::string world_reply(std::string_view wire, std::string_view expected_id, boo
     const bool has_survey = with_survey && state.contains("survey");
     const bool has_answer = with_survey && state.contains("answer");
     if (state.size() != 6u + has_survey + has_answer || !game_uuid(state.at("generation")) || !game_uuid(state.at("actor")) ||
-        !dimension(state.at("dimension")) || !state.at("cobblestone").is_number_unsigned() || state.at("cobblestone") > 9007199254740991ULL ||
+        !game_resource_name(state.at("dimension")) || !state.at("cobblestone").is_number_unsigned() || state.at("cobblestone") > 9007199254740991ULL ||
         !state.at("signalAgeMs").is_number_unsigned() || state.at("signalAgeMs") > 9007199254740991ULL)
         throw std::invalid_argument("MC protocol: wrong world state");
     const auto& pos = state.at("position");
@@ -1172,7 +1039,7 @@ std::string inbox_reply(std::string_view wire, std::string_view id, std::string_
         if (!query.contains("airAfter") || !notice.at("sequence").is_number_unsigned() || notice.at("sequence") <= query.at("airAfter") ||
             notice.at("sequence") > 9007199254740991ULL || notice.at("generation") != query.at("generation") ||
             !game_uuid(notice.at("actor")) || !notice.at("entityId").is_number_unsigned() || notice.at("entityId") > INT32_MAX ||
-            !dimension(notice.at("dimension")) || notice.at("source") != "entity_metadata.air_supply" ||
+            !game_resource_name(notice.at("dimension")) || notice.at("source") != "entity_metadata.air_supply" ||
             inbox.at("execution").at("mode") != "partner" || inbox.at("execution").at("state") != "ready")
             throw std::invalid_argument("MC: invalid air notice source");
         const auto& event = notice.at("airEpisode");

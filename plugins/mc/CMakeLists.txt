@@ -1,6 +1,7 @@
 # 将 Windows 回环管道与原生插件生命周期分开验证。
 add_library(dfy_mc_bridge STATIC src/pipe_exchange.cpp src/pipe_exchange.hpp src/world_protocol.cpp src/world_protocol.hpp src/game_work.cpp src/game_work.hpp)
 target_sources(dfy_mc_bridge PRIVATE src/partner_feed.cpp src/partner_feed.hpp)
+target_sources(dfy_mc_bridge PRIVATE src/self_observation.cpp src/self_observation.hpp)
 target_sources(dfy_mc_bridge PRIVATE src/support_evidence.hpp src/effect_evidence.hpp src/meal_evidence.hpp src/world_conditions.hpp src/placement_evidence.hpp)
 target_link_libraries(dfy_mc_bridge PRIVATE dfy_build_options nlohmann_json::nlohmann_json)
 target_include_directories(dfy_mc_bridge PUBLIC src)
