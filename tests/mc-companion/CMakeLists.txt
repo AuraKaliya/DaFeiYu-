@@ -34,6 +34,9 @@ if(DFY_MC_NODE)
   add_test(NAME plugins.mc_meal COMMAND "${DFY_MC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/self-motion.cjs"
     "$<TARGET_FILE:dfy_mc_playtest>" "$<TARGET_FILE_DIR:dfy_mc_companion>" "${PROJECT_BINARY_DIR}/tests/mc-meal" meal)
   set_tests_properties(plugins.mc_meal PROPERTIES TIMEOUT 20 ENVIRONMENT "NODE_PATH=${CMAKE_CURRENT_SOURCE_DIR}/read-only-game")
+  add_test(NAME plugins.mc_conditions COMMAND "${DFY_MC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/self-motion.cjs"
+    "$<TARGET_FILE:dfy_mc_playtest>" "$<TARGET_FILE_DIR:dfy_mc_companion>" "${PROJECT_BINARY_DIR}/tests/mc-conditions" conditions)
+  set_tests_properties(plugins.mc_conditions PROPERTIES TIMEOUT 20 ENVIRONMENT "NODE_PATH=${CMAKE_CURRENT_SOURCE_DIR}/read-only-game")
   add_test(NAME app.mc_pickup_effect COMMAND "${DFY_MC_NODE}" "${PROJECT_SOURCE_DIR}/plugins/mc/tests/ground-pickup.test.cjs"
     --host-status "$<TARGET_FILE:dfy_mc_status_sample_tests>" "$<TARGET_FILE_DIR:dfy_mc_companion>")
   dfy_test_executable(dfy_companion_board_tests companion_board.cpp)

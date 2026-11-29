@@ -1143,6 +1143,29 @@ dfy::model::Response meal_answer(const nlohmann::json& result) {
     throw std::runtime_error("meal: missing receipt evidence");
 }
 
+// 根据游戏原包分别回答时间、区域天气和服务器设置，保留本地降水及现实倒计时的不确定性。
+dfy::model::Response conditions_answer(std::string_view subject, const nlohmann::json& result) {
+    using namespace dfy::model;
+    if (result.value("reasonCode","") == "world_conditions_unavailable" && result.value("source","") == "host.validation")
+        return {{Role::assistant,"当前桥接没有返回这张地图的时间和天气。"}};
+    const auto& e = result.at("environment");
+    if (subject == "time") {
+        const auto& clock = e.at("clock");
+        if (clock.at("state") == "unknown") return {{Role::assistant,"还没收到这张地图的时间包。"}};
+        if (clock.at("state") == "reported" && clock.at("dayTick") == 12400 && e.at("dimension") == "overworld") {
+            if (!clock.at("tickDayTime").get<bool>()) return {{Role::assistant,"服务端报的是 12400 刻，日照没有随游戏刻推进。"}};
+            return {{Role::assistant,"主世界最近报告为 12400 刻，已到黄昏；距离天黑的现实秒数还不能确定。"}};
+        }
+    } else if (subject == "weather" && e.at("weatherScope") == "overworld_packets") {
+        const auto& rain = e.at("rain");
+        if (rain.at("state") == "unknown") return {{Role::assistant,"这张地图还没有明确的降雨起止报告。"}};
+        if (rain.at("active") == true) return {{Role::assistant,"服务端报了主世界开始降雨；我脚下是否淋雨还没确认。"}};
+        if (e.at("rainLevel").at("value") == 0.25) return {{Role::assistant,"服务端报了停雨，最近一次雨势仍是 0.25。"}};
+    } else if (subject == "ticking" && e.at("ticking").at("frozen") == true && e.at("ticking").at("targetTicksPerSecond") == 10)
+        return {{Role::assistant,"最近一次服务端报告显示游戏刻已冻结，目标刻率是每秒 10 刻。"}};
+    throw std::runtime_error("world conditions: fixed case missing its original observation");
+}
+
 // 用固定响应读取原角色生命包、空气包与客户端运动，回答玩家本轮问题。
 // 步骤：按原话选择只读入口 → 核对本次来源和读数 → 根据覆盖给出答复。
 dfy::model::Response vitals_sample(const dfy::model::Request& request) {
@@ -1161,6 +1184,14 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
         if (!input.at("events").empty()) {
             const auto question = input.at("events").back().value("text","");
+            const bool time = question == "这里快天黑了吗？" || question == "离日落还有多久？";
+            const bool weather = question == "这会儿还在下雨吗？" || question == "外面还在下雨吗？" || question == "雨停了吗？";
+            if (time || weather || question == "服务器已经暂停了吗？") {
+                const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_observe"); });
+                if (tool == request.tools.end() || tool->parameters.find("\"world_conditions\"") == std::string::npos)
+                    throw std::runtime_error("conditions: missing observation mode");
+                return {{Role::assistant,"",{{time ? "time" : weather ? "weather" : "ticking",tool->name,R"({"mode":"world_conditions"})"}}},FinishReason::tool_calls};
+            }
             if (question == "你饿了，吃一块面包吧。" || question == "请你自己吃一个面包" || question == "我有面包可以吃吗？") {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& def) { return def.name.ends_with("_eat_bread"); });
                 if (tool == request.tools.end()) throw std::runtime_error("meal: active tool missing");
@@ -1196,6 +1227,8 @@ dfy::model::Response vitals_sample(const dfy::model::Request& request) {
         }
     } else if (last.role == Role::tool) {
         const auto result = Json::parse(last.content.substr(last.content.find('{')));
+        if (last.tool_call_id == "time" || last.tool_call_id == "weather" || last.tool_call_id == "ticking")
+            return conditions_answer(last.tool_call_id,result);
         if (last.tool_call_id == "bread") {
             if (result.at("status") == "accepted") return {{Role::assistant,R"({"internal":"await original meal work"})"}};
             return meal_answer(result);
