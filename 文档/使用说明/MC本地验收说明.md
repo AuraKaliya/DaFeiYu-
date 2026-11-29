@@ -17,7 +17,7 @@ G02 使用两个独立的本机协议身份，没有接触个人账号。它证�
 
 **托管验证。** 在上述世界首次准备好并正常关服后，设置 `DFY_MC_TEST_ROOT`、`DFY_MC_JAVA`、`DFY_MC_PAPER_JAR` 为测试根、Java 可执行文件和 Paper JAR 的绝对路径。世界位于根目录的 `servers/stone-1.21.4`，根目录下创建 `evidence` 子目录。运行 `node tests/mc-companion/connection.cjs --managed`。夹具独占本次回环服进程，等待就绪、读取双端身份、保存证据，并在成功或失败后请求正常停服。每次证据存入新的 `evidence/run-*` 目录。
 
-### 独立回环服脚下支撑验收
+### 独立回环服脚下支撑与本人效果验收
 
 此场景使用 Flying Squid 1.12.0、Minecraft Java 协议 1.21.4、锁文件里的 Mineflayer 4.39.0 和固定响应宿主。服务仅监听本机随机端口。测试服按实际玩家连接补发玩家名单、转送原话并把私聊命令回送给目标客户端。正式角色 Bridge、DLL、当轮工具，以及游戏客户端读取地形和计算碰撞的过程都参与验收。[回环服夹具](../../tests/mc-companion/loopback-support.cjs)
 
@@ -39,6 +39,8 @@ node tests/mc-companion/loopback-support.cjs "$build/tests/Debug/dfy_mc_playtest
 ```
 
 脚下石头位于 `(0,89,0)`，橡木下半砖位于 `(2,89,0)`，圆石位于 `(1,89,0)`。玩家依次询问石头、半砖及石头／圆石接缝。预期依次为单一石头接触、足底高度 89.5 的单一半砖接触、两格均为候选。每次运行单建目录，`support.json` 保存版本、布置、三次预期、碰撞盒、足底实测和玩家实收，`trace/events.jsonl` 保存同一局的正式模型入参和工具回执。不了解地形时的保守结论由离线可控夹具复核。[缺图与跨格用例](../../tests/mc-companion/self-motion.cjs)
+
+同一局随后验收四种缓慢效果读数。服端依次给旁人施加效果、给伙伴施加 600 刻缓慢二级、将伙伴效果刷新为 4 刻并暂缓移除包、向伙伴投递原移除包。预期玩家依次收到“本人尚无记录”、可能影响移速、估算耗尽仍待确认、已收到明确移除。该场景只延迟一个定向移除包，实际游戏客户端解析原包并向正式 Bridge 提供事件。每轮原话、预期答复、客户端实收和效果来源均保存在同一目录的 `effects.json`。[回环效果断言](../../tests/mc-companion/loopback-effects.cjs)
 
 ### 体验资源与观察插件
 

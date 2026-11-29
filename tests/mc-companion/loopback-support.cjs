@@ -9,6 +9,7 @@ const { createMCServer } = require('flying-squid');
 const { Vec3 } = require('vec3');
 const { launch } = require('../../plugins/mc/bridge/start.cjs');
 const { connect, until } = require('./players.cjs');
+const { checkEffects } = require('./loopback-effects.cjs');
 
 // 回环服默认只广播系统聊天。本夹具用收到的真实玩家包和连接 UUID 转送原话，并向发言目标转交实际私聊。
 function pairChat(guest, companion) {
@@ -56,9 +57,12 @@ async function run(exe, pkg, temp) {
     const bridgeFile = path.join(root,'bridge.json');
     fs.writeFileSync(bridgeFile,JSON.stringify(config));
     session = await launch(bridgeFile);
-    const bot = session.bot, replies = [], receipts = [];
+    const bot = session.bot, replies = [], receipts = [], effectReceipts = [];
     guest.on('messagestr',text => replies.push(text));
-    bot.on('partnerSkillExit',e => { if (e.arguments?.mode === 'support') receipts.push(e.result.vitals?.support); });
+    bot.on('partnerSkillExit',e => {
+      if (e.arguments?.mode === 'support') receipts.push(e.result.vitals?.support);
+      if (e.arguments?.mode === 'effects') effectReceipts.push(e.result.vitals?.effects);
+    });
     const companion = await until(() => bot.entity && bot.players.DfyGuestCheck &&
       server.players.find(p => p.username === 'DfyCompanion'),'双角色进入同一地图',30000);
     pairChat(server.players.find(p => p.uuid === guest.player.uuid),companion);
@@ -90,6 +94,15 @@ async function run(exe, pkg, temp) {
     }
     fs.writeFileSync(path.join(root,'support.json'),JSON.stringify({server:require('flying-squid/package.json').version,
       client:require('mineflayer/package.json').version,version:bot.version,node:process.version,cells,cases,receipts,replies},null,2));
+    const questions = [];
+    const effects = await checkEffects(server,companion,server.players.find(p => p.uuid === guest.player.uuid),bot,async (question,answer) => {
+      const order = settled+1, firstReply = replies.length;
+      guest.chat(question);
+      await until(() => settled === order && replies.slice(firstReply).includes(answer),'玩家实收状态效果答复');
+      questions.push({order,question,answer});
+      return effectReceipts.at(-1);
+    });
+    fs.writeFileSync(path.join(root,'effects.json'),JSON.stringify({version:bot.version,questions,effects,replies},null,2));
     fs.writeFileSync(path.join(root,'stop'),'');
     await until(() => host.exitCode !== null,'固定模型宿主关闭');
     assert.equal(host.exitCode,0);

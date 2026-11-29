@@ -3,6 +3,7 @@
 #include "partner_skills.hpp"
 #include "handoff_receipt.hpp"
 #include "support_evidence.hpp"
+#include "effect_evidence.hpp"
 #include "pipe_exchange.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -792,13 +793,16 @@ PartnerReply partner_reply(std::string_view wire, std::string_view id, std::stri
     }
     if (skill == "observe") {
         const auto mode = args.value("mode","");
-        const bool self = mode == "vitals" || mode == "support";
+        const bool self = mode == "vitals" || mode == "support" || mode == "effects";
         if (result.contains("vitals") || (exited && result.at("status") == "done" && self)) {
-            if (!self || args.size() != 1) throw std::invalid_argument("MC: unexpected vitals observation");
+            const bool filtered = mode == "effects" && args.contains("effect");
+            if (!self || args.size() != (filtered ? 2 : 1)) throw std::invalid_argument("MC: unexpected vitals observation");
             const auto& vitals = result.at("vitals");
             verify_vitals(vitals,id,context.at("generation"));
             if (vitals.contains("support") != (mode == "support")) throw std::invalid_argument("MC: mismatched support scope");
             if (mode == "support") verify_support(vitals);
+            if (vitals.contains("effects") != (mode == "effects")) throw std::invalid_argument("MC: mismatched effect scope");
+            if (mode == "effects") verify_effects(vitals,args);
         }
     }
     if (skill == "observe" && (result.contains("handoffReceipt") || (exited && result.at("status") == "done" && args.value("mode","") == "handoff_receipt"))) {

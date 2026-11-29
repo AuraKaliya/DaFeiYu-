@@ -26,7 +26,8 @@ async function run(exe, pkg, temp) {
   let terrain = () => air;
   const bot = Object.assign(new EventEmitter(), { _client:new EventEmitter(), player:{ uuid:randomUUID() },
     players:{ Alex:{ uuid:owner, username:'Alex' } }, entity:{ id:7, position:new Position(0,64,0) },
-    game:{ dimension:'overworld' }, physics:{playerHalfWidth:0.3}, inventory:{ items:() => [] }, blockAt:p => terrain(p),
+    game:{ dimension:'overworld' }, registry:{effects:[{id:0,name:'Speed'},{id:1,name:'Slowness'}]},
+    physics:{playerHalfWidth:0.3}, inventory:{ items:() => [] }, blockAt:p => terrain(p),
     whisper:(name,text) => delivered.push([name,text]) });
   const world = observeWorld(bot), inbox = ownerInbox(bot,world,owner,false,32,undefined,true);
   const partner = partnerService(bot,world,inbox,{},owner);
@@ -42,6 +43,10 @@ async function run(exe, pkg, temp) {
       answer:'我的脚跨在两块方块的接触面上。' },
     { question:'你现在踩着什么方块？', ground:true, feet:[0,64,0.5], terrain:p => p.x < 0 ? null : p.y === 63 ? stone : air,
       answer:'脚边只读到石头，另一侧地形还不清楚。' },
+    { question:'缓慢效果还在吗？', answer:'这次还没有读到我的缓慢效果记录。' },
+    { question:'你为什么走得慢？', effect:['entityEffect',{id:1,amplifier:1,duration:600}], answer:'读到了缓慢二级，它可能影响我的移动速度。' },
+    { question:'缓慢效果还在吗？', effect:['entityEffect',{id:1,amplifier:1,duration:0}], answer:'按标称时长估算已经到期，还没收到移除记录。' },
+    { question:'缓慢效果还在吗？', effect:['entityEffectEnd',{id:1}], answer:'我收到了缓慢效果的移除记录。' },
   ];
   bot.on('partnerSkillExit',event => exits.push([event.order,event.skill,event.result.status]));
   let count = 0, ticking = false;
@@ -53,6 +58,7 @@ async function run(exe, pkg, temp) {
     ticking = !scene.teleported;
     terrain = scene.terrain ?? (() => air);
     if (scene.feet) bot.entity.position.set(...scene.feet);
+    if (scene.effect) bot.emit(scene.effect[0],bot.entity,scene.effect[1]);
     Object.assign(bot.entity,{ onGround:scene.ground, velocity:{y:scene.y} });
     bot.emit(ticking ? 'physicsTick' : 'forcedMove');
     bot._client.emit('playerChat',{ sender:owner, plainMessage:scene.question, verified:true });

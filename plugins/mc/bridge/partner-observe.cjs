@@ -22,6 +22,13 @@ function observationInput(args) {
     if (Object.keys(args).length !== 1) throw invalidObservation('observe_vitals_parameters', '本人状态与脚底观察只读取同场伙伴自身');
     return { mode };
   }
+  if (mode === 'effects') {
+    if (Object.keys(args).some(key => !['mode','effect'].includes(key)) ||
+        (Object.hasOwn(args,'effect') && (typeof args.effect !== 'string' || !/^[a-z][a-z0-9_]{0,79}$/.test(args.effect))))
+      throw invalidObservation('observe_effect_parameters','效果查询可指定一个注册名，例如 slowness');
+    return {mode,options:{effect:args.effect}};
+  }
+  if (Object.hasOwn(args,'effect')) throw invalidObservation('observe_effect_parameters','按效果名查询需要 mode=effects');
   if (mode === 'chest') {
     if (Object.keys(args).length !== 3 || !Number.isSafeInteger(args.message) || args.message <= 0 ||
         typeof args.item !== 'string' || !/^(?:minecraft:)?[a-z0-9_]{1,80}$/.test(args.item))
