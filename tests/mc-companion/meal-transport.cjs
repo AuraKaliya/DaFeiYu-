@@ -15,6 +15,7 @@ function mealTransport(bot) {
   bot.isAlive = true;
   bot.quickBarSlot = 0;
   bot.game.gameMode = 'survival';
+  bot._client.emit('game_state_change',{reason:'change_game_mode',gameMode:0});
   bot.registry.itemsByName = {bread:{id:5,stackSize:64}};
   bot.inventory = {slots,hotbarStart:36,inventoryStart:9,inventoryEnd:45,items:() => slots.filter(Boolean)};
   Object.defineProperty(bot,'heldItem',{get:() => slots[36]});

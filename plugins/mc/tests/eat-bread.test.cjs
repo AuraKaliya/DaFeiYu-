@@ -14,7 +14,8 @@ function game(text = '你饿了，吃一块面包吧。') {
   const claims = new Map();
   const inbox = {get:(_generation,id) => id === order ? {type:'player.message',text} : null,
     itemWork:(_generation,id,claim) => { if (claim && !claims.has(id)) claims.set(id,claim); return claims.get(id); }};
-  const world = {read:() => ({generation:'a'}),vitals:() => ({actor:'actor',entityId:12,dimension:'overworld',
+  const world = {read:() => ({generation:'a'}),gameMode:() => ({value:'survival',source:'login',revision:1,sampledAtMs:0}),
+    vitals:() => ({actor:'actor',entityId:12,dimension:'overworld',
     readAtMs:Math.floor(performance.now()),health:{state:'sampled',food:bot.food,sampledAtMs:0}})};
   bot.activateItem = () => { ++uses; bot.usingHeldItem = true; };
   bot.deactivateItem = () => { ++stops; bot.usingHeldItem = false; };
@@ -69,6 +70,26 @@ test('partial or cancelled meals retain evidence and do not resubmit', async () 
   const denied = game('我有面包吗？');
   await assert.rejects(denied.run().done,{code:'bread_order_required'});
   assert.deepEqual([full.uses(),custom.uses(),denied.uses()],[0,0,0]);
+});
+
+// 客户端显示为生存也不能代替服务端来源，消费进行中切出再切回同样保留未知归因。
+test('a meal requires the active server survival mode before and throughout use', async () => {
+  for (const value of ['unknown','creative','adventure','spectator']) {
+    const g = game();
+    g.world.gameMode = () => ({value});
+    await assert.rejects(g.run().done,{code:value === 'unknown' ? 'bread_mode_unknown':'bread_requires_survival'});
+    assert.equal(g.uses(),0);
+  }
+  const g = game(), active = g.run();
+  let mode = {value:'creative',source:'change_game_mode',revision:2,sampledAtMs:2};
+  g.world.gameMode = () => mode;
+  g.bot._client.emit('game_state_change',{reason:3});
+  mode = {...mode,value:'survival',revision:3};
+  g.bot._client.emit('game_state_change',{reason:3});
+  g.stock(); g.food(); g.finish();
+  await assert.rejects(active.done,{code:'bread_unconfirmed'});
+  const meal = active.job.receipt.result.meal;
+  assert.deepEqual([meal.state,meal.startMode.revision,meal.endMode.revision,g.stops()],['partial',1,3,1]);
 });
 
 // 采样期间换槽或无关饥饿变化都使归因不完整，后来读到相同终值也不能补成成功。
