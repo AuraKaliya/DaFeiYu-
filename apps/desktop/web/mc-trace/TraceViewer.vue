@@ -108,7 +108,7 @@ function show(next: Panel) {
   void revealInspector();
 }
 
-// 选择送模尝试，可直接查看具体工具的裁定和结果。
+// 选择模型请求尝试，可直接查看具体工具的裁定和结果。
 function selectStage(key: string, tool?: string) {
   stageId.value = key;
   panel.value = tool === undefined ? 'prompt' : 'outcome';
@@ -182,7 +182,7 @@ watch(loaded, (next, prior) => {
     <main v-if="!loaded" class="welcome">
       <div class="welcome-card">
         <h2>打开一局 Minecraft Trace</h2>
-        <p>选择 <code>events.jsonl</code>，按回合检查实际送模、程序裁定和游戏效果。</p>
+        <p>选择 <code>events.jsonl</code>，按回合检查模型请求、程序裁定和游戏效果。</p>
         <p>可同时选择同局的 <code>game-actions.jsonl</code>，也可以把文件拖到这里。</p>
         <button class="button accent" type="button" @click="traceInput?.click()">选择本地文件</button>
       </div>
@@ -196,14 +196,14 @@ watch(loaded, (next, prior) => {
       <main v-else class="round"><p class="empty">文件中没有可确认的 MC 伙伴回合。</p></main>
       <aside ref="inspector" class="inspector" aria-label="记录详情">
         <header v-if="selected" class="inspector-header" aria-label="详情切换">
-          <button type="button" :aria-pressed="panel === 'prompt'" @click="show('prompt')">实际送模</button>
+          <button type="button" :aria-pressed="panel === 'prompt'" @click="show('prompt')">模型请求</button>
           <button type="button" :aria-pressed="panel === 'outcome'" @click="show('outcome')">响应与裁定</button>
           <button type="button" :aria-pressed="panel === 'mc'" @click="show('mc')">MC 实效</button>
           <button type="button" :aria-pressed="panel === 'raw'" @click="show('raw')">原始记录</button>
         </header>
-        <PromptView v-if="panel === 'prompt' && stage?.prepared" :key="selectedKey + '/' + stage.key"
-          :source="loaded" :prepared="stage.prepared" :previous="earlierPrepared" @inspect="inspect" />
-        <p v-else-if="panel === 'prompt'" class="empty">所选阶段未见装配记录。</p>
+        <PromptView v-if="panel === 'prompt' && stage" :key="selectedKey + '/' + stage.key"
+          :source="loaded" :stage="stage" :previous="earlierPrepared" @inspect="inspect" />
+        <p v-else-if="panel === 'prompt'" class="empty">未选中模型步骤。</p>
         <OutcomeView v-else-if="panel === 'outcome' && selected" :key="selectedKey + '/' + stageId"
           :source="loaded" :round="selected" :stage="stage" @inspect="inspect" />
         <McEvidenceView v-else-if="panel === 'mc'" :key="selectedKey" :source="loaded" :evidence="evidence"

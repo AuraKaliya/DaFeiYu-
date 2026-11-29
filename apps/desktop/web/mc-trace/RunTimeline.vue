@@ -22,7 +22,7 @@ const nodes = computed(() => {
 
 // 标记一次实际调用的退出或尚缺的证据。
 function modelStatus(stage: ModelStage) {
-  if (stage.exited?.result) return statusLabel(stage.exited.result);
+  if (stage.exited) return stage.exited.result ? statusLabel(stage.exited.result) : '已记录退出';
   return stage.submitted ? '未见响应' : '未见提交';
 }
 
@@ -51,7 +51,7 @@ function toolStatus(entry?: RecordEntry) {
       <p v-if="round.input?.reason" class="muted">触发依据 <code>{{ round.input.reason }}</code></p>
       <dl class="round-metrics">
         <div><dt>宿主回合</dt><dd>{{ roundStatus(round) }}</dd></div>
-        <div><dt>模型调用</dt><dd>{{ round.modelCount }}</dd></div>
+        <div><dt>模型提交记录</dt><dd>{{ round.modelCount }}</dd></div>
         <div><dt>已记录跨度</dt><dd>{{ duration(total) }}</dd></div>
       </dl>
     </header>

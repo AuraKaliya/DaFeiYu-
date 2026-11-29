@@ -27,6 +27,10 @@ add_test(NAME ui.asset_incremental COMMAND "${CMAKE_COMMAND}"
 set_tests_properties(ui.asset_incremental PROPERTIES TIMEOUT 45)
 add_test(NAME ui.message_history_state COMMAND "${DFY_NPM_EXECUTABLE}" run test:history)
 set_tests_properties(ui.message_history_state PROPERTIES WORKING_DIRECTORY "${DFY_UI_WEB}" TIMEOUT 15)
+add_test(NAME ui.mc_trace_viewer COMMAND "${DFY_NPM_EXECUTABLE}" run test:mc-trace)
+get_filename_component(dfy_ui_npm_dir "${DFY_NPM_EXECUTABLE}" DIRECTORY)
+set_tests_properties(ui.mc_trace_viewer PROPERTIES WORKING_DIRECTORY "${DFY_UI_WEB}" TIMEOUT 30
+  ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${dfy_ui_npm_dir}")
 add_test(NAME ui.mailbox_observer COMMAND "${DFY_NPM_EXECUTABLE}" run test:mailbox)
 set_tests_properties(ui.mailbox_observer PROPERTIES WORKING_DIRECTORY "${DFY_UI_WEB}" TIMEOUT 15)
 add_test(NAME ui.plugin_directory COMMAND "${DFY_NPM_EXECUTABLE}" run test:plugins)
