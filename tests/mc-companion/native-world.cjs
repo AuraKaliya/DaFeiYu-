@@ -146,8 +146,10 @@ function refusedGround() {
 // 步骤：签发管道短名并保存用户设置 → 运行原生安装与执行探针 → 核对调用数并关闭。
 async function main() {
   const [exe, packagePath, temp, variant, logCli] = process.argv.slice(2);
-  const transfer = variant?.startsWith('partner-log-chest-');
-  const transfers = transfer && require('./transfer-log-check.cjs');
+  const inventoryLog = variant?.startsWith('partner-log-inventory-');
+  const queueLog = variant?.startsWith('partner-log-queue-');
+  const transfer = inventoryLog || queueLog || variant?.startsWith('partner-log-chest-');
+  const transfers = transfer && require(queueLog ? './queue-log-check.cjs' : inventoryLog ? './inventory-log-check.cjs' : './transfer-log-check.cjs');
   const boardWindow = variant === 'board-window';
   const controllerRestart = variant === 'partner-controller-restart';
   const interrupt = variant === 'partner-interrupt';
@@ -1248,6 +1250,7 @@ async function main() {
     }
     if (partnerLoop) assert.equal(releases, execution ? 0 : 2);
     if (transfer) { transfers.check(logCli,root,variant); return; }
+    if (logCli && (revision || refusedCollection)) require('./action-log-check.cjs').check(logCli,root,variant);
     if (approvalAttention) {
       const rows = fs.readFileSync(path.join(root,'trace','events.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
       const receipts = rows.filter(row => row.kind === 'mail.received' && row.category === 'mc.confirmation.execution');
@@ -1578,7 +1581,7 @@ async function main() {
         const dir = path.join(root, 'user', 'logs');
         const rows = fs.readdirSync(dir).filter(name => name.endsWith('.jsonl')).flatMap(name =>
           fs.readFileSync(path.join(dir, name), 'utf8').trim().split('\n').map(JSON.parse));
-        const actions = rows.filter(row => row.type === 'plugin.mc.companion' && row.event === 'action.accepted');
+        const actions = rows.filter(row => row.type === 'plugin.mc.companion' && row.event === 'action.accepted' && row.content.action === 'follow');
         assert.equal(actions.length, 1, '原跟随和续段共用一次逻辑接纳');
         const [action] = actions;
         assert.deepEqual(action.content, {action:'follow', arguments:{distance:suspend ? 4 : 3}});
@@ -1592,7 +1595,7 @@ async function main() {
           assert.ok(trace.some(row => sameStep(row) && row.kind === 'tool.admitted' && row.invocation === action.invocation));
           if (!activeLog && !suspend) assert.equal(trace.filter(row => sameStep(row) && row.kind === 'tool.candidate' && row.name.endsWith('_follow')).length, 2);
           if (logCli) {
-            const query = ['--log-query',dir,'--type','plugin.mc.companion','--field','content.action=follow',
+            const query = ['--log-query',dir,'--type','plugin.mc.companion','--event','action.accepted','--field','content.action=follow',
               '--from',new Date(action.utcMs-1000).toISOString(),'--to',new Date(action.utcMs+1000).toISOString()];
             const run = ['--log-turn',dir,'--trace',path.join(root,'trace','events.jsonl'),'--instance',action.instance,
               '--session',String(action.session),'--turn',String(action.turn)];

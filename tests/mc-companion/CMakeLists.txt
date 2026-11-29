@@ -114,7 +114,18 @@ if(DFY_MC_NODE)
       "$<TARGET_FILE:dfy_mc_plugin_partner_tests>" "$<TARGET_FILE_DIR:dfy_mc_companion>" "${PROJECT_BINARY_DIR}/tests/mc-partner" partner-follow-${outcome})
   endforeach()
   if(BUILD_CLI)
-    foreach(scenario IN ITEMS partner-follow partner-log-active partner-log-chest-short partner-log-chest-empty partner-log-chest-late partner-log-chest-unobserved partner-log-chest-partial partner-log-chest-refused)
+    dfy_test_executable(dfy_mc_legacy_log_tests legacy-log-driver.cpp)
+    target_link_libraries(dfy_mc_legacy_log_tests PRIVATE dfy_application dfy_plugin_tools nlohmann_json::nlohmann_json dfy_build_options)
+    add_dependencies(dfy_mc_legacy_log_tests dfy_mc_companion)
+    add_test(NAME app.log_analysis.mc_legacy COMMAND "${DFY_MC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/legacy-log-check.cjs"
+      "$<TARGET_FILE:dfy_mc_legacy_log_tests>" "$<TARGET_FILE_DIR:dfy_mc_companion>" "${PROJECT_BINARY_DIR}/tests/mc-partner" "$<TARGET_FILE:dafeiyu-cli>")
+    foreach(scenario IN ITEMS partner-follow partner-log-active partner-log-chest-short partner-log-chest-empty partner-log-chest-late partner-log-chest-unobserved partner-log-chest-partial partner-log-chest-refused partner-log-chest-free partner-log-chest-store partner-log-chest-store-refused partner-log-chest-store-late
+        partner-revision-layered partner-revision-layered-stock partner-revision-layered-blocked partner-revision-pointed-craft
+        partner-revision-pointed-craft-no-pickup partner-revision-correction-late
+        partner-log-inventory-meal partner-log-inventory-meal-refused partner-log-inventory-meal-interrupted
+        partner-log-inventory-pickup partner-log-inventory-pickup-refused partner-revision-navigation-restart
+        partner-refused-collection partner-refused-collection-queue partner-refused-collection-plan
+        partner-log-queue-clear partner-log-queue-replace)
       add_test(NAME app.log_analysis.${scenario} COMMAND "${DFY_MC_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/native-world.cjs"
         "$<TARGET_FILE:dfy_mc_plugin_partner_tests>" "$<TARGET_FILE_DIR:dfy_mc_companion>" "${PROJECT_BINARY_DIR}/tests/mc-partner" "${scenario}" "$<TARGET_FILE:dafeiyu-cli>")
       set_tests_properties(app.log_analysis.${scenario} PROPERTIES TIMEOUT 25)

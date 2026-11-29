@@ -387,6 +387,8 @@ int verify_plan_revision(const std::filesystem::path& package, const std::filesy
     std::uint64_t original_admission = 0;
     app::ApplicationRunConfig run;
     run.trace_directory = root;
+    const auto software = std::make_shared<app::SoftwareLog>(root/"user",app::SoftwareRole::host);
+    run.software_log = software;
     Config model_config;
     if (observation_batch || response_timing) {
         model_config.provider = "deepseek";
@@ -1781,7 +1783,9 @@ int verify_refused_collection(const std::filesystem::path& package, const std::f
     const bool sequence = variant.ends_with(L"-queue"), plan = variant.ends_with(L"-plan");
     std::atomic_uint receipts = 0;
     std::uint64_t pending_item = 0;
+    const auto software=std::make_shared<app::SoftwareLog>(root/"user",app::SoftwareRole::host);
     app::ApplicationRunConfig run;
+    run.software_log=software;
     run.trace_directory = root;
     app::Application host({},root/"packages",root/"user",Backend{[&](const auto&, const Request& formal) -> Response {
         const auto request = dfy::mc_test::scenario_request(formal);
@@ -1873,32 +1877,67 @@ int verify_refused_collection(const std::filesystem::path& package, const std::f
 // 用固定模型响应依次提交原委托、取箱、按实取给物和原号复查。
 // 步骤：展开库存工具 → 提交独立工作 → 按原号复查 → 结束回合。
 dfy::model::Response transfer_sample(const dfy::model::Request& request, const std::filesystem::path& root,
-    int& stage, bool empty, bool late, bool partial) {
+    int& stage, bool empty, bool late, bool partial, std::wstring_view variant) {
     using namespace dfy::model;
     using Json = nlohmann::json;
     const auto& last = request.messages.back();
     const Response quiet{{Role::assistant,R"({"internal":"receipt read"})"}};
+    const bool inventory=variant.starts_with(L"partner-log-inventory-");
+    const bool meal=variant.find(L"-meal")!=variant.npos;
     const auto call = [&](std::string_view suffix, Json args) -> Response {
         const auto tool = std::ranges::find_if(request.tools,[&](const auto& t) { return t.name.ends_with(suffix); });
         if (tool==request.tools.end()) throw std::runtime_error("missing transfer tool: "+std::string(suffix));
         return {{Role::assistant,"",{{std::to_string(++stage),tool->name,args.dump()}}},FinishReason::tool_calls};
     };
+    if (variant.starts_with(L"partner-log-queue-")) {
+        const bool replace=variant.ends_with(L"replace");
+        const auto step=[](int x) { return Json{{"skill","move"},{"arguments",{{"x",x},{"y",64},{"z",1}}}}; };
+        const auto wait_for=[&](const char* file) {
+            const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+            while (!std::filesystem::exists(root/file) && std::chrono::steady_clock::now()<limit)
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (!std::filesystem::exists(root/file)) throw std::runtime_error(file);
+        };
+        if (stage==0) {
+            const auto input=Json::parse(last.content);
+            if (input.at("events").empty() || input.at("events").back().at("type")!="player.message") return quiet;
+            return call("_queue_actions",{{"operation","append"},{"steps",{step(1),step(2)}}});
+        }
+        if (stage==1) {
+            wait_for("queue-active");
+            std::string active;
+            std::ifstream(root/"queue-active")>>active;
+            if (replace) return call("_queue_actions",{{"operation","replace"},{"work",active},{"steps",{step(3)}}});
+            return call("_queue_actions",{{"operation","clear"}});
+        }
+        std::ofstream(root/"queue-edited").put('1');
+        wait_for("queue-ended");
+        return call("_reply",{{"text","checked"},{"finish",true}});
+    }
     if (stage==0) {
         const auto input=Json::parse(last.content);
         if (input.at("events").empty() || input.at("events").back().at("type")!="player.message") return quiet;
-        return call("_skills",{{"categories",{"inventory"}}});
+        return call("_skills",{{"categories",{meal ? "use_item" : "inventory"}}});
     }
     if (stage==1) {
-        if (std::ranges::none_of(request.tools,[](const auto& t) { return t.name.ends_with("_withdraw_item"); })) return quiet;
+        if (std::ranges::none_of(request.tools,[&](const auto& t) { return t.name.ends_with(meal ? "_eat_bread" : "_withdraw_item"); })) return quiet;
+        if (meal) return call("_eat_bread",{{"sourceMessage",2}});
+        if (inventory) return call("_pickup_drop",{{"entity","fff01234-1234-1234-1234-123456789abc"},
+            {"item","dirt"},{"observation","source"},{"count",3}});
+        if (variant.ends_with(L"free")) return call("_give_item",{{"recipient","fff01234-1234-1234-1234-123456789abc"},
+            {"item","cobblestone"},{"count",3},{"observation","offer"}});
+        if (variant.find(L"-store")!=variant.npos)
+            return call("_store_item",{{"sourceMessage",2},{"observation","box"},{"item","cobblestone"},{"count",8}});
         return call("_withdraw_item",{{"sourceMessage",2},{"observation","box"},{"item","cobblestone"},
             {"destination","companion_inventory"},{"count",8}});
     }
+    if (inventory) return call("_reply",{{"text","checked"},{"finish",true}});
     std::string work;
     if (late && stage==2) {
         std::ifstream(root/"withdrawal-id") >> work;
         return call("_observe",{{"mode","chest_receipt"},{"work",work}});
     }
-    if (stage==(late ? 3 : 2) && !empty) {
+    if (stage==(late ? 3 : 2) && !empty && variant.find(L"-store")==variant.npos && !variant.ends_with(L"free")) {
         std::ifstream(root/"withdrawal-id") >> work;
         return call("_give_item",{{"recipient","fff01234-1234-1234-1234-123456789abc"},{"item","cobblestone"},
             {"count",late || partial ? 8 : 3},{"observation","offer"},{"withdrawalWork",work}});
@@ -1940,7 +1979,7 @@ int wmain(int argc, wchar_t** argv) {
         const bool suspend = argc == 4 && std::wstring_view(argv[3]).starts_with(L"partner-follow-collect");
         const bool recovery = argc == 4 && std::wstring_view(argv[3]) == L"partner-follow-recovery";
         const auto variant = argc==4 ? std::wstring_view(argv[3]) : std::wstring_view{};
-        const bool transfer = variant.starts_with(L"partner-log-chest-");
+        const bool transfer = variant.starts_with(L"partner-log-chest-") || variant.starts_with(L"partner-log-inventory-") || variant.starts_with(L"partner-log-queue-");
         int transfer_stage = 0;
         const bool active_log = argc==4 && std::wstring_view(argv[3])==L"partner-log-active";
         const bool follow = active_log || suspend || recovery || (argc == 4 && std::wstring_view(argv[3]) == L"partner-follow");
@@ -1966,7 +2005,7 @@ int wmain(int argc, wchar_t** argv) {
                 request.messages.front().content.find("\nMinecraft 同场规则\n") == std::string::npos)
                 throw std::runtime_error("partner lost the host persona or its scene rules");
             const auto& last = request.messages.back();
-            if (transfer) return transfer_sample(request,root,transfer_stage,variant.ends_with(L"empty") || variant.ends_with(L"refused"),variant.ends_with(L"late"),variant.ends_with(L"partial"));
+            if (transfer) return transfer_sample(request,root,transfer_stage,variant.ends_with(L"empty") || variant.ends_with(L"refused"),variant.ends_with(L"late"),variant.ends_with(L"partial"),variant);
             if (suspend && last.role == Role::tool && last.tool_call_id == "dig-scope") {
                 const auto tool = std::ranges::find_if(request.tools,[](const auto& item) { return item.name.ends_with("_dig_block"); });
                 if (tool == request.tools.end()) throw std::runtime_error("exact digging required discovery");

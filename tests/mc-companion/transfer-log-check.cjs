@@ -53,7 +53,16 @@ function fixture(root, variant) {
     const {generation,order} = context;
     const position = {x:0,y:64,z:0};
     let result;
-    if (skill==='withdraw_item') {
+    if (skill==='store_item') {
+      take=id;
+      fs.writeFileSync(join(root,'withdrawal-id'),id);
+      if (refused) return {...context,skill,exited:true,result:{status:'blocked',reasonCode:'chest_order_mismatch'}};
+      const proof={work:id,generation,dimension:'overworld',sourceMessage:order,pointedMessage:1,
+        cell:position,owner:player,actor:generation,item:'cobblestone',observation:'box',requested:8,limit:8,attempted:true,
+        before:{sampledAtMs:10,container:slots(27,2),stock:slots(36,11)},state:'pending'};
+      original=reconcileTransfer(proof,{sampledAtMs:11,container:slots(27,10),stock:slots(36,3)});
+      result=late ? {status:'interrupted',reasonCode:'chest_effect_unconfirmed',deposit:proof} : {status:'done',deposit:original};
+    } else if (skill==='withdraw_item') {
       assert.equal(take,undefined);
       take=id;
       fs.writeFileSync(join(root,'withdrawal-id'),id);
@@ -102,7 +111,33 @@ function fixture(root, variant) {
 function check(cli, root, variant) {
   const late=variant.endsWith('late'), empty=variant.endsWith('empty'), missing=variant.endsWith('unobserved');
   const partial=variant.endsWith('partial');
-  const log=join(root,'user','logs'), take=fs.readFileSync(join(root,'withdrawal-id'),'utf8');
+  const log=join(root,'user','logs');
+  if (variant.includes('-store') || variant.endsWith('-free')) {
+    const free=variant.endsWith('-free');
+    const id=fs.readFileSync(join(root,free ? 'handoff-id' : 'withdrawal-id'),'utf8');
+    const args=['--log-query',log,'--type','plugin.mc.companion','--work',id];
+    const read=a=>execFileSync(cli,a,{encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+    const {instance,pluginInstance}=read(args)[0].record;
+    const lines=read([...args,'--instance',instance,'--pluginInstance',String(pluginInstance)]);
+    assert.equal(lines.pop().matched,lines.length);
+    assert.ok(lines.every(r=>r.file && r.line && r.record.turn && r.record.invocation));
+    const rows=lines.map(r=>r.record);
+    if (variant.endsWith('refused')) {
+      assert.deepEqual(rows.map(r=>[r.event,r.content.reason]),[['transfer.refused','chest_order_mismatch']]);
+    } else {
+      assert.equal(rows.filter(r=>r.event==='action.accepted').length,1);
+      if (free) {
+        const result=rows.find(r=>r.event==='handoff.verified').content;
+        assert.deepEqual([result.withdrawalWork,result.submitted,result.recipientPicked,result.pending],['',3,3,0]);
+      } else {
+        const deposits=rows.filter(r=>r.event.startsWith('deposit.'));
+        assert.deepEqual(deposits.map(r=>[r.level,r.content.stored,r.content.remaining]),
+          late ? [['warn',undefined,undefined],['info',8,0]] : [['info',8,0]]);
+      }
+    }
+    return;
+  }
+  const take=fs.readFileSync(join(root,'withdrawal-id'),'utf8');
   const query=['--log-query',log,'--type','plugin.mc.companion'];
   const first=execFileSync(cli,[...query,'--work',take,'--field','content.action=withdraw_item'],{encoding:'utf8'});
   const {instance,pluginInstance}=JSON.parse(first.split('\n')[0]).record;
