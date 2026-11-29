@@ -413,7 +413,7 @@ struct Window : std::enable_shared_from_this<Window> {
             resident_client = std::make_unique<dfy::management::Client>(data,definition,[=] {
                 if (fixture_only) throw std::runtime_error("fixture resident unavailable");
                 if (pinned) throw std::runtime_error("original tray resident unavailable");
-                dfy::management::launch_host(config,packages,data);
+                dfy::management::launch_host(root,config,packages,data);
             },[data,log=software,opener=std::move(opener)](bool open) { return dfy::ui::log_settings(data,*log,open,opener); },software);
         }
     }
@@ -577,7 +577,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
 #ifdef DFY_UI_RUN_STATUS_TEST
         if (run_status_mode) state->run_status_probe = std::make_shared<dfy::tests::UiRunStatusProbe>(__wargv[2]);
 #endif
+#ifdef DFY_UI_RUN_STATUS_TEST
+        state->assets = DFY_UI_TEST_ASSETS;
+#else
         state->assets = dfy::app::executable_directory()/L"ui";
+#endif
         WNDCLASSW kind{}; kind.lpfnWndProc = procedure; kind.hInstance = instance; kind.lpszClassName = dfy::ui::panel_window_class;
         kind.hCursor = LoadCursorW(nullptr,IDC_ARROW); if (!RegisterClassW(&kind)) throw std::runtime_error("window class failed");
         const DWORD extended = automatic ? WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW : 0;

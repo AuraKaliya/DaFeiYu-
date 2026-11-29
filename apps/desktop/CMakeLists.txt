@@ -4,13 +4,20 @@ target_include_directories(dfy_ui_scope PUBLIC src/host)
 target_link_libraries(dfy_ui_scope PRIVATE dfy_build_options)
 dfy_group_target(dfy_ui_scope App)
 
-add_executable(dafeiyu WIN32 src/main.cpp src/interaction_probe.cpp src/interaction_probe.hpp
-  src/host/local_content.cpp src/host/local_content.hpp src/host/webview_support.hpp
-  src/host/frame_channel.cpp src/host/frame_channel.hpp src/host/probe_host.cpp src/host/probe_host.hpp
-  src/host/browser_lifetime.cpp src/host/browser_lifetime.hpp)
-target_link_libraries(dafeiyu PRIVATE dfy_ui_scope dfy_resident_tray dfy_webview2 dfy_build_options
-  dfy_management_client nlohmann_json::nlohmann_json ole32 shell32 user32 dwmapi)
-target_compile_definitions(dafeiyu PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+# 同一份原生窗口实现供正式桌面和协议测试使用，各入口独立选择是否链接本体夹具。
+function(dfy_configure_desktop_window target)
+  set(src "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src")
+  target_sources(${target} PRIVATE "${src}/main.cpp" "${src}/interaction_probe.cpp" "${src}/interaction_probe.hpp"
+    "${src}/host/local_content.cpp" "${src}/host/local_content.hpp" "${src}/host/webview_support.hpp"
+    "${src}/host/frame_channel.cpp" "${src}/host/frame_channel.hpp" "${src}/host/probe_host.cpp" "${src}/host/probe_host.hpp"
+    "${src}/host/browser_lifetime.cpp" "${src}/host/browser_lifetime.hpp")
+  target_link_libraries(${target} PRIVATE dfy_ui_scope dfy_resident_tray dfy_webview2 dfy_build_options
+    dfy_management_client nlohmann_json::nlohmann_json ole32 shell32 user32 dwmapi)
+  target_compile_definitions(${target} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+endfunction()
+
+add_executable(dafeiyu WIN32)
+dfy_configure_desktop_window(dafeiyu)
 set_target_properties(dafeiyu PROPERTIES FOLDER App
   VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:dafeiyu>"
   RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin/$<CONFIG>")

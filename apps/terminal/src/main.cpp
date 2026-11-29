@@ -3,6 +3,7 @@
 #include "diagnostic_files.hpp"
 #include "diagnostics.hpp"
 #include "resident_entry.hpp"
+#include "paths.hpp"
 #include "software_log.hpp"
 #include "management/resident.hpp"
 #include "management/client.hpp"
@@ -100,7 +101,7 @@ int run(const std::vector<std::filesystem::path>& args) {
             (void)dfy::management::read_runtime_config(paths.model, *software);
             const auto identity = dfy::management::startup_identity(paths.model, paths.plugins, paths.trace);
             auto binding = dfy::management::connect_or_launch({}, paths.data, identity, [&] {
-                dfy::management::launch_host(paths.model, paths.plugins, paths.data, paths.trace);
+                dfy::management::launch_host(dfy::app::executable_directory(), paths.model, paths.plugins, paths.data, paths.trace);
             }, software.get());
             software->bind(binding.instance,binding.client);
             software->record(dfy::app::SoftwareEvent::client_connected,dfy::app::SoftwareResult::ok);

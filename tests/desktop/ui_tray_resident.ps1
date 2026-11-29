@@ -1,4 +1,4 @@
-﻿param([string]$App, [string]$Root, [switch]$WithPanel)
+﻿param([string]$App, [string]$Root, [string]$PanelProbe)
 $ErrorActionPreference = 'Stop'
 Add-Type @'
 using System;
@@ -15,6 +15,14 @@ public static class TrayWindows {
 '@
 $base = [IO.Directory]::CreateDirectory($Root).FullName
 $folder = [IO.Directory]::CreateDirectory((Join-Path $base ('tray-' + [guid]::NewGuid().ToString('N')))).FullName
+# 托盘按产品约定打开同目录的 dafeiyu.exe；本次夹具在独立目录配对真实宿主和受控窗口。
+if ($PanelProbe) {
+    $programs = [IO.Directory]::CreateDirectory((Join-Path $folder 'programs')).FullName
+    $runtimeHost = Join-Path $programs 'dafeiyu-host.exe'
+    Copy-Item -LiteralPath $App -Destination $runtimeHost
+    Copy-Item -LiteralPath $PanelProbe -Destination (Join-Path $programs 'dafeiyu.exe')
+    $App = $runtimeHost
+}
 $config = Join-Path $folder 'offline.json'
 [IO.File]::WriteAllText($config, '{"provider":"deepseek","base_url":"https://offline.invalid","model":"fixture","api_key_env":"DFY_UNUSED_TRAY_TEST"}')
 $owners = @()
@@ -121,7 +129,7 @@ try {
     if ((Read-Event $a.Data 'tray.open_logs').result -ne 'accepted' -or (Read-Event $b.Data 'tray.open_logs')) { throw 'Incorrect log target' }
 
     Send-Native $a.Tray 0x8011 0 0x10400
-    if ($WithPanel) {
+    if ($PanelProbe) {
         $first = Wait-Panel $a
         $views += $first
         Send-Native $b.Tray 0x111 1
@@ -158,7 +166,7 @@ try {
     if ((Read-Event $a.Data 'tray.removed').result -ne 'ok' -or (Read-Event $a.Data 'stop.accepted').operation -ne ('stop-' + $a.Instance)) {
         throw 'Missing original shutdown or icon removal'
     }
-    if ($WithPanel -and (!$reopened.Process.WaitForExit(8000) -or $reopened.Process.ExitCode -ne 0 -or $other.Process.HasExited)) {
+    if ($PanelProbe -and (!$reopened.Process.WaitForExit(8000) -or $reopened.Process.ExitCode -ne 0 -or $other.Process.HasExited)) {
         throw 'Panel shutdown crossed profile boundaries'
     }
 } catch {
