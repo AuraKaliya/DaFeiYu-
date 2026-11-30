@@ -27,6 +27,14 @@ Handle own(HINTERNET handle) {
 // 通过 Windows 系统网络栈执行一次 HTTPS JSON 请求，保留系统证书校验。
 // 步骤：解析地址 → 创建连接并设置超时 → 发送认证请求 → 读取状态与有界正文。
 Response post_json(const std::string& url, const std::string& api_key, const std::string& body, int timeout_ms) {
+    return file_request(url,api_key,body,timeout_ms,L"application/json; charset=utf-8",false);
+}
+
+// 仅向给定 HTTPS 端点发送本次载荷，禁止重定向携带授权头。
+// 步骤：核对端点及请求体 → 设置连接与请求类型 → 读取有界回执。
+Response file_request(const std::string& url,const std::string& api_key,const std::string& body,int timeout_ms,
+    const std::wstring& content_type,bool remove) {
+    if (content_type.find_first_of(L"\r\n")!=content_type.npos) throw std::invalid_argument("network: invalid content type");
     const std::wstring address(url.begin(), url.end());
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof(parts);
@@ -42,13 +50,13 @@ Response post_json(const std::string& url, const std::string& api_key, const std
         L"DaFeiYu/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     require(WinHttpSetTimeouts(session.get(), timeout_ms, timeout_ms, timeout_ms, timeout_ms));
     auto connection = own(WinHttpConnect(session.get(), host.c_str(), parts.nPort, 0));
-    auto request = own(WinHttpOpenRequest(connection.get(), L"POST", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+    auto request = own(WinHttpOpenRequest(connection.get(), remove ? L"DELETE" : L"POST", path.c_str(), nullptr, WINHTTP_NO_REFERER,
         WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
 
     // 不跟随重定向，避免将认证信息传递到另一个地址。
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     require(WinHttpSetOption(request.get(), WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)));
-    const std::wstring headers = L"Content-Type: application/json; charset=utf-8\r\nAuthorization: Bearer " +
+    const std::wstring headers = L"Content-Type: "+content_type+L"\r\nAuthorization: Bearer " +
                                  std::wstring(api_key.begin(), api_key.end()) + L"\r\n";
     require(WinHttpSendRequest(request.get(), headers.c_str(), static_cast<DWORD>(headers.size()),
         const_cast<char*>(body.data()), static_cast<DWORD>(body.size()), static_cast<DWORD>(body.size()), 0));
@@ -58,7 +66,7 @@ Response post_json(const std::string& url, const std::string& api_key, const std
     require(WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
         WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX));
     Response response{status, {}};
-    if (status != 200) {
+    if (status < 200 || status >= 300) {
         return response;
     }
 

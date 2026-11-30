@@ -26,7 +26,7 @@ dfy_add_unit_test(model.async dfy_async_model_tests async_model.cpp dfy_model)
 
 # 单独编译协议实现，以测试传输替代 WinHTTP，测试全程不访问模型服务。
 dfy_test_executable(dfy_model_client_tests model_client.cpp "../src/client.cpp"
-  "../src/messages.cpp" "../src/protocol.cpp")
+  "../src/messages.cpp" "../src/protocol.cpp" "../src/attachments.cpp")
 target_include_directories(dfy_model_client_tests PRIVATE
   ../include "$<TARGET_PROPERTY:dfy_http,INTERFACE_INCLUDE_DIRECTORIES>")
 target_link_libraries(dfy_model_client_tests PRIVATE dfy_runtime dfy_build_options nlohmann_json::nlohmann_json)

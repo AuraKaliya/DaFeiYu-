@@ -1,6 +1,7 @@
 #include <dafeiyu/context_capacity.hpp>
 #include "context_capacity_error.hpp"
 #include <dafeiyu/model_protocol.hpp>
+#include <dafeiyu/composer_message.hpp>
 #include <dafeiyu/utf8.hpp>
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -75,7 +76,8 @@ std::vector<std::size_t> pack_dialogue(model::Request& input, const std::vector<
             const auto& prompt = input.messages[i+span-2];
             const auto key = prompt.source == model::MessageSource::human || prompt.source == model::MessageSource::unknown
                 ? std::string_view("user") : model::source_name(prompt.source);
-            nlohmann::json turn{{std::string(key),prompt.content},{"assistant",input.messages[i+span-1].content}};
+            nlohmann::json turn{{std::string(key),prompt.source==model::MessageSource::human ? model::composer_summary(prompt.content) : prompt.content},
+                {"assistant",input.messages[i+span-1].content}};
             if (prompt.event_utc_ms) turn["input_utc_ms"] = *prompt.event_utc_ms;
             const auto& answer = input.messages[i+span-1];
             if (answer.event_utc_ms) turn["assistant_utc_ms"] = *answer.event_utc_ms;

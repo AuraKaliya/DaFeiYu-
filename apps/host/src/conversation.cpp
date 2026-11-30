@@ -23,6 +23,9 @@ std::string user_failure(const std::exception_ptr& error,agent::TurnFailure stag
         const std::string_view reason=exception.what();
         if (reason=="credentials: expected printable ASCII without whitespace" || reason=="model: HTTP 401")
             return "模型密钥无效。请核对配置中的密钥，重新启动大肥鱼后再发送。";
+        if (reason=="attachments: request rejected") return "模型服务拒绝了这条含附件的消息。请核对模型支持的图片或文档类型，再重新发送。";
+        if (reason=="attachments: document model required") return "当前模型无法读取二进制文档。可改用支持文档的模型，或发送 UTF-8 文本附件。";
+        if (reason.starts_with("attachments: upload failed")) return "模型服务未接收附件。请检查文件格式、服务权限和模型的文档支持。";
         if (reason=="model: HTTP 403") return "模型服务拒绝访问。请检查账号和模型权限。";
         if (reason=="model: HTTP 429") return "模型服务已限流。请稍后再发送，并检查账号额度。";
         if (reason=="network: timeout") return "模型请求超时。请检查网络，或在本体设置中调整请求超时。";

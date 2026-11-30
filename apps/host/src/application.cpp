@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include <dafeiyu/composer_message.hpp>
 #include "workspace_environment.hpp"
 #include "room_decision_feed.hpp"
 #include "host_settings.hpp"
@@ -220,7 +221,8 @@ agent::TurnDiagnostics Application::begin_dialogue(const std::string& text, std:
     if (const auto reference = memory_revocation_reference(received.first)) revoke_user_memory(main_messages_.get(),*reference,source_message);
     // 显式收录和旧任务私聊单独入轮，待收信件保留在原信箱。
     const bool capture = main_messages_ && !queued_mail && memory_capture_topic(received.first).has_value();
-    const auto result = mailbox_intake_.submit_dialogue(received.first,event_utc_ms,include_mail && !capture,source_message);
+    const bool multipart=received.first.starts_with(model::composer_prefix);
+    const auto result = mailbox_intake_.submit_dialogue(received.first,event_utc_ms,include_mail && !capture && !multipart,source_message);
     if (run_log_) run_log_->mail("mail.dispatched",dialogue_mailbox_.value,dialogue_sender_,received.second,
         category,received.first,agent::RunId{result.session,result.turn},source_message);
     return result;

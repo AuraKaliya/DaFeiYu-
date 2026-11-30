@@ -1,5 +1,6 @@
 #include "main_messages.hpp"
 #include "message_store_db.hpp"
+#include <dafeiyu/composer_message.hpp>
 #include <dafeiyu/model_messages.hpp>
 #include <algorithm>
 #include <utility>
@@ -73,7 +74,7 @@ std::optional<std::string> MessageStore::summarize_dialogue(std::span<const mode
             "WHERE p.active=0 AND p.message IN (?1,m.id)) ORDER BY m.id DESC LIMIT 1");
         source.bind(1,std::to_string(id)); source.bind(2,reply.content);
         if (!source.next()) return {};
-        items.push_back({{"reference",conversation()+"/"+std::to_string(id)},{"user",excerpt(user.content)},
+        items.push_back({{"reference",conversation()+"/"+std::to_string(id)},{"user",excerpt(model::composer_summary(user.content))},
             {"replyReference",conversation()+"/"+std::to_string(source.number(0))},{"assistant",excerpt(reply.content)}});
     }
     return Json{{"source",summary_kind},{"authority",authority.number(0)},{"items",std::move(items)}}.dump();

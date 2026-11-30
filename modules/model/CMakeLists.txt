@@ -1,8 +1,8 @@
 add_library(dfy_model STATIC
-  src/async_model.cpp src/client.cpp src/config.cpp src/messages.cpp src/protocol.cpp
+  src/async_model.cpp src/client.cpp src/config.cpp src/messages.cpp src/protocol.cpp src/attachments.cpp src/attachments.hpp
   src/embedding_tokens.cpp src/embedding_tokens.hpp src/local_embedding.cpp src/embedding_session.hpp
   include/dafeiyu/async_model.hpp include/dafeiyu/model_client.hpp include/dafeiyu/model_config.hpp
-  include/dafeiyu/model_messages.hpp include/dafeiyu/model_protocol.hpp include/dafeiyu/local_embedding.hpp)
+  include/dafeiyu/model_messages.hpp include/dafeiyu/composer_message.hpp include/dafeiyu/model_protocol.hpp include/dafeiyu/local_embedding.hpp)
 target_compile_features(dfy_model PUBLIC cxx_std_20)
 target_link_libraries(dfy_model PUBLIC dfy_runtime)
 target_include_directories(dfy_model PUBLIC include)

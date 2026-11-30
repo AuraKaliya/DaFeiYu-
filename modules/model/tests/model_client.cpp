@@ -1,5 +1,6 @@
 #include <dafeiyu/model_client.hpp>
 #include <dafeiyu/http.hpp>
+#include <dafeiyu/composer_message.hpp>
 #include <nlohmann/json.hpp>
 #include <cstdlib>
 #include <iostream>
@@ -10,7 +11,8 @@ using Json = nlohmann::json;
 dfy::http::Response reply;
 Json sent;
 std::string endpoint;
-int calls = 0;
+int calls = 0, uploads = 0, removed = 0;
+unsigned upload_status = 201;
 const dfy::model::Config config{"deepseek", "https://example.invalid/v1", "test-model", "DFY_COMPLETION_TEST_KEY", 321};
 const std::string prompt = "你好，\"大肥鱼\"\n第二行";
 
@@ -37,6 +39,13 @@ void rejects(const auto& input, const std::string& expected) {
 }
 
 namespace dfy::http {
+// 用固定回执核实原始文件上传与释放，测试不访问网络。
+Response file_request(const std::string& url,const std::string&,const std::string& body,int,const std::wstring& mime,bool remove) {
+    if (remove) { check(url.ends_with("/files/file-123"),"unexpected cleanup"); ++removed; return {200,"{}"}; }
+    check(url.ends_with("/files") && mime.starts_with(L"multipart/form-data; boundary=") &&
+        body.find("filename=\"报告.pdf\"")!=body.npos && body.find(std::string{"A\0B",3})!=body.npos,"file bytes not uploaded");
+    ++uploads; return {upload_status,R"({"id":"file-123"})"};
+}
 // 在协议测试中替代真实网络，记录请求并返回可控的服务结果。
 // 步骤：核对传输参数并记录请求 → 模拟网络失败或返回服务响应。
 Response post_json(const std::string& url, const std::string& key, const std::string& body, int timeout_ms) {
@@ -85,6 +94,28 @@ int main() {
         check(!sent.contains("reasoning_effort") && !sent.contains("thinking") && !sent.at("enable_thinking").get<bool>(),
             "unsupported provider used the DeepSeek dialect");
 
+        const Json files=Json::array({
+            {{"kind","text"},{"mime","text/plain"},{"name","note.txt"},{"size",5},{"data","hello"}},
+            {{"kind","image"},{"mime","image/png"},{"name","photo.png"},{"size",3},{"data","YWJj"}},
+            {{"kind","file"},{"mime","application/octet-stream"},{"name","报告.pdf"},{"size",3},{"data","QQBC"}}});
+        const auto packed=std::string(dfy::model::composer_prefix)+Json{{"text","看附件"},{"files",files}}.dump();
+        dfy::model::Request media{{dfy::model::sourced_message(dfy::model::MessageSource::human,packed)}};
+        (void)dfy::model::complete_response(config,media);
+        const auto& parts=sent.at("messages")[0].at("content");
+        check(parts.size()==4 && parts[1]["text"].get<std::string>().find("hello")!=std::string::npos &&
+            parts[2]["image_url"]["url"]=="data:image/png;base64,YWJj" && parts[3]["file_id"]=="file-123" &&
+            uploads==1 && removed==1,"mixed attachments not forwarded");
+        auto long_model=config; long_model.provider="qwen"; long_model.model="qwen-long";
+        auto document=media;
+        document.messages.front().content=std::string(dfy::model::composer_prefix)+Json{{"text",""},{"files",Json::array({files[2]})}}.dump();
+        (void)dfy::model::complete_response(long_model,document);
+        check(sent["messages"][0]["role"]=="system" && sent["messages"][0]["content"]=="fileid://file-123" &&
+            sent["messages"][1]["role"]=="user" && uploads==2 && removed==2,"Qwen document reference mismatch");
+        const auto before_upload_failure=calls;
+        upload_status=415;
+        rejects(document.messages,"upload failed");
+        check(calls==before_upload_failure && removed==2,"failed file upload submitted a partial message");
+        upload_status=201;
         using dfy::model::Role;
         using Messages = std::vector<dfy::model::Message>;
         const Messages history{{Role::user, "第一问"}, {Role::assistant, "第一答"}, {Role::user, prompt}};
