@@ -73,15 +73,27 @@ void verify(const fs::path& package,const fs::path& root) {
     until([&]{return db->find("main",ref+"/completion").has_value();});
     check(line("/work status "+ref).find("已生效")!=std::string::npos,"missing actual effect");
     line("/work approve "+ref);
+    line("/work revise "+ref+" idle");
+    const auto revision=db->find("terminal",terminal+"/"+std::to_string(sequence)).value();
+    const auto revised=db->conversation()+"/work/"+std::to_string(revision.id);
+    check(line("/work status "+ref).find(revised)!=std::string::npos &&
+        line("/work status "+revised).find("待批准")!=std::string::npos,"terminal revision lost the original");
+    line("/work approve "+revised);
+    until([&]{return db->find("main",revised+"/completion").has_value();});
     const auto other=host.open_client();
     management::dispatch(&host,{{"version","1"},{"request","subscribe"},{"type","messages.subscribe"}},other);
     const auto page=management::dispatch(&host,{{"version","1"},{"request","read"},{"type","messages.read"},
         {"conversation",db->conversation()},{"direction","history"},{"cursor","0"},{"through",std::to_string(db->watermark())},{"limit",64}},other);
-    unsigned deliveries=0;
-    for (const auto& entry:page.at("records")) if (entry.value("submission",std::string{})==ref+"/completion") {
-        ++deliveries; check(entry.at("replyTo")==id && entry.at("receipt").at("state")=="delivered","wrong recipient");
+    unsigned original_deliveries=0,revised_deliveries=0;
+    for (const auto& entry:page.at("records")) {
+        const auto key=entry.value("submission",std::string{});
+        if (key!=ref+"/completion" && key!=revised+"/completion") continue;
+        const bool initial=key==ref+"/completion";
+        if (initial) ++original_deliveries; else ++revised_deliveries;
+        check(entry.at("sender")=="host" && entry.at("replyTo")==(initial ? id : std::to_string(revision.id)) &&
+            entry.at("receipt").at("state")=="delivered","wrong recipient or source");
     }
-    check(deliveries==1,"missing or duplicated completion");
+    check(original_deliveries==1 && revised_deliveries==1,"missing or duplicated completion");
     host.close();
     until([&]{return host.exited();});
     check(!host.failed() && seen.size()==3,"unexpected model calls");
