@@ -179,7 +179,7 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     std::int64_t delegation_cursor_=0;
     bool delegation_due_=false;
     std::chrono::steady_clock::time_point delegation_poll_{};
-    std::vector<std::string> offered_domains_;
+    nlohmann::json offered_domains_;
     std::int64_t memory_revision_;
     std::string memory_binding_ = "main";
     bool owner_memory_turn_ = false;

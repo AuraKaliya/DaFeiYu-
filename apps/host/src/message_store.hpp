@@ -35,7 +35,7 @@ constexpr IdleQueue following_queue(IdleQueue queue) {return static_cast<IdleQue
 class MessageStore : public DialogueJournal, private OwnerKnowledgeReader {
   public:
     friend class DelegationStore;
-    static constexpr std::int64_t schema_version=26;
+    static constexpr std::int64_t schema_version=27;
     // 打开系统 SQLite，事务内初始化首次使用的数据结构与逻辑会话号。
     explicit MessageStore(const std::filesystem::path& profile);
     // 将初始化结果记录到本次宿主的软件日志。

@@ -97,7 +97,7 @@ bool MainMessages::prepare_output(agent::RunOptions& options, DialogueAudience a
         !prompt.starts_with("回想 ") && !memory_revocation_reference(prompt)) {
         std::vector<std::string> ids{reply_id,"main/memory_note","main/memory_search","main/memory_reflect","main/choose","main/experience_review",
             "main/knowledge_propose","main/knowledge_observe"};
-        for (const auto& entry : delegations_.catalog()) offered_domains_.push_back(entry.at("package"));
+        offered_domains_=delegations_.catalog();
         if (!offered_domains_.empty() || DelegationStore(*store_).has_work()) ids.push_back("main/domain_work");
         if (store_->unread_letter()) ids.push_back("main/memory_ack");
         options.tools = reply_tools_->snapshot(ids,true);
@@ -111,7 +111,9 @@ std::int64_t MainMessages::commit_reply(const Json& envelope,const ChatOrigin& o
     const auto& key = envelope.at("delivery").get_ref<const std::string&>();
     auto saved = store_->put("main",key,envelope,{{"state","delivered"}});
     const auto message_id = saved.message.id;
-    const agent::RunId run{std::stoull(envelope.at("session").get<std::string>()),std::stoull(envelope.at("turn").get<std::string>())};
+    agent::RunId run{};
+    if (envelope.contains("turn")) run={std::stoull(envelope.at("session").get<std::string>()),
+        std::stoull(envelope.at("turn").get<std::string>())};
     const auto record = [&](ChatEvent event) {
         if (!log_) return;
         chat_log_.delivery(event,origin,run,key,"delivered",message_id);
@@ -126,7 +128,7 @@ std::int64_t MainMessages::commit_reply(const Json& envelope,const ChatOrigin& o
         spoken->second = {{"state","delivered"},{"delivery",key},{"message",std::to_string(message_id)}};
     if (!saved.created) return message_id;
 
-    app_.conversation().published_reply(run,text);
+    if (run.sequence) app_.conversation().published_reply(run,text);
     if (reply_sink_) {
         try { reply_sink_(text); }
         catch (const std::exception&) { record(ChatEvent::notification_failed); }

@@ -7,6 +7,14 @@ extern "C" int dfy_channel_decode(dfy_v2_string_view config,char* output,std::si
     using Json=nlohmann::json;
     try {
         const auto raw=Json::parse(config.data,config.data+config.length);
+#ifdef DFY_MUSEUM_FIXTURE
+        if (raw.contains("desk")) {
+            const auto encoded=raw.dump();
+            if (encoded.size()>=capacity) return 0;
+            std::memcpy(output,encoded.c_str(),encoded.size()+1);
+            return 1;
+        }
+#endif
         Json p{{"format","dfy.observation/1"}};
         if(raw.contains("forward")) p["forward"]=raw.at("forward");
         else {

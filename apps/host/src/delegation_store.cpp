@@ -5,11 +5,12 @@
 namespace dfy::app {
 using namespace message_db;
 namespace {
-constexpr auto columns = "SELECT ref,package,version,binding,host,generation,goal,phase,effect,detail,message,following FROM delegation ";
+constexpr auto columns = "SELECT ref,package,version,binding,host,generation,goal,phase,effect,detail,message,following,previous_ref,"
+    "coalesce((SELECT ref FROM delegation AS child WHERE child.previous_ref<>'' AND child.previous_ref=delegation.ref),'') FROM delegation ";
 // 复制一行已持久化的委托，返回值不借用数据库页。
 Delegation row(const Statement& q) {
     return {q.text(0),q.text(1),q.text(2),q.text(3),q.text(4),q.text(5),q.text(6),
-        q.text(7),q.text(8),q.text(9),q.number(10),q.number(11)!=0};
+        q.text(7),q.text(8),q.text(9),q.number(10),q.number(11)!=0,q.text(12),q.text(13)};
 }
 // 验证需持久化并会交给用户或模型的文本。
 bool valid(std::string_view value,std::size_t limit) {
@@ -32,21 +33,23 @@ Delegation DelegationStore::propose(std::int64_t message,std::string package,std
     if (!owner.next()) throw std::invalid_argument("work: owner message required");
     const auto ref=store_.conversation()+"/work/"+std::to_string(message);
     if (!replaces.empty()) {
-        Statement retire(state.db,"UPDATE delegation SET following=0 WHERE ref=? AND package=? AND binding=? AND version=? AND message<>?");
+        Statement retire(state.db,"UPDATE delegation SET following=0 WHERE ref=? AND package=? AND binding=? AND version=? AND message<>? "
+            "AND (following=1 OR EXISTS(SELECT 1 FROM delegation child WHERE child.ref=? AND child.previous_ref=?))");
         retire.bind(1,replaces); retire.bind(2,package); retire.bind(3,binding); retire.bind(4,version); retire.bind(5,message);
+        retire.bind(6,ref); retire.bind(7,replaces);
         retire.next();
-        if (sqlite3_changes(state.db)!=1) throw std::invalid_argument("work: original binding changed");
+        if (sqlite3_changes(state.db)!=1) throw std::invalid_argument("work: original proposal withdrawn, revised or rebound");
     }
-    Statement put(state.db,"INSERT INTO delegation(ref,message,package,version,binding,host,generation,goal) "
-        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(ref) DO NOTHING");
+    Statement put(state.db,"INSERT INTO delegation(ref,message,package,version,binding,host,generation,goal,previous_ref) "
+        "VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(ref) DO NOTHING");
     put.bind(1,ref); put.bind(2,message); put.bind(3,package); put.bind(4,version);
-    put.bind(5,binding); put.bind(6,host); put.bind(7,generation); put.bind(8,goal); put.next();
+    put.bind(5,binding); put.bind(6,host); put.bind(7,generation); put.bind(8,goal); put.bind(9,replaces); put.next();
     Statement get(state.db,(std::string(columns)+"WHERE ref=?").c_str());
     get.bind(1,ref);
     if (!get.next()) throw std::runtime_error("work: missing proposal");
     auto value=row(get);
     if (value.package!=package || value.version!=version || value.binding!=binding || value.goal!=goal ||
-        value.host!=host || value.generation!=generation) throw std::invalid_argument("work: proposal conflict");
+        value.host!=host || value.generation!=generation || value.previous!=replaces) throw std::invalid_argument("work: proposal conflict");
     tx.commit();
     return value;
 }
@@ -69,17 +72,18 @@ bool DelegationStore::claim(const Delegation& target) {
     q.next();
     return sqlite3_changes(state.db)==1;
 }
-// 仅推进已派发的原工作，首次确认退出后冻结领域回执。
+// 只推进原工作；退出先于实效到达时，允许同一原号补上首次确认的实效。
 void DelegationStore::observe(const std::string& ref,bool accepted,bool exited,std::string_view effect,std::string_view detail) {
     if ((effect!="unknown" && effect!="applied" && effect!="not_applied") ||
         (!detail.empty() && !valid(detail,2048))) throw std::invalid_argument("work: invalid receipt");
     auto& state=*store_.state_;
     std::lock_guard lock(state.mutex);
     Statement q(state.db,"UPDATE delegation SET phase=CASE WHEN ? AND ? THEN 'finished' WHEN ? THEN 'declined' WHEN ? THEN 'accepted' ELSE phase END,"
-        "effect=CASE WHEN ?='unknown' THEN effect ELSE ? END,detail=? WHERE ref=? AND phase IN ('checking','accepted') "
-        "AND (effect='unknown' OR ?='unknown' OR effect=?) AND (phase!='accepted' OR ?)");
+        "effect=CASE WHEN ?='unknown' THEN effect ELSE ? END,detail=? WHERE ref=? AND (phase IN ('checking','accepted') "
+        "OR (phase='finished' AND effect='unknown' AND ?12 AND ?11 AND ?9!='unknown')) "
+        "AND (effect='unknown' OR ?9='unknown' OR effect=?10) AND (phase!='accepted' OR ?11)");
     q.bind(1,exited); q.bind(2,accepted); q.bind(3,exited); q.bind(4,accepted); q.bind(5,effect); q.bind(6,effect);
-    q.bind(7,detail); q.bind(8,ref); q.bind(9,effect); q.bind(10,effect); q.bind(11,accepted); q.next();
+    q.bind(7,detail); q.bind(8,ref); q.bind(9,effect); q.bind(10,effect); q.bind(11,accepted); q.bind(12,exited); q.next();
 }
 // 停止该委托的通知和未使用许可，保留实际已经发生的工作。
 void DelegationStore::withdraw(const std::string& ref) {

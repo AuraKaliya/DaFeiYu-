@@ -12,7 +12,7 @@ class DomainDelegations {
     // 返回已加载并明确声明委托接口的领域、绑定与说明。
     nlohmann::json catalog() const;
     // 绑定当前实例、对象及主人原话，签发尚待确认的委托。
-    Delegation propose(std::int64_t message,const std::string& package,const std::string& goal,std::string replaces={});
+    Delegation propose(std::int64_t message,const std::string& package,const std::string& goal,std::string replaces={},const nlohmann::json* offered=nullptr);
     // 仅为当前宿主和原代次消耗一次授权，重试沿原工作查询。
     Delegation approve(const std::string& ref);
     // 核对当前绑定并读取领域回执，缺失或错误时保留已证结果及查询原因。

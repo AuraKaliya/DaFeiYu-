@@ -47,20 +47,24 @@ bool matches(const Endpoint& endpoint,const Delegation& work) {
 // 私聊只披露同一档案的原目标、绑定和已有领域事实。
 Json delegation_view(const Delegation& work) {
     return {{"reference",work.ref},{"package",work.package},{"binding",work.binding},{"goal",work.goal},
-        {"phase",work.phase},{"effect",work.effect},{"following",work.following},{"detail",work.detail}};
+        {"phase",work.phase},{"effect",work.effect},{"following",work.following},{"detail",work.detail},
+        {"previous",work.previous},{"replacement",work.replacement}};
 }
 // 已加载的有效提供方各自返回其领域声明。
 Json DomainDelegations::catalog() const {
     Json out=Json::array();
     for (const auto& item:plugins_.loaded()) if (item.phase==plugins::InstancePhase::active)
         if (auto current=endpoint(plugins_,item.id)) out.push_back({{"package",item.id},
-            {"binding",current->binding},{"description",current->description}});
+            {"binding",current->binding},{"description",current->description},{"version",current->instance->plugin_version()},
+            {"generation",std::to_string(current->instance->generation())}});
     return out;
 }
 // 为明确的对象签发提案，当前授权只在该宿主及实例有效。
-Delegation DomainDelegations::propose(std::int64_t message,const std::string& package,const std::string& goal,std::string replaces) {
+Delegation DomainDelegations::propose(std::int64_t message,const std::string& package,const std::string& goal,std::string replaces,const Json* offered) {
     auto current=endpoint(plugins_,package);
     if (!current) throw std::invalid_argument("work: domain unavailable");
+    if (offered && (offered->at("binding")!=current->binding || offered->at("version").get_ref<const std::string&>()!=current->instance->plugin_version() ||
+        offered->at("generation")!=std::to_string(current->instance->generation()))) throw std::invalid_argument("work: domain changed");
     return store_.propose(message,package,std::string(current->instance->plugin_version()),current->binding,
         host_,std::to_string(current->instance->generation()),goal,std::move(replaces));
 }
@@ -88,8 +92,13 @@ Delegation DomainDelegations::approve(const std::string& ref) {
 Json DomainDelegations::status(const std::string& ref) {
     const auto work=store_.read(ref);
     auto result=delegation_view(work);
-    if (work.phase=="proposed" || work.phase=="finished" || work.phase=="declined") return result;
+    if ((work.phase=="finished" && work.effect!="unknown") || work.phase=="declined") return result;
     auto current=endpoint(plugins_,work.package);
+    if (work.phase=="proposed") {
+        if (work.following && (!current || !matches(*current,work) || work.host!=host_ ||
+            work.generation!=std::to_string(current->instance->generation()))) result["approval"]="expired";
+        return result;
+    }
     if (!current || !matches(*current,work)) { result["lookup"]="unavailable"; return result; }
     bool accepted=false,exited=false;
     std::string effect,detail;
@@ -105,7 +114,14 @@ Json DomainDelegations::status(const std::string& ref) {
         detail=copy_text(out.detail,2048);
         return true;
     });
-    if (!valid) { result["lookup"]="unverified"; return result; }
+    const bool previously_accepted=work.phase=="accepted" || work.phase=="finished";
+    if (!valid || (previously_accepted && !accepted) || (work.phase=="finished" && !exited) ||
+        (work.effect!="unknown" && effect!="unknown" && work.effect!=effect)) {
+        result["lookup"]="unverified";
+        return result;
+    }
+    if (accepted==previously_accepted && exited==(work.phase=="finished") && effect==work.effect && detail==work.detail)
+        return result;
     store_.observe(ref,accepted,exited,effect,detail);
     return delegation_view(store_.read(ref));
 }

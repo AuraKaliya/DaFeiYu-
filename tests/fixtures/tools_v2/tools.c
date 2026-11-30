@@ -1,5 +1,10 @@
 ﻿#include <dafeiyu/tool_abi_v2.h>
 #include <dafeiyu/readback_abi_v2.h>
+#ifdef DFY_MUSEUM_FIXTURE
+#include <dafeiyu/delegation_abi_v2.h>
+// 返回该测试馆藏实例的独立工作契约。
+const dfy_v2_delegation_api* dfy_museum_delegation(void);
+#endif
 #include <stdio.h>
 #include <string.h>
 #ifdef DFY_CHANNEL_FIXTURE
@@ -34,6 +39,10 @@ static int active(struct dfy_v2_instance* instance) {
     const void* api = NULL;
     return instance && instance->running && instance->host(view(DFY_V2_REFERENCE_INTERFACE),1,&api,NULL) == DFY_V2_OK && api;
 }
+#ifdef DFY_MUSEUM_FIXTURE
+// 在一次有效调用内借出馆藏夹具已复制的配置，其他插件没有此入口。
+const char* dfy_museum_settings(dfy_v2_instance* raw) {return active(owned(raw)) ? raw->reading : "";}
+#endif
 // 校验无参数工具的空对象，接受 JSON 空白但不接受其他字段。
 static int empty_object(dfy_v2_string_view value) {
     uint64_t n; unsigned state = 0;
@@ -208,6 +217,9 @@ static dfy_v2_status DFY_V2_CALL query(dfy_v2_string_view name, uint32_t version
     else if (equal(name,DFY_V2_TOOL_INTERFACE)) *output = &tools;
 #ifndef DFY_CHANNEL_FIXTURE
     else if (equal(name,DFY_V2_READBACK_INTERFACE)) *output=&readback;
+#endif
+#ifdef DFY_MUSEUM_FIXTURE
+    else if (equal(name,DFY_V2_DELEGATION_INTERFACE)) *output=dfy_museum_delegation();
 #endif
     else if (mode==DFY_TEST_PARTNER_MISSING_MAILBOX || mode==DFY_TEST_PARTNER_ALLOW_EXIT || mode==DFY_TEST_PARTNER_REJECT_FIRST_STOP) {
         if (equal(name,DFY_V2_COMPANION_INTERFACE)) *output=&companion;

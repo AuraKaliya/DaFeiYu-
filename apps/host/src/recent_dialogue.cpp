@@ -68,6 +68,7 @@ std::optional<std::string> MessageStore::summarize_dialogue(std::span<const mode
         if (owner_quote(db,id)!=user.content) return {};
         Statement source(db,"SELECT m.id FROM messages m JOIN receipts r ON r.rev=m.latest WHERE m.source='main' "
             "AND json_extract(m.envelope,'$.replyTo')=?1 AND json_extract(m.envelope,'$.text')=?2 "
+            "AND json_extract(m.envelope,'$.sender')='assistant' "
             "AND json_extract(r.body,'$.state')='delivered' AND NOT EXISTS (SELECT 1 FROM personal_memory p "
             "WHERE p.active=0 AND p.message IN (?1,m.id)) ORDER BY m.id DESC LIMIT 1");
         source.bind(1,std::to_string(id)); source.bind(2,reply.content);

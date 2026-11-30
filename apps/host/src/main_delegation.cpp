@@ -23,7 +23,7 @@ std::string describe_work(const Json& item) {
     std::string text=ref+"　"+item.at("goal").get<std::string>()+"\n"+item.at("package").get<std::string>()+
         " / "+item.at("binding").get<std::string>();
     const auto& phase=item.at("phase");
-    if (phase=="proposed") text+="　待批准";
+    if (phase=="proposed") text+=item.at("following").get<bool>() ? "　待批准" : "　原提案";
     else if (phase=="checking") text+="　派发已登记，是否接纳待核";
     else if (phase=="accepted") text+="　已接纳，退出待核";
     else if (phase=="declined") text+="　已拒绝";
@@ -32,14 +32,18 @@ std::string describe_work(const Json& item) {
     if (!item.at("detail").get_ref<const std::string&>().empty()) text+="\n"+item.at("detail").get<std::string>();
     if (item.contains("lookup")) text+="\n本次未取得匹配原工作号和对象的新回执。";
     if (!item.at("following").get<bool>()) text+="\n已撤回跟进。";
+    else if (item.value("approval",std::string{})=="expired") text+="\n批准已过期。请核对当前领域后用 /work revise "+ref+" 新目标 重新提案。";
     else if (phase=="proposed") text+="\n批准：/work approve "+ref;
+    if (!item.at("previous").get_ref<const std::string&>().empty()) text+="\n修订自 "+item.at("previous").get<std::string>();
+    if (!item.at("replacement").get_ref<const std::string&>().empty()) text+="\n后续委托 "+item.at("replacement").get<std::string>();
+    if (item.contains("cancel")) text+=item.at("cancel")=="accepted" ? "\n领域已接收撤销请求。" : "\n领域收取撤销请求的结果待核。";
     return text;
 }
 }
 // 复用持久聊天投递；系统回执没有模型回合，重启补写时信封保持一致。
 void MainMessages::delegation_notice(const ChatOrigin& origin,const std::string& key,const std::string& text) {
-    Json envelope{{"sender","assistant"},{"route","reply"},{"text",text},{"delivery",key},{"instance","work"},
-        {"session","0"},{"turn","0"},{"replyTo",std::to_string(origin.message)}};
+    Json envelope{{"sender","host"},{"route","work"},{"text",text},{"delivery",key},
+        {"replyTo",std::to_string(origin.message)}};
     commit_reply(envelope,origin);
 }
 // 主人文本命令在模型之外核权，普通问句仍经原回合选择查证工具。
@@ -51,8 +55,15 @@ void MainMessages::delegation_command(const ChatOrigin& origin,const std::string
     const auto target=take(rest);
     const auto key="work-command/"+std::to_string(origin.message);
     std::string answer;
-    if (op=="domains" && target.empty()) answer=delegations_.catalog().dump();
-    else if (op=="list" && target.empty()) answer=DelegationStore(*store_).recent().dump();
+    if (op=="domains" && target.empty()) {
+        for (const auto& domain:delegations_.catalog()) answer+=domain.at("package").get<std::string>()+" / "+
+            domain.at("binding").get<std::string>()+"　"+domain.at("description").get<std::string>()+"\n";
+        if (answer.empty()) answer="当前没有已加载的领域委托。";
+    } else if (op=="list" && target.empty()) {
+        for (const auto& work:DelegationStore(*store_).recent()) answer+=work.at("reference").get<std::string>()+
+            "　"+work.at("goal").get<std::string>()+"\n";
+        if (answer.empty()) answer="本档案还没有领域委托。";
+    }
     else if (op=="propose" && !rest.empty()) answer=describe_work(delegation_view(delegations_.propose(origin.message,target,std::string(rest))));
     else if (op=="revise" && !rest.empty()) {
         auto original=DelegationStore(*store_).read(target);
@@ -80,7 +91,8 @@ void MainMessages::advance_delegations() {
         delegation_cursor_=work->message;
         const auto result=delegations_.status(work->ref);
         if (result.at("phase")=="finished" || result.at("phase")=="declined") {
-            delegation_notice(store_->chat_origin(work->message),work->ref+"/completion",describe_work(result));
+            const auto delivery=work->ref+"/completion";
+            if (!store_->find("main",delivery)) delegation_notice(store_->chat_origin(work->message),delivery,describe_work(result));
             records.notified(work->ref);
         }
     } catch (const std::exception&) {
@@ -103,15 +115,16 @@ void MainMessages::register_delegation_tool() {
             if (op=="domains") {
                 value=Json::array();
                 for (const auto& entry:delegations_.catalog())
-                    if (std::ranges::find(offered_domains_,entry.at("package").get<std::string>())!=offered_domains_.end())
+                    if (std::find(offered_domains_.begin(),offered_domains_.end(),entry)!=offered_domains_.end())
                         value.push_back(entry);
             } else if (op=="list") value=DelegationStore(*store_).recent();
             else if (op=="status") value=delegations_.status(args.at("reference"));
             else {
                 const auto package=args.at("package").get<std::string>();
-                if (std::ranges::find(offered_domains_,package)==offered_domains_.end())
-                    return memory_receipt({{"reason","domain_unavailable"}},effect,false);
-                const auto work=delegations_.propose(parent_.second,package,args.at("goal"));
+                const auto disclosed=std::find_if(offered_domains_.begin(),offered_domains_.end(),
+                    [&](const Json& entry){return entry.at("package")==package;});
+                if (disclosed==offered_domains_.end()) return memory_receipt({{"reason","domain_unavailable"}},effect,false);
+                const auto work=delegations_.propose(parent_.second,package,args.at("goal"),{},&*disclosed);
                 value=delegation_view(work);
                 delegation_notice(parent_origin_,work.ref+"/proposal",describe_work(value));
                 effect=agent::ToolEffect::applied;

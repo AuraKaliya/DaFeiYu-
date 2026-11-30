@@ -1,3 +1,11 @@
+dfy_test_executable(dfy_domain_recovery_tests domain_recovery.cpp)
+target_link_libraries(dfy_domain_recovery_tests PRIVATE dfy_application dfy_build_options nlohmann_json::nlohmann_json)
+add_dependencies(dfy_domain_recovery_tests dfy_museum_fixture)
+add_test(NAME app.domain_recovery COMMAND ${CMAKE_COMMAND} "-DPROGRAM=$<TARGET_FILE:dfy_domain_recovery_tests>"
+  "-DPLUGIN=$<TARGET_FILE:dfy_museum_fixture>" "-DROOT=${PROJECT_BINARY_DIR}/tests/domain-recovery/$<CONFIG>"
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/domain_recovery.cmake")
+set_tests_properties(app.domain_recovery PROPERTIES TIMEOUT 30)
+
 dfy_test_executable(dfy_domain_dialogue_tests domain_dialogue.cpp)
 target_link_libraries(dfy_domain_dialogue_tests PRIVATE dfy_management dfy_digest dfy_build_options nlohmann_json::nlohmann_json)
 add_dependencies(dfy_domain_dialogue_tests dfy_status_example)

@@ -6,6 +6,7 @@ struct Delegation {
     std::string ref,package,version,binding,host,generation,goal,phase,effect,detail;
     std::int64_t message = 0;
     bool following = false;
+    std::string previous,replacement;
 };
 // 委托和聊天共用档案身份及事务锁；每份主人原话至多建立一个提案。
 class DelegationStore {

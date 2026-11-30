@@ -201,6 +201,12 @@ void MessageStore::initialize(const std::filesystem::path& profile,std::string_v
             "detail TEXT NOT NULL DEFAULT '',following INTEGER NOT NULL DEFAULT 1,notified INTEGER NOT NULL DEFAULT 0);"
             "CREATE INDEX IF NOT EXISTS delegation_pending ON delegation(message) WHERE following=1 AND notified=0;"
             "PRAGMA user_version=26");
+        if(previous<27) {
+            if (!has_column(db,"delegation","previous_ref"))
+                sql(db,"ALTER TABLE delegation ADD COLUMN previous_ref TEXT NOT NULL DEFAULT ''");
+            sql(db,"CREATE UNIQUE INDEX IF NOT EXISTS delegation_revision ON delegation(previous_ref) WHERE previous_ref<>'';"
+                "PRAGMA user_version=27");
+        }
     }
     stage="identity";
     Statement identity(db,"SELECT id FROM conversation");
