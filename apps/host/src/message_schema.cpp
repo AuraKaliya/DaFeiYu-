@@ -209,6 +209,10 @@ void MessageStore::initialize(const std::filesystem::path& profile,std::string_v
         }
         if(previous<28) sql(db,"CREATE TABLE IF NOT EXISTS user_avatar(slot INTEGER PRIMARY KEY CHECK(slot=1),revision INTEGER NOT NULL,pixels TEXT NOT NULL);"
             "INSERT OR IGNORE INTO user_avatar VALUES(1,0,''); PRAGMA user_version=28");
+        if(previous<29) sql(db,"CREATE TABLE IF NOT EXISTS profile_avatar(owner TEXT PRIMARY KEY CHECK(owner IN ('user','assistant')),"
+            "revision INTEGER NOT NULL,pixels TEXT NOT NULL);"
+            "INSERT OR IGNORE INTO profile_avatar SELECT 'user',revision,pixels FROM user_avatar WHERE slot=1;"
+            "INSERT OR IGNORE INTO profile_avatar VALUES('assistant',0,''); DROP TABLE user_avatar; PRAGMA user_version=29");
     }
     stage="identity";
     Statement identity(db,"SELECT id FROM conversation");

@@ -106,7 +106,8 @@ const appendMode = computed(() => canChoose.value && destination.value === 'curr
 const canSend = computed(() => ready.value && messages.subscribed.value && (accepting.value || queueMode.value) &&
   !pending.value && !!draft.value.trim() && !tooLong.value);
 const taskConnection = computed(() => ready.value && messages.subscribed.value && shutdown.value === 'idle' ? messages.instance.value : '');
-const avatar = useAvatar(messages.conversation, taskConnection);
+const avatar = useAvatar(messages.conversation, taskConnection, 'user');
+const fishAvatar = useAvatar(messages.conversation, taskConnection, 'assistant');
 const canResumeTask = computed(() => !!taskConnection.value && accepting.value && !queueMode.value && !pending.value);
 const stoppedCurrent = computed(() => !!stopTarget.value && stopTarget.value.session === lastTurn.value?.session && stopTarget.value.turn === lastTurn.value?.turn);
 const canStop = computed(() => ready.value && !pendingStop.value && !stoppedCurrent.value && lastTurn.value?.result === 'pending');
@@ -737,7 +738,7 @@ onUnmounted(() => {
     </template>
     <template #settings="{ active }">
       <SettingsLayout v-slot="{ page }">
-      <AvatarSettings v-show="page === 'avatar'" :avatar="avatar" :profile="messages.conversation.value" />
+      <AvatarSettings v-show="page === 'avatar'" :user="avatar" :assistant="fishAvatar" :profile="messages.conversation.value" />
       <HostSettings v-show="page === 'model'" :active="active && page === 'model'" :instance="ready && messages.subscribed.value && shutdown === 'idle' ? messages.instance.value : ''" />
       <PluginSettings v-show="page === 'plugins'" :active="active && page === 'plugins'" :connected="ready && shutdown === 'idle'" />
       <section v-show="page === 'runtime'" aria-label="后台与日志"><h3 class="group-title">后台运行</h3>
@@ -762,7 +763,7 @@ onUnmounted(() => {
         </li>
         <template v-for="entry in timeline" :key="entry.key">
         <li v-if="'row' in entry" class="history-message" :data-entry="entry.key">
-          <ChatMessage :sender="entry.row.sender" :text="entry.row.text" :record="entry.row" :image="avatar.image.value" :frames="frames">
+          <ChatMessage :sender="entry.row.sender" :text="entry.row.text" :record="entry.row" :image="entry.row.sender === 'user' ? avatar.image.value : fishAvatar.image.value" :frames="frames">
             <MessageReceipt v-if="entry.row.sender === 'user'" :record="entry.row" :lookup="messages.receipt" />
           </ChatMessage>
           <div v-if="typeof entry.row.receipt.failureHint === 'string'" class="turn-status failure-notice" role="note">{{ entry.row.receipt.failureHint }}</div>
@@ -779,7 +780,7 @@ onUnmounted(() => {
               <button v-if="input.state !== 'submitted' && input.state !== 'waiting'" type="button" @click="reuseInput(input)">加入草稿</button>
             </MessageReceipt>
           </ChatMessage>
-          <ChatMessage v-for="answer in entry.answers" :key="answer.message" sender="assistant" :record="answer" :text="answer.text" :frames="frames" />
+          <ChatMessage v-for="answer in entry.answers" :key="answer.message" sender="assistant" :record="answer" :text="answer.text" :frames="frames" :image="fishAvatar.image.value" />
           <div v-if="!entry.answers.length || entry.turn.result !== 'succeeded'" class="turn-status" :class="{ 'failure-notice': entry.turn.result === 'failed' }">{{ entry.turn.failureHint || (entry.turn.result === 'succeeded' && entry.turn.answer.trim() ? '本轮已完成，答复投递待核对' : statusText[entry.turn.result]) }}</div>
           <small v-if="entry.turn.result !== 'pending' && entry.turn.exit === 'pending'" class="turn-status">本轮仍在收尾</small>
         </li>

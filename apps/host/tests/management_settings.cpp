@@ -1,6 +1,7 @@
 #include "management/resident.hpp"
 #include <nlohmann/json.hpp>
 #include <windows.h>
+#include <winsqlite/winsqlite3.h>
 #include <atomic>
 #include <fstream>
 #include <future>
@@ -91,29 +92,44 @@ void read_settings(const fs::path& data) {
     });
 }
 
-// 两个已订阅窗口竞争同一头像修订，重启后仍能取回实际像素。
-// 步骤：保存并跨窗读取 → 拒绝陈旧修订与非法像素 → 重启复查并恢复默认。
+// 将隔离夹具还原为曾经只保存用户头像的第 28 版档案。
+void legacy_avatar(const fs::path& data) {
+    sqlite3* db=nullptr;
+    check(sqlite3_open16((data/"main-conversation.sqlite3").c_str(),&db)==SQLITE_OK,"cannot open legacy fixture");
+    const int result=sqlite3_exec(db,"BEGIN; CREATE TABLE user_avatar(slot INTEGER PRIMARY KEY,revision INTEGER,pixels TEXT);"
+        "INSERT INTO user_avatar VALUES(1,3,replace(hex(zeroblob(18432)),'0','A')); DROP TABLE profile_avatar;"
+        "PRAGMA user_version=28; COMMIT;",nullptr,nullptr,nullptr);
+    sqlite3_close(db); check(result==SQLITE_OK,"cannot prepare legacy avatar");
+}
+// 旧版用户头像迁移后，两窗可独立修改、重开或清除双方头像。
+// 步骤：读旧用户图及默认鱼 → 跨窗分别修改 → 拒绝旧修订及非法对象 → 重开并单独恢复默认。
 void verify_avatar(const fs::path& data) {
-    const std::string pixels(96*96*4,'A');
+    const std::string legacy(96*96*4,'A'),user(legacy.size(),'B'),fish(legacy.size(),'C');
+    legacy_avatar(data);
     for (const bool reopened : {false,true}) with_resident(data,[&](const auto& a,const auto& b) {
         const auto archive=call(data,a.client,{{"type","messages.subscribe"}}).at("conversation");
         call(data,b.client,{{"type","messages.subscribe"}});
         const Json read{{"type","avatar.read"},{"conversation",archive},{"instance",a.instance}};
-        auto original=call(data,a.client,read);
-        check(original.at("pixels")==(reopened ? pixels : "") && original.at("revision")==(reopened ? "1" : "0"),"wrong initial avatar");
-        Json save=read; save.update({{"type","avatar.save"},{"revision",original.at("revision")},{"pixels",reopened ? "" : pixels}});
-        check(call(data,a.client,save).at("state")=="saved","avatar write failed");
-        auto other=call(data,b.client,read);
-        check(other.at("pixels")==save.at("pixels"),"second client lost avatar");
-        if (!reopened) {
-            save["pixels"]=""; check(call(data,b.client,save).at("state")=="conflict","stale avatar overwrite");
-            save["revision"]="1"; save["pixels"]="invalid";
+        auto read_fish=read; read_fish["owner"]="assistant";
+        const auto person=call(data,a.client,read), assistant=call(data,b.client,read_fish);
+        check(person.at("pixels")==(reopened ? user : legacy) && person.at("revision")==(reopened ? "4" : "3"),"lost user avatar");
+        check(assistant.at("pixels")==(reopened ? fish : "") && assistant.at("revision")==(reopened ? "1" : "0"),"incorrect fish avatar");
+        Json save=read; save.update({{"type","avatar.save"},{"revision",person.at("revision")},{"pixels",user}});
+        auto save_fish=read_fish; save_fish.update({{"type","avatar.save"},{"revision",assistant.at("revision")},{"pixels",reopened ? "" : fish}});
+        if (!reopened) check(call(data,a.client,save).at("state")=="saved","user write failed");
+        check(call(data,b.client,save_fish).at("state")=="saved" && call(data,a.client,read_fish).at("pixels")==save_fish.at("pixels") &&
+            call(data,b.client,read).at("pixels")==user,"avatar operations crossed owners");
+        if (reopened) return;
+        save["pixels"]=""; check(call(data,b.client,save).at("state")=="conflict","stale user revision accepted");
+        save["revision"]="4"; save["pixels"]="invalid";
+        for (const std::string owner : {"user","host"}) {
+            save["owner"]=owner; if (owner=="host") save["pixels"]="";
             bool refused=false;
             try {call(data,b.client,save);} catch (const std::exception&) {refused=true;}
-            check(refused && call(data,a.client,read).at("pixels")==pixels,"invalid pixels accepted");
-            auto unchanged=read; unchanged["revision"]="1";
-            check(!call(data,a.client,unchanged).contains("pixels"),"unchanged read transferred pixels");
+            check(refused,"accepted invalid pixels or owner");
         }
+        auto unchanged=read; unchanged["revision"]="4";
+        check(!call(data,a.client,unchanged).contains("pixels"),"unchanged read transferred pixels");
     });
 }
 // 逐字节读取夹具文件，核对失败写入与独立配置均保留原内容。

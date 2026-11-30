@@ -2,6 +2,7 @@ import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue';
 import { managementRecord as isRecord } from './management-values';
 
 const side = 96, bytes = side * side * 3;
+export type AvatarOwner = 'user' | 'assistant';
 export interface AvatarPhoto { pixels: string; image: string }
 
 // 将只含 RGB 的定长档案像素还原为页面内可共用的缩略图。
@@ -45,7 +46,7 @@ export async function prepareAvatar(file: File): Promise<AvatarPhoto> {
 
 // 聊天与设置共用已保存的头像，按修订检查其他窗口的更新。
 // 步骤：核对当前档案 → 读取或条件保存 → 匹配本次回执并发布缩略图。
-export function useAvatar(conversation: Ref<string>, instance: Ref<string>) {
+export function useAvatar(conversation: Ref<string>, instance: Ref<string>, owner: AvatarOwner) {
   const image = ref(''), revision = ref(''), saving = ref(false), notice = ref(''), ready = ref(false);
   const confirmed = ref(0);
   const bridge = window.chrome.webview;
@@ -58,7 +59,7 @@ export function useAvatar(conversation: Ref<string>, instance: Ref<string>) {
     const write = pixels !== undefined, id = crypto.randomUUID();
     pending = { id, write, due: performance.now() + 4200 }; saving.value = write;
     const packet: Record<string,string> = { type: write ? 'avatar.save' : 'avatar.read', version:'1', request:id,
-      instance:instance.value, conversation:conversation.value };
+      instance:instance.value, conversation:conversation.value, owner };
     if (base && (write || uncertain === undefined)) packet.revision = base;
     if (write) { packet.pixels = pixels!; uncertain = pixels; notice.value = '正在保存头像…'; }
     bridge.postMessage(packet);
@@ -73,7 +74,7 @@ export function useAvatar(conversation: Ref<string>, instance: Ref<string>) {
     const data = event.data;
     if (!pending || !isRecord(data) || data.request !== pending.id) return;
     const write = pending.write; pending = undefined; saving.value = false;
-    if (data.event !== 'avatar.result' || data.conversation !== conversation.value || data.instance !== instance.value ||
+    if (data.event !== 'avatar.result' || data.owner !== owner || data.conversation !== conversation.value || data.instance !== instance.value ||
         typeof data.revision !== 'string' || !/^\d+$/.test(data.revision)) {
       ready.value = false; notice.value = write ? '保存结果待核对。' : '暂时无法读取头像。'; return;
     }

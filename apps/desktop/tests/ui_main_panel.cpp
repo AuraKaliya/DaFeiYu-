@@ -89,17 +89,33 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
         "!document.querySelector('.chat-pane').getClientRects().length && "
         "document.querySelector('.settings-view').getBoundingClientRect().right===innerWidth");
     evaluate("open the user avatar page","document.querySelector('#settings-avatar').click(); true");
-    expect("embedded avatar editor is ready","document.querySelector('#avatar-title')?.getClientRects().length && !document.querySelector('#avatar-file')?.disabled");
-    evaluate("upload a local photo through the real input",R"JS((async()=>{
-        const canvas=document.createElement('canvas'); canvas.width=12; canvas.height=8;
-        const ctx=canvas.getContext('2d'); ctx.fillStyle='#dd6832'; ctx.fillRect(0,0,12,8);
-        const blob=await new Promise(done=>canvas.toBlob(done));
-        const files=new DataTransfer(); files.items.add(new File([blob],'avatar.png',{type:'image/png'}));
-        const input=document.querySelector('#avatar-file'); input.files=files.files; input.dispatchEvent(new Event('change')); return true;
+    expect("both avatar cards align in the wide editor",R"JS((()=>{
+        const cards=[...document.querySelectorAll('[data-avatar-owner]')].map(c=>c.getBoundingClientRect());
+        return cards.length===2 && cards[0].width>0 && cards[0].right<=cards[1].left && cards[0].top===cards[1].top &&
+            ['user','assistant'].every(owner=>!document.getElementById('avatar-file-'+owner).disabled) &&
+            document.querySelector('[data-avatar-owner=assistant] img')?.naturalWidth>0;
     })())JS");
-    expect("preview has not yet changed the profile","!!document.querySelector('#avatar-save') && !document.querySelector('#avatar-reset')");
-    evaluate("save the avatar","document.querySelector('#avatar-save').click(); true");
-    expect("avatar save acknowledged","document.querySelector('#avatar-feedback').textContent.includes('已保存') && !!document.querySelector('#avatar-reset')");
+    evaluate("preview two distinct local images independently",R"JS((async()=>{
+        for(const owner of ['user','assistant']){
+            const canvas=document.createElement('canvas'); canvas.width=12; canvas.height=8;
+            const ctx=canvas.getContext('2d'); ctx.fillStyle=owner==='user'?'#dd6832':'#217e72'; ctx.fillRect(0,0,12,8);
+            const blob=await new Promise(done=>canvas.toBlob(done));
+            const files=new DataTransfer(); files.items.add(new File([blob],'avatar.png',{type:'image/png'}));
+            const input=document.getElementById('avatar-file-'+owner); input.files=files.files; input.dispatchEvent(new Event('change'));
+        }
+        return true;
+    })())JS");
+    expect("both previews are pending","!!document.querySelector('#avatar-save-user') && !!document.querySelector('#avatar-save-assistant') && !document.querySelector('#avatar-reset-user')");
+    evaluate("save the user avatar","document.querySelector('#avatar-save-user').click(); true");
+    expect("saving the user leaves the fish preview intact","!!document.querySelector('#avatar-reset-user') && !!document.querySelector('#avatar-save-assistant')");
+    evaluate("save the fish avatar","document.querySelector('#avatar-save-assistant').click(); true");
+    expect("both saves acknowledged","['user','assistant'].every(o=>document.getElementById('avatar-feedback-'+o)?.textContent.includes('已保存') && document.getElementById('avatar-reset-'+o))");
+    call("narrow the avatar editor",L"Emulation.setDeviceMetricsOverride",{{"width",390},{"height",710},{"deviceScaleFactor",1},{"mobile",false}});
+    expect("narrow avatar cards stack without horizontal scrolling",R"JS((()=>{
+        const cards=[...document.querySelectorAll('[data-avatar-owner]')].map(c=>c.getBoundingClientRect());
+        return cards[0].bottom<=cards[1].top && cards[1].right<=innerWidth && document.documentElement.scrollWidth<=innerWidth;
+    })())JS");
+    call("restore the desktop viewport",L"Emulation.clearDeviceMetricsOverride",Json::object());
     evaluate("return to room","document.querySelector('#board-room').click(); true");
     expect("same draft on return","document.querySelector('#dialogue-draft').value==='切换时保留的草稿' && "
         "document.querySelector('#board-room').getAttribute('aria-current')==='page'");
@@ -185,7 +201,8 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
         " && !document.querySelector('.incoming p b') && !document.querySelector('#dialogue-draft').value");
     expect("saved avatar survives reload and only text occupies the outgoing bubble",R"JS((()=>{
         const row=document.querySelector('.outgoing'), bubble=row?.querySelector('.message-bubble'), pic=row?.querySelector('img');
-        return pic?.naturalWidth===96 && row.querySelector('time') && !row.querySelector('b') &&
+        const fish=document.querySelector('.incoming .chat-avatar img');
+        return pic?.naturalWidth===96 && fish?.naturalWidth===96 && fish.src!==pic.src && row.querySelector('time') && !row.querySelector('b') &&
             bubble?.querySelector('p') && !bubble.querySelector('time, img, b, .input-receipt') &&
             !getComputedStyle(row,'::before').content.includes('你');
     })())JS");

@@ -45,6 +45,10 @@ file(GLOB config LIST_DIRECTORIES false RELATIVE "${WEB_DIR}"
   "${WEB_DIR}/*.html" "${WEB_DIR}/*.ts" "${WEB_DIR}/*.js" "${WEB_DIR}/*.mjs" "${WEB_DIR}/*.css"
   "${WEB_DIR}/tsconfig.json" "${WEB_DIR}/.env" "${WEB_DIR}/.env.local" "${WEB_DIR}/.env.production" "${WEB_DIR}/.env.production.local")
 list(REMOVE_ITEM config "vite.mc-trace.config.ts")
+# 聊天里的默认大肥鱼沿用原生托盘图标，两处发布随同一原件更新。
+if(EXISTS "${WEB_DIR}/../../../modules/native_tray/resources/dafeiyu.ico")
+  list(APPEND sources "../../../modules/native_tray/resources/dafeiyu.ico")
+endif()
 web_digest(source_digest "${WEB_DIR}" ${config} ${sources})
 file(SHA256 "${CMAKE_CURRENT_LIST_FILE}" script_digest)
 string(SHA256 input "${source_digest}\n${dependencies}\n${script_digest}\n${NPM}\n$ENV{NODE_ENV}")

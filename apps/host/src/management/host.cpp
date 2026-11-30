@@ -173,7 +173,7 @@ nlohmann::json Host::avatar(const std::string& client,const nlohmann::json& requ
     if (!subscribed_messages(client,false) || request.at("conversation")!=messages_->conversation() ||
         request.at("instance")!=instance_ || (save && worker_.get_stop_token().stop_requested()))
         throw std::invalid_argument("avatar: profile unavailable");
-    if (request.size()!=(save ? 7u : 5u+request.contains("revision")))
+    if (request.size()!=(save ? 7u : 5u+request.contains("revision"))+request.contains("owner"))
         throw std::invalid_argument("avatar: invalid request");
     std::int64_t revision=-1;
     if (request.contains("revision")) {
@@ -181,8 +181,9 @@ nlohmann::json Host::avatar(const std::string& client,const nlohmann::json& requ
         if (raw>INT64_MAX) throw std::invalid_argument("avatar: invalid revision");
         revision=static_cast<std::int64_t>(raw);
     }
-    auto result=messages_->avatar(revision,save ? &request.at("pixels").get_ref<const std::string&>() : nullptr);
-    result.update({{"version","1"},{"event","avatar.result"},{"request",request.at("request")},
+    const auto owner=request.value("owner",std::string{"user"});
+    auto result=messages_->avatar(owner,revision,save ? &request.at("pixels").get_ref<const std::string&>() : nullptr);
+    result.update({{"version","1"},{"event","avatar.result"},{"owner",owner},{"request",request.at("request")},
         {"instance",instance_},{"conversation",messages_->conversation()}});
     return result;
 }

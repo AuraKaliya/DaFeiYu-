@@ -35,9 +35,9 @@ constexpr IdleQueue following_queue(IdleQueue queue) {return static_cast<IdleQue
 class MessageStore : public DialogueJournal, private OwnerKnowledgeReader {
   public:
     friend class DelegationStore;
-    static constexpr std::int64_t schema_version=28;
+    static constexpr std::int64_t schema_version=29;
     // 按档案修订读取头像；提供像素时以原修订提交，返回实际保存结果。
-    nlohmann::json avatar(std::int64_t revision,const std::string* pixels);
+    nlohmann::json avatar(std::string_view owner,std::int64_t revision,const std::string* pixels);
     // 打开系统 SQLite，事务内初始化首次使用的数据结构与逻辑会话号。
     explicit MessageStore(const std::filesystem::path& profile);
     // 将初始化结果记录到本次宿主的软件日志。
