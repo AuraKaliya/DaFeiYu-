@@ -18,6 +18,7 @@ add_library(dfy_application STATIC
   src/mailbox_intake.hpp src/mailbox_view.cpp src/mailbox_view.hpp src/chat_log.cpp src/chat_log.hpp src/main_messages.cpp src/main_messages.hpp src/main_output.cpp
   src/message_store.cpp src/message_schema.cpp src/message_store.hpp src/main_memory.cpp src/main_memory_scope.cpp src/tone_memory.cpp src/tone_memory.hpp src/main_experience.cpp src/main_task_memory.cpp src/host_settings.cpp src/host_settings.hpp
   src/recent_dialogue.cpp src/tone_encoder.cpp
+  src/domain_delegation.cpp src/domain_delegation.hpp src/main_delegation.cpp
   src/delegation_store.cpp src/delegation_store.hpp
   src/message_store_db.hpp src/message_storage_error.hpp src/child_memory.cpp src/child_letters.cpp src/main_letters.cpp src/knowledge_store.cpp src/main_knowledge.cpp
   src/owner_knowledge_reader.hpp src/knowledge_query.cpp src/knowledge.hpp

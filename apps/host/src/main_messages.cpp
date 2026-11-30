@@ -103,6 +103,12 @@ Json MainMessages::dispatch(const ChatOrigin& origin,const Json& envelope,std::i
     std::uint64_t native = 0;
     try {
         if (envelope.at("route")=="send") {
+            if ((origin.source=="desktop" || origin.source=="terminal") && text.starts_with("/work ") && !envelope.contains("resumeTask")) {
+                delegation_command(origin,text);
+                result["state"]="accepted";
+                publish(origin,result);
+                return result;
+            }
             const auto task = envelope.find("resumeTask");
             const bool owner_only = task!=envelope.end() && envelope.value("ownerOnly",false);
             if (task!=envelope.end()) {
@@ -186,12 +192,13 @@ void MainMessages::terminal(const std::string& submission, const std::string& te
         if (previous->receipt.at("state")=="accepted") return;
         throw std::runtime_error("dialogue: "+previous->receipt.at("state").get<std::string>());
     }
-    if (!app_.conversation().accepting() || app_.conversation().busy()) {
+    const bool control=task_reference.empty() && text.starts_with("/work ");
+    if (!app_.conversation().accepting() || (!control && app_.conversation().busy())) {
         record(ChatEvent::refused,"busy");
         throw std::logic_error("session: wait for the current request to finish");
     }
     const auto& queue = app_.conversation().display();
-    if (!queue.queue.empty() && !queue.queue_paused) {
+    if (!control && !queue.queue.empty() && !queue.queue_paused) {
         record(ChatEvent::refused,"queue_active");
         throw std::logic_error("dialogue: next message already queued");
     }

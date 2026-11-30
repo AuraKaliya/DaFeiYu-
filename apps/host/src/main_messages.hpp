@@ -1,5 +1,5 @@
 #pragma once
-#include "message_store.hpp"
+#include "domain_delegation.hpp"
 #include "chat_log.hpp"
 #include "tone_memory.hpp"
 #include <dafeiyu/run_identity.hpp>
@@ -37,6 +37,8 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     void advance_letters();
     // 为面向用户的回合固定发言工具与渠道说明，保留已有的专用工具范围。
     bool prepare_output(agent::RunOptions& options, DialogueAudience audience, const std::string& prompt);
+    // 在本体推进线程轮转查证，完成后向原主人聊天投递一次。
+    void advance_delegations();
     // 在每个主会话入口固定受众；主人私聊可按主题或稳定身份读取一份原件。
     void prepare_memory(agent::RunOptions& options, DialogueAudience audience, const std::string& prompt);
     // 绑定本体直接接纳的工具任务，子会话与信箱转述无此入口。
@@ -164,9 +166,20 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     void final_reply(agent::RunId run, const std::string& text);
     // 提交原投递并以数据库消息号记录渠道实效。
     std::int64_t commit_reply(const nlohmann::json& envelope,const ChatOrigin& origin);
+    // 登记仅限主人私聊的领域发现、提案及查证工具。
+    void register_delegation_tool();
+    // 从主人原话执行显式控制，复用主聊天的投递身份。
+    void delegation_command(const ChatOrigin& origin,const std::string& text);
+    // 写入与原委托或原命令绑定的系统反馈，重启后使用同一投递身份。
+    void delegation_notice(const ChatOrigin& origin,const std::string& key,const std::string& text);
     Application& app_;
     std::shared_ptr<MessageStore> store_;
     std::string instance_;
+    DomainDelegations delegations_;
+    std::int64_t delegation_cursor_=0;
+    bool delegation_due_=false;
+    std::chrono::steady_clock::time_point delegation_poll_{};
+    std::vector<std::string> offered_domains_;
     std::int64_t memory_revision_;
     std::string memory_binding_ = "main";
     bool owner_memory_turn_ = false;

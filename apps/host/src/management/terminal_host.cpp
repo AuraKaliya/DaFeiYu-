@@ -99,6 +99,10 @@ Json TerminalHost::execute(app::Application& application, const Job& job) {
     if (action=="line") {
         const auto before = conversation.status();
         app::ChatController controller(conversation,out,err,[&](std::string_view command) {
+            if (command.starts_with("/work ") && application.main_messages()) {
+                application.main_messages()->terminal(job.client+"/"+request.at("id").dump(),std::string(command));
+                return true;
+            }
             if (command.substr(0,command.find_first_of(" \t"))=="/resume") {
                 const auto args=app::command_words(command);
                 if (args.size()!=3 || !application.main_messages()) throw std::invalid_argument("Usage: /resume TASK_REF \"MESSAGE\"");

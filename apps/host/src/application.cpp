@@ -537,7 +537,10 @@ runtime::RunResult Application::advance_plugins() {
     dispatch_event(plugins_,interactions_,run_log_.get());
     interactions_.advance();
     advance_dialogue_queue();
-    if (main_messages_) main_messages_->advance_letters();
+    if (main_messages_) {
+        main_messages_->advance_letters();
+        main_messages_->advance_delegations();
+    }
     const auto mail = mailbox_intake_.advance();
     if (main_messages_) main_messages_->review_idle_task(mail==MailboxIntakeResult::idle && !conversation_.busy() &&
         conversation_.accepting() && conversation_.display().queue.empty());

@@ -1,10 +1,12 @@
-﻿#include <dafeiyu/tool_abi_v2.h>
+﻿#include <dafeiyu/delegation_abi_v2.h>
 #include <string.h>
 
 enum action { read_mode, set_idle, set_focus };
 struct dfy_v2_instance {
     uint64_t owner, sequence;
     int running, pending, ready, exited, cancelled, focus;
+    char work_ref[16][96];
+    uint32_t work_next,work_focus[16],work_effect[16];
     enum action action;
     uint32_t effect;
 };
@@ -198,6 +200,51 @@ static dfy_v2_status DFY_V2_CALL release(dfy_v2_instance* raw, dfy_v2_tool_ticke
     return report(DFY_V2_OK,error);
 }
 
+// 向主人披露面板可接受的两种目标，当前实例的回执最多保留最近十六项。
+static dfy_v2_status DFY_V2_CALL domain_description(dfy_v2_instance* raw,dfy_v2_delegation_description* out,dfy_v2_error* error) {
+    if (!owned(raw) || !raw->running || !out || out->struct_size!=sizeof(*out)) return report(DFY_V2_INVALID_ARGUMENT,error);
+    out->reserved=0; out->binding=view("panel"); out->description=view("Set the panel mode. Accepted goals: focus, idle.");
+    return report(DFY_V2_OK,error);
+}
+// 只按此实例保留的完整委托号定位回执。
+static int domain_slot(dfy_v2_instance* instance,dfy_v2_string_view ref) {
+    for (int i=0;i<16;++i) if (instance->work_ref[i][0] && equal(ref,instance->work_ref[i])) return i;
+    return -1;
+}
+// 在原面板上设置一次目标并按独立工作号记录实际效果。
+static dfy_v2_status DFY_V2_CALL domain_start(dfy_v2_instance* raw,dfy_v2_string_view ref,dfy_v2_string_view binding,
+    dfy_v2_string_view goal,dfy_v2_error* error) {
+    if (!owned(raw) || !raw->running || !equal(binding,"panel") || !ref.data || !ref.length || ref.length>=96 ||
+        !(equal(goal,"focus") || equal(goal,"idle"))) return report(DFY_V2_INVALID_ARGUMENT,error);
+    const int target=equal(goal,"focus");
+    int slot=domain_slot(raw,ref);
+    if (slot>=0) return report(raw->work_focus[slot]==(uint32_t)target ? DFY_V2_OK : DFY_V2_INVALID_ARGUMENT,error);
+    if (raw->pending) return report(DFY_V2_BUSY,error);
+    slot=(int)(raw->work_next++ % 16);
+    memcpy(raw->work_ref[slot],ref.data,(size_t)ref.length); raw->work_ref[slot][ref.length]=0;
+    raw->work_focus[slot]=(uint32_t)target;
+    raw->work_effect[slot]=raw->focus!=target ? DFY_V2_TOOL_APPLIED : DFY_V2_TOOL_NOT_APPLIED;
+    raw->focus=target;
+    return report(DFY_V2_OK,error);
+}
+// 返回原号对应的历史结果，实例换代或原回执淘汰后明确报告缺失。
+static dfy_v2_status DFY_V2_CALL domain_read(dfy_v2_instance* raw,dfy_v2_string_view ref,dfy_v2_string_view binding,
+    dfy_v2_delegation_receipt* out,dfy_v2_error* error) {
+    if (!owned(raw) || !raw->running || !equal(binding,"panel") || !out || out->struct_size!=sizeof(*out))
+        return report(DFY_V2_INVALID_ARGUMENT,error);
+    const int slot=domain_slot(raw,ref);
+    if (slot<0) return report(DFY_V2_NOT_FOUND,error);
+    out->accepted=1; out->exited=1; out->effect=raw->work_effect[slot]; out->detail=view(raw->work_focus[slot] ? "focus" : "idle");
+    return report(DFY_V2_OK,error);
+}
+// 已同步退出的面板工作可幂等接收撤销，历史实效继续可查。
+static dfy_v2_status DFY_V2_CALL domain_cancel(dfy_v2_instance* raw,dfy_v2_string_view ref,dfy_v2_string_view binding,dfy_v2_error* error) {
+    if (!owned(raw) || !equal(binding,"panel") || domain_slot(raw,ref)<0) return report(DFY_V2_NOT_FOUND,error);
+    return report(DFY_V2_OK,error);
+}
+static const dfy_v2_delegation_api domain={{sizeof(dfy_v2_delegation_api),DFY_V2_DELEGATION_VERSION},domain_description,
+    domain_start,domain_read,domain_cancel};
+
 static const dfy_v2_lifecycle_api lifecycle = {{sizeof(dfy_v2_lifecycle_api),1},create,start,stop,stopped,destroy};
 static const dfy_v2_tool_api tools = {{sizeof(dfy_v2_tool_api),DFY_V2_TOOL_VERSION},count,describe,begin,poll,cancel,release};
 
@@ -206,6 +253,7 @@ static dfy_v2_status DFY_V2_CALL query(dfy_v2_string_view name, uint32_t version
     if (!output) return report(DFY_V2_INVALID_ARGUMENT,error);
     *output = NULL;
     if (version == 1 && equal(name,DFY_V2_LIFECYCLE_INTERFACE)) *output = &lifecycle;
+    else if (version==DFY_V2_DELEGATION_VERSION && equal(name,DFY_V2_DELEGATION_INTERFACE)) *output=&domain;
     else if (version == DFY_V2_TOOL_VERSION && equal(name,DFY_V2_TOOL_INTERFACE)) *output = &tools;
     return report(*output ? DFY_V2_OK : DFY_V2_UNSUPPORTED,error);
 }

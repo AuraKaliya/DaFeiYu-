@@ -14,7 +14,7 @@ class DelegationStore {
     explicit DelegationStore(MessageStore& store) : store_(store) {}
     // 按原来信登记不可变提案，重试复用原件，异参拒绝。
     Delegation propose(std::int64_t message,std::string package,std::string version,std::string binding,
-        std::string host,std::string generation,std::string goal);
+        std::string host,std::string generation,std::string goal,std::string replaces={});
     // 仅按当前档案中完整的委托号取件，允许复查已撤回的旧结果。
     Delegation read(const std::string& ref) const;
     // 在调用领域前独占提交派发标记，同一许可只能成功一次。
@@ -27,6 +27,8 @@ class DelegationStore {
     std::optional<Delegation> next(std::int64_t after) const;
     // 只在渠道已写入原投递后结束通知责任。
     void notified(const std::string& ref);
+    // 返回主聊天最近委托的原号、目标与状态。
+    nlohmann::json recent() const;
     // 判断档案是否已有可追问的委托。
     bool has_work() const;
   private:

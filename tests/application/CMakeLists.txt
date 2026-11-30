@@ -1,3 +1,10 @@
+dfy_test_executable(dfy_domain_dialogue_tests domain_dialogue.cpp)
+target_link_libraries(dfy_domain_dialogue_tests PRIVATE dfy_management dfy_digest dfy_build_options nlohmann_json::nlohmann_json)
+add_dependencies(dfy_domain_dialogue_tests dfy_status_example)
+add_test(NAME app.domain_dialogue COMMAND dfy_domain_dialogue_tests "$<TARGET_FILE_DIR:dfy_status_example>"
+  "${PROJECT_BINARY_DIR}/tests/domain-dialogue/$<CONFIG>")
+set_tests_properties(app.domain_dialogue PROPERTIES TIMEOUT 25)
+
 dfy_test_executable(dfy_software_log_tests software_log.cpp)
 add_dependencies(dfy_software_log_tests dfy_query_v2_fixture)
 target_compile_definitions(dfy_software_log_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)

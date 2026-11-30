@@ -336,7 +336,8 @@ DialogueReceipt Host::submit_dialogue(DialogueCommand command) {
     if (!display_ || exited_ || worker_.get_stop_token().stop_requested()) return refuse(State::unavailable);
 
     auto& slot = command.action == DialogueAction::cancel ? stop_command_ : pending_;
-    const bool needs_idle = command.action == DialogueAction::send || command.action == DialogueAction::clear;
+    const bool work_control = messages_ && command.resume_task.empty() && command.text.starts_with("/work ");
+    const bool needs_idle = (command.action == DialogueAction::send && !work_control) || command.action == DialogueAction::clear;
     bool available = !slot && (!needs_idle || can_submit_);
     DialogueReceipt receipt{command.id,available ? State::queued : State::busy,command.target};
     if (messages_ && with_text) {

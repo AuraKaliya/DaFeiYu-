@@ -19,7 +19,7 @@ bool valid(std::string_view value,std::size_t limit) {
 // 建立绑定真实主人来信的提案，遇同号重投只接受完全一致的原始条件。
 // 步骤：核对来信与载荷 → 写入或复用原行 → 复查身份后提交。
 Delegation DelegationStore::propose(std::int64_t message,std::string package,std::string version,std::string binding,
-    std::string host,std::string generation,std::string goal) {
+    std::string host,std::string generation,std::string goal,std::string replaces) {
     if (!valid(package,64) || !valid(version,64) || !valid(binding,128) || !valid(host,128) ||
         !valid(generation,32) || !valid(goal,1024) || goal.find_first_not_of(" \r\n\t")==goal.npos)
         throw std::invalid_argument("work: invalid proposal");
@@ -31,6 +31,12 @@ Delegation DelegationStore::propose(std::int64_t message,std::string package,std
     owner.bind(1,message);
     if (!owner.next()) throw std::invalid_argument("work: owner message required");
     const auto ref=store_.conversation()+"/work/"+std::to_string(message);
+    if (!replaces.empty()) {
+        Statement retire(state.db,"UPDATE delegation SET following=0 WHERE ref=? AND package=? AND binding=? AND version=? AND message<>?");
+        retire.bind(1,replaces); retire.bind(2,package); retire.bind(3,binding); retire.bind(4,version); retire.bind(5,message);
+        retire.next();
+        if (sqlite3_changes(state.db)!=1) throw std::invalid_argument("work: original binding changed");
+    }
     Statement put(state.db,"INSERT INTO delegation(ref,message,package,version,binding,host,generation,goal) "
         "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(ref) DO NOTHING");
     put.bind(1,ref); put.bind(2,message); put.bind(3,package); put.bind(4,version);
@@ -69,11 +75,11 @@ void DelegationStore::observe(const std::string& ref,bool accepted,bool exited,s
         (!detail.empty() && !valid(detail,2048))) throw std::invalid_argument("work: invalid receipt");
     auto& state=*store_.state_;
     std::lock_guard lock(state.mutex);
-    Statement q(state.db,"UPDATE delegation SET phase=CASE WHEN ? THEN 'finished' WHEN ? THEN 'accepted' ELSE phase END,"
+    Statement q(state.db,"UPDATE delegation SET phase=CASE WHEN ? AND ? THEN 'finished' WHEN ? THEN 'declined' WHEN ? THEN 'accepted' ELSE phase END,"
         "effect=CASE WHEN ?='unknown' THEN effect ELSE ? END,detail=? WHERE ref=? AND phase IN ('checking','accepted') "
         "AND (effect='unknown' OR ?='unknown' OR effect=?) AND (phase!='accepted' OR ?)");
-    q.bind(1,exited); q.bind(2,accepted); q.bind(3,effect); q.bind(4,effect); q.bind(5,detail); q.bind(6,ref);
-    q.bind(7,effect); q.bind(8,effect); q.bind(9,accepted); q.next();
+    q.bind(1,exited); q.bind(2,accepted); q.bind(3,exited); q.bind(4,accepted); q.bind(5,effect); q.bind(6,effect);
+    q.bind(7,detail); q.bind(8,ref); q.bind(9,effect); q.bind(10,effect); q.bind(11,accepted); q.next();
 }
 // 停止该委托的通知和未使用许可，保留实际已经发生的工作。
 void DelegationStore::withdraw(const std::string& ref) {
@@ -94,8 +100,17 @@ std::optional<Delegation> DelegationStore::next(std::int64_t after) const {
 void DelegationStore::notified(const std::string& ref) {
     auto& state=*store_.state_;
     std::lock_guard lock(state.mutex);
-    Statement q(state.db,"UPDATE delegation SET notified=1 WHERE ref=? AND phase='finished'");
+    Statement q(state.db,"UPDATE delegation SET notified=1 WHERE ref=? AND phase IN ('finished','declined')");
     q.bind(1,ref); q.next();
+}
+// 按主人来信倒序列出最近的委托，详情仍沿完整原号读取。
+nlohmann::json DelegationStore::recent() const {
+    auto& state=*store_.state_;
+    std::lock_guard lock(state.mutex);
+    Statement q(state.db,"SELECT ref,goal,phase,following FROM delegation ORDER BY message DESC LIMIT 8");
+    auto result=nlohmann::json::array();
+    while (q.next()) result.push_back({{"reference",q.text(0)},{"goal",q.text(1)},{"phase",q.text(2)},{"following",q.number(3)!=0}});
+    return result;
 }
 // 在本档案判断是否有委托可供查询。
 bool DelegationStore::has_work() const {
