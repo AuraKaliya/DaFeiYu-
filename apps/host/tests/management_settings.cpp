@@ -91,6 +91,31 @@ void read_settings(const fs::path& data) {
     });
 }
 
+// 两个已订阅窗口竞争同一头像修订，重启后仍能取回实际像素。
+// 步骤：保存并跨窗读取 → 拒绝陈旧修订与非法像素 → 重启复查并恢复默认。
+void verify_avatar(const fs::path& data) {
+    const std::string pixels(96*96*4,'A');
+    for (const bool reopened : {false,true}) with_resident(data,[&](const auto& a,const auto& b) {
+        const auto archive=call(data,a.client,{{"type","messages.subscribe"}}).at("conversation");
+        call(data,b.client,{{"type","messages.subscribe"}});
+        const Json read{{"type","avatar.read"},{"conversation",archive},{"instance",a.instance}};
+        auto original=call(data,a.client,read);
+        check(original.at("pixels")==(reopened ? pixels : "") && original.at("revision")==(reopened ? "1" : "0"),"wrong initial avatar");
+        Json save=read; save.update({{"type","avatar.save"},{"revision",original.at("revision")},{"pixels",reopened ? "" : pixels}});
+        check(call(data,a.client,save).at("state")=="saved","avatar write failed");
+        auto other=call(data,b.client,read);
+        check(other.at("pixels")==save.at("pixels"),"second client lost avatar");
+        if (!reopened) {
+            save["pixels"]=""; check(call(data,b.client,save).at("state")=="conflict","stale avatar overwrite");
+            save["revision"]="1"; save["pixels"]="invalid";
+            bool refused=false;
+            try {call(data,b.client,save);} catch (const std::exception&) {refused=true;}
+            check(refused && call(data,a.client,read).at("pixels")==pixels,"invalid pixels accepted");
+            auto unchanged=read; unchanged["revision"]="1";
+            check(!call(data,a.client,unchanged).contains("pixels"),"unchanged read transferred pixels");
+        }
+    });
+}
 // 逐字节读取夹具文件，核对失败写入与独立配置均保留原内容。
 std::string contents(const fs::path& file) {
     std::ifstream input(file,std::ios::binary);
@@ -185,6 +210,7 @@ int wmain(int argc, wchar_t** argv) {
         fs::create_directories(data/"packages");
         std::ofstream(data/"startup.json") << R"({"provider":"qwen","base_url":"https://private-endpoint.test/v1","model":"private-model","api_key_env":"PRIVATE_ENV_SENTINEL","timeout_ms":1357})";
         read_settings(data);
+        verify_avatar(data);
         write_and_restart(data);
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

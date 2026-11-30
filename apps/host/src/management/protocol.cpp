@@ -178,6 +178,7 @@ nlohmann::json dispatch(Host* host, const nlohmann::json& request, const std::st
     if (header.reads_run) return header.run_reply(true,run_snapshot(*host,header));
     const auto& type = header.type;
     const auto& id = header.id;
+    if (type=="avatar.read" || type=="avatar.save") return host->avatar(client,request);
     if (type.starts_with("settings.")) return settings_request(*host,request,client);
     if (type=="plugins.list") return plugin_directory_request(*host,request);
     if (type.starts_with("plugins.")) return plugin_action_request(*host,request,client);

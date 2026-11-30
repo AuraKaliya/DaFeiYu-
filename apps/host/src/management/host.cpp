@@ -4,6 +4,7 @@
 #include "main_messages.hpp"
 #include "mailbox_view.hpp"
 #include "plugin_directory.hpp"
+#include "protocol.hpp"
 #include <dafeiyu/digest.hpp>
 #include <dafeiyu/utf8.hpp>
 #include <algorithm>
@@ -165,6 +166,26 @@ const app::MessageHistoryReader* Host::subscribed_messages(const std::string& cl
     return owner->second.subscribed ? messages_.get() : nullptr;
 }
 
+// 原窗口须订阅当前档案，关闭期间拒绝新的头像保存。
+// 步骤：核对身份与协议形状 → 条件读取或保存 → 返回原请求与当前档案身份。
+nlohmann::json Host::avatar(const std::string& client,const nlohmann::json& request) const {
+    const bool save=request.at("type")=="avatar.save";
+    if (!subscribed_messages(client,false) || request.at("conversation")!=messages_->conversation() ||
+        request.at("instance")!=instance_ || (save && worker_.get_stop_token().stop_requested()))
+        throw std::invalid_argument("avatar: profile unavailable");
+    if (request.size()!=(save ? 7u : 5u+request.contains("revision")))
+        throw std::invalid_argument("avatar: invalid request");
+    std::int64_t revision=-1;
+    if (request.contains("revision")) {
+        const auto raw=management_number(request.at("revision"));
+        if (raw>INT64_MAX) throw std::invalid_argument("avatar: invalid revision");
+        revision=static_cast<std::int64_t>(raw);
+    }
+    auto result=messages_->avatar(revision,save ? &request.at("pixels").get_ref<const std::string&>() : nullptr);
+    result.update({{"version","1"},{"event","avatar.result"},{"request",request.at("request")},
+        {"instance",instance_},{"conversation",messages_->conversation()}});
+    return result;
+}
 // 在状态锁以外采样档案，其他窗口可继续读取本体快照。
 std::optional<std::int64_t> Host::message_watermark(const std::string& client) const {
     if (!messages_) return {};

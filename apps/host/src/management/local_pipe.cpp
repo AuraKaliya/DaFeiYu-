@@ -138,7 +138,7 @@ struct ProfileLease::State { Handle file; };
 // 订阅、分页、原件和聊天轮询依赖档案水位，房间与运行状态独立读取已发布的内存快照。
 PipeLane request_lane(std::string_view type) noexcept {
     if (type=="messages.subscribe" || type=="messages.read" || type=="messages.receipt" ||
-        type=="messages.tasks" || type=="dialogue.read") return PipeLane::archive;
+        type=="messages.tasks" || type=="avatar.read" || type=="dialogue.read") return PipeLane::archive;
     if (type=="room.read" || type=="state.read") return PipeLane::published;
     return PipeLane::ordered;
 }

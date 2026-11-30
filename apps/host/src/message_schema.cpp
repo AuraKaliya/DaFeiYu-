@@ -207,6 +207,8 @@ void MessageStore::initialize(const std::filesystem::path& profile,std::string_v
             sql(db,"CREATE UNIQUE INDEX IF NOT EXISTS delegation_revision ON delegation(previous_ref) WHERE previous_ref<>'';"
                 "PRAGMA user_version=27");
         }
+        if(previous<28) sql(db,"CREATE TABLE IF NOT EXISTS user_avatar(slot INTEGER PRIMARY KEY CHECK(slot=1),revision INTEGER NOT NULL,pixels TEXT NOT NULL);"
+            "INSERT OR IGNORE INTO user_avatar VALUES(1,0,''); PRAGMA user_version=28");
     }
     stage="identity";
     Statement identity(db,"SELECT id FROM conversation");

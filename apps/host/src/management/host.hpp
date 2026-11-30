@@ -57,6 +57,8 @@ class Host {
     TerminalHost& terminal() noexcept { return terminal_; }
     // 核对订阅后借出只读档案；本次请求的读取在宿主状态锁之外执行。
     const app::MessageHistoryReader* subscribed_messages(const std::string& client, bool subscribe) const;
+    // 核对已订阅窗口的实例与档案后读写头像，数据库工作在宿主状态锁外执行。
+    nlohmann::json avatar(const std::string& client,const nlohmann::json& request) const;
     // 返回绑定当前运行时会话及回合的原实例身份。
     const std::string& instance() const noexcept { return instance_; }
     // 给已订阅窗口报告已写盘的水位，兼容没有档案的内嵌宿主。
@@ -74,7 +76,7 @@ class Host {
     // 查询初始化、推进或退出是否出现宿主错误。
     bool failed() const noexcept { return failed_; }
   private:
-    std::shared_ptr<app::DialogueJournal> messages_;
+    std::shared_ptr<app::MessageStore> messages_;
     std::string instance_;
     struct CommandRecord { DialogueReceipt receipt; DialogueAction action; agent::RunId target; std::uint64_t message; std::string fingerprint; };
     // 用原命令关联的持久号投影最新结果，普通控制命令沿用内存回执。
