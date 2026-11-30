@@ -43,19 +43,19 @@ button:disabled { cursor: default }
 .history-message { display: flex; flex-direction: column; align-items: flex-start; margin-bottom: 12px }
 .history-control { text-align: center; padding-bottom: 14px; color: var(--muted); font-size: 12px }
 .history-control button { background: transparent; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer }
-.message time { color: var(--muted); font-weight: 400; margin-inline-start: 4px }
-.message { position: relative; max-width: calc(100% - 42px); padding: 9px 12px; line-height: 1.6 }
-.message::before { position: absolute; top: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 12px; font-weight: 600 }
-.incoming::before { content: "鱼"; right: calc(100% + 6px); color: #286451; background: #d8ece3 }
-.outgoing::before { content: "你"; left: calc(100% + 6px); color: #325775; background: #dfebf5 }
-.message b { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted) }
+.message { display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 100%; line-height: 1.55 }
+.message-content { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; max-width: min(100%, 36rem) }
+.outgoing { align-self: flex-end; flex-direction: row-reverse }
+.outgoing .message-content { align-items: flex-end }
+.message-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 0 2px 4px; color: var(--muted); font-size: 11px; line-height: 1.4 }
+.message-meta b { font-size: 12px; font-weight: 600 }
+.message-bubble { min-width: 0; max-width: 100%; width: fit-content; padding: 8px 12px; border-radius: 4px 13px 13px; background: #edf2ee }
+.outgoing .message-bubble { border-radius: 13px 4px 13px 13px; background: #e0eef7 }
 .message p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }
-.incoming { margin-left: 32px; background: #edf2ee; border-radius: 4px 14px 14px }
-.outgoing { margin-right: 32px; align-self: flex-end; background: #e0eef7; border-radius: 14px 4px 14px 14px }
 .turn-status { margin: 0 8px }
 .failure-notice { border-inline-start: 3px solid #bd714b; background: #fff4ec; color: #783f29; border-radius: 4px; margin-block: 4px; padding: 8px 12px; overflow-wrap: anywhere; line-height: 1.55 }
 .queue-origin { padding-inline-start: 8px; font-weight: 400 }
-.turn-input { background: #ebf0e7; border-inline-start: 2px solid #81a28c }
+.turn-input .message-bubble { background: #e5eee7 }
 .input-receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 12px }
 .input-receipt button { padding: 4px 6px; border: 0; border-radius: 4px; color: var(--accent); background: var(--paper) }
 :is(.queue-panel, .task-panel) {

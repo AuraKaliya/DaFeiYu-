@@ -171,6 +171,12 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
         "document.querySelector('.turn').dataset.exit === 'succeeded' && document.querySelector('.outgoing p').textContent === "+text+
         " && document.querySelector('.incoming p')?.textContent === "+Json("固定回复："+prompt).dump()+
         " && !document.querySelector('.incoming p b') && !document.querySelector('#dialogue-draft').value");
+    expect("only text occupies the outgoing bubble",R"JS((()=>{
+        const row=document.querySelector('.outgoing'), bubble=row?.querySelector('.message-bubble');
+        return row?.querySelector('.chat-avatar') && row.querySelector('time') && !row.querySelector('b') &&
+            bubble?.querySelector('p') && !bubble.querySelector('time, img, b, .input-receipt') &&
+            !getComputedStyle(row,'::before').content.includes('你');
+    })())JS");
     evaluate("same command reuses real turn and durable message", R"JS((async()=>{
         const receipt=(await dialogueAsk('probe-repeat',original)).receipt;
         const {conversation}=await dialogueAsk('probe-subscription',{type:'messages.subscribe'});

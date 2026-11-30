@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, shallowRef, triggerRef, watch } from 'vue';
 import type { frameUpdates } from './frame-updates';
 import { nextMessageBlock } from './message-block';
 
-const props = defineProps<{ text: string; frames: ReturnType<typeof frameUpdates>; compact?: boolean }>();
+const props = defineProps<{ text: string; frames: ReturnType<typeof frameUpdates>; compact?: boolean; bubble?: boolean }>();
 const first = computed(() => nextMessageBlock(props.text, 0));
 const extra = shallowRef<string[]>([]), expanded = ref(false), feedback = ref('');
 let offset = 0;
@@ -44,9 +44,10 @@ onUnmounted(() => props.frames.cancel(work));
 </script>
 
 <template>
-  <component :is="compact ? 'span' : 'p'" v-if="first.length === text.length">{{ text }}</component>
+  <div v-if="bubble && first.length === text.length" class="message-bubble"><p>{{ text }}</p></div>
+  <component :is="compact ? 'span' : 'p'" v-else-if="first.length === text.length">{{ text }}</component>
   <div v-else class="long-message">
-    <p class="message-blocks"><span>{{ first }}</span><span v-for="(block, i) in extra" :key="i">{{ block }}</span></p>
+    <div :class="{ 'message-bubble': bubble }"><p class="message-blocks"><span>{{ first }}</span><span v-for="(block, i) in extra" :key="i">{{ block }}</span></p></div>
     <div class="body-actions">
       <button type="button" :aria-expanded="expanded" @click="toggle">{{ expanded ? '收起正文' : '展开全文' }}</button>
       <button type="button" @click="copyAll">复制全文</button>
