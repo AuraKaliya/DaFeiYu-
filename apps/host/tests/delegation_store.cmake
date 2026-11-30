@@ -1,0 +1,8 @@
+string(RANDOM LENGTH 16 run)
+set(profile "${ROOT}/${run}")
+execute_process(COMMAND "${PROGRAM}" "${profile}" crash RESULT_VARIABLE crashed)
+if(NOT crashed EQUAL 31)
+  message(FATAL_ERROR "Unexpected admission result: ${crashed}")
+endif()
+execute_process(COMMAND "${PROGRAM}" "${profile}" recover COMMAND_ERROR_IS_FATAL ANY)
+file(REMOVE_RECURSE "${profile}")

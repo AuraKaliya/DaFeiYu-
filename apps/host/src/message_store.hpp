@@ -17,6 +17,7 @@ namespace dfy::model { struct Message; }
 
 namespace dfy::app {
 class SoftwareLog;
+class DelegationStore;
 struct ChatOrigin;
 struct ToneRecallOptions;
 // 识别主聊天显式收录格式，返回原句中由主人指定的主题。
@@ -33,7 +34,8 @@ constexpr IdleQueue following_queue(IdleQueue queue) {return static_cast<IdleQue
 // 每个数据目录拥有一个跨启动的主会话，原文与有序投递回执在同一库内提交。
 class MessageStore : public DialogueJournal, private OwnerKnowledgeReader {
   public:
-    static constexpr std::int64_t schema_version=25;
+    friend class DelegationStore;
+    static constexpr std::int64_t schema_version=26;
     // 打开系统 SQLite，事务内初始化首次使用的数据结构与逻辑会话号。
     explicit MessageStore(const std::filesystem::path& profile);
     // 将初始化结果记录到本次宿主的软件日志。

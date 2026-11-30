@@ -66,6 +66,11 @@ dfy_test_executable(dfy_persistent_dialogue_tests persistent_dialogue.cpp)
 target_link_libraries(dfy_persistent_dialogue_tests PRIVATE dfy_application dfy_build_options nlohmann_json::nlohmann_json)
 add_test(NAME app.persistent_dialogue COMMAND dfy_persistent_dialogue_tests "${CMAKE_CURRENT_BINARY_DIR}/persistent-dialogue")
 
+dfy_test_executable(dfy_delegation_store_tests delegation_store.cpp)
+target_link_libraries(dfy_delegation_store_tests PRIVATE dfy_application dfy_build_options nlohmann_json::nlohmann_json)
+add_test(NAME app.delegation_store COMMAND ${CMAKE_COMMAND} "-DPROGRAM=$<TARGET_FILE:dfy_delegation_store_tests>"
+  "-DROOT=${CMAKE_CURRENT_BINARY_DIR}/delegation-store" -P "${CMAKE_CURRENT_SOURCE_DIR}/delegation_store.cmake")
+
 dfy_test_executable(dfy_message_recovery_tests message_recovery.cpp)
 target_sources(dfy_message_recovery_tests PRIVATE legacy_memory_schema.hpp chat_recovery_fixture.cpp)
 target_link_libraries(dfy_message_recovery_tests PRIVATE dfy_management dfy_build_options winsqlite3)

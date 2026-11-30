@@ -195,6 +195,12 @@ void MessageStore::initialize(const std::filesystem::path& profile,std::string_v
             sql(db,"CREATE INDEX IF NOT EXISTS checked_knowledge_family ON knowledge_edition(json_extract(verification,'$.family'),article) "
                 "WHERE verification<>''; PRAGMA user_version=25");
         }
+        if(previous<26) sql(db,"CREATE TABLE IF NOT EXISTS delegation(ref TEXT PRIMARY KEY,message INTEGER NOT NULL UNIQUE,"
+            "package TEXT NOT NULL,version TEXT NOT NULL,binding TEXT NOT NULL,host TEXT NOT NULL,generation TEXT NOT NULL,"
+            "goal TEXT NOT NULL,phase TEXT NOT NULL DEFAULT 'proposed',effect TEXT NOT NULL DEFAULT 'unknown',"
+            "detail TEXT NOT NULL DEFAULT '',following INTEGER NOT NULL DEFAULT 1,notified INTEGER NOT NULL DEFAULT 0);"
+            "CREATE INDEX IF NOT EXISTS delegation_pending ON delegation(message) WHERE following=1 AND notified=0;"
+            "PRAGMA user_version=26");
     }
     stage="identity";
     Statement identity(db,"SELECT id FROM conversation");
