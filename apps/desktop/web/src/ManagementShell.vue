@@ -32,7 +32,6 @@ const narrowPane = ref<'state' | 'chat'>('chat');
       <section class="chat-pane" aria-label="和大肥鱼聊天"><slot /></section>
     </section>
     <section v-show="board === 'settings'" class="settings-view" aria-labelledby="settings-title">
-      <h2 id="settings-title">设置</h2>
       <slot name="settings" :active="board === 'settings'" />
     </section>
   </main>
@@ -56,8 +55,8 @@ const narrowPane = ref<'state' | 'chat'>('chat');
 .board-rail button[aria-current] { background: #d1e5db; color: #164b39; font-weight: 650 }
 .room-board, .settings-view { grid-area: 2 / 2; min-width: 0; min-height: 0 }
 .room-board { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 33vw, 460px) }
-.room-view, .settings-view { overflow: auto; padding: clamp(18px, 4vw, 50px); scrollbar-gutter: stable }
-.settings-view h2 { margin: 0 0 28px }
+.room-view { overflow: auto; padding: clamp(18px, 4vw, 50px); scrollbar-gutter: stable }
+.settings-view { overflow: hidden }
 .chat-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 16px; overflow: hidden; border-left: 1px solid var(--line); background: var(--paper) }
 .narrow-switch { display: none }
 @media (max-width: 680px) {

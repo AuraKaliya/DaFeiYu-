@@ -5,9 +5,12 @@ import { messageTimeline, sameEntry } from './message-timeline';
 import { frameList, frameUpdates } from './frame-updates';
 import { readPosition, savePosition } from './history-viewport';
 import MessageTime from './MessageTime.vue';
+import ChatMessage from './ChatMessage.vue';
+import AvatarSettings from './AvatarSettings.vue';
+import SettingsLayout from './SettingsLayout.vue';
+import { useAvatar } from './profile-avatar';
 import MessageReceipt from './MessageReceipt.vue';
 import MessageBody from './MessageBody.vue';
-import ChatMessage from './ChatMessage.vue';
 import ManagementShell from './ManagementShell.vue';
 import LogSettings from './LogSettings.vue';
 import RoomStateView, { type StateReading } from './RoomStateView.vue';
@@ -103,6 +106,7 @@ const appendMode = computed(() => canChoose.value && destination.value === 'curr
 const canSend = computed(() => ready.value && messages.subscribed.value && (accepting.value || queueMode.value) &&
   !pending.value && !!draft.value.trim() && !tooLong.value);
 const taskConnection = computed(() => ready.value && messages.subscribed.value && shutdown.value === 'idle' ? messages.instance.value : '');
+const avatar = useAvatar(messages.conversation, taskConnection);
 const canResumeTask = computed(() => !!taskConnection.value && accepting.value && !queueMode.value && !pending.value);
 const stoppedCurrent = computed(() => !!stopTarget.value && stopTarget.value.session === lastTurn.value?.session && stopTarget.value.turn === lastTurn.value?.turn);
 const canStop = computed(() => ready.value && !pendingStop.value && !stoppedCurrent.value && lastTurn.value?.result === 'pending');
@@ -732,9 +736,11 @@ onUnmounted(() => {
       </RoomStateView>
     </template>
     <template #settings="{ active }">
-      <HostSettings :active="active" :instance="ready && messages.subscribed.value && shutdown === 'idle' ? messages.instance.value : ''" />
-      <PluginSettings :active="active" :connected="ready && shutdown === 'idle'" />
-      <h3 class="group-title">后台运行</h3>
+      <SettingsLayout v-slot="{ page }">
+      <AvatarSettings v-show="page === 'avatar'" :avatar="avatar" :profile="messages.conversation.value" />
+      <HostSettings v-show="page === 'model'" :active="active && page === 'model'" :instance="ready && messages.subscribed.value && shutdown === 'idle' ? messages.instance.value : ''" />
+      <PluginSettings v-show="page === 'plugins'" :active="active && page === 'plugins'" :connected="ready && shutdown === 'idle'" />
+      <section v-show="page === 'runtime'" aria-label="后台与日志"><h3 class="group-title">后台运行</h3>
       <p class="source-note">关闭管理中心后，大肥鱼会继续工作。</p>
       <button id="host-stop" type="button" class="quiet-action" :disabled="!ready || shutdown !== 'idle'" @click="askStop">退出大肥鱼</button>
       <p v-if="shutdown !== 'idle'" id="host-shutdown-status" role="status" class="source-note">
@@ -743,7 +749,9 @@ onUnmounted(() => {
         <template v-else-if="shutdown === 'unknown'">退出回执未确认，可用终端查询本体状态。</template>
         <template v-else>正在提交退出请求…</template>
       </p>
-      <LogSettings v-if="active" />
+      <LogSettings v-if="active && page === 'runtime'" />
+      </section>
+      </SettingsLayout>
     </template>
     <h2 class="chat-title">和大肥鱼聊天</h2>
     <section class="conversation-space" aria-label="主会话">
@@ -754,18 +762,18 @@ onUnmounted(() => {
         </li>
         <template v-for="entry in timeline" :key="entry.key">
         <li v-if="'row' in entry" class="history-message" :data-entry="entry.key">
-          <ChatMessage :sender="entry.row.sender" :text="entry.row.text" :record="entry.row" :frames="frames">
+          <ChatMessage :sender="entry.row.sender" :text="entry.row.text" :record="entry.row" :image="avatar.image.value" :frames="frames">
             <MessageReceipt v-if="entry.row.sender === 'user'" :record="entry.row" :lookup="messages.receipt" />
           </ChatMessage>
           <div v-if="typeof entry.row.receipt.failureHint === 'string'" class="turn-status failure-notice" role="note">{{ entry.row.receipt.failureHint }}</div>
         </li>
         <li v-else class="turn" :data-entry="entry.key" :data-turn="entry.turn.turn" :data-result="entry.turn.result" :data-exit="entry.turn.exit" :data-queued-message="entry.turn.queuedMessage">
-          <ChatMessage sender="user" :record="entry.prompt" :text="entry.prompt?.text ?? entry.turn.prompt"
+          <ChatMessage sender="user" :record="entry.prompt" :text="entry.prompt?.text ?? entry.turn.prompt" :image="avatar.image.value"
             :label="entry.turn.queuedMessage !== '0' ? '从待发队列发出' : undefined" :frames="frames">
             <MessageReceipt :record="entry.prompt" live-label="" :lookup="messages.receipt" />
           </ChatMessage>
           <ChatMessage v-for="input in entry.turn.inputs" :key="input.message" class="turn-input" sender="user" label="本轮补充"
-            :record="entry.inputs.get(input.message)" :text="entry.inputs.get(input.message)?.text ?? input.text"
+            :record="entry.inputs.get(input.message)" :text="entry.inputs.get(input.message)?.text ?? input.text" :image="avatar.image.value"
             :frames="frames" :data-message="input.message" :data-state="input.state" :data-step="input.modelStep">
             <MessageReceipt :record="entry.inputs.get(input.message)" :live-label="inputText[input.state]" :lookup="messages.receipt">
               <button v-if="input.state !== 'submitted' && input.state !== 'waiting'" type="button" @click="reuseInput(input)">加入草稿</button>

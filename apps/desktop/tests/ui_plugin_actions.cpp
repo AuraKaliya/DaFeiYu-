@@ -37,7 +37,7 @@ void InteractionProbe::start_plugin_actions(std::wstring_view mode, const std::f
                 if(q.event==='plugins.directory' && q.state==='ready')window.currentDirectory=q;
                 if(q.event==='plugins.operation')opReplies.push(q);
             });
-            button('board-settings').click(); return true;
+            button('board-settings').click(); document.querySelector('#settings-plugins').click(); return true;
         })())JS");
         expect("verified package directory","typeof row==='function' && !!row() && document.querySelector('.plugin-settings').dataset.directoryStatus==='ready'");
     };

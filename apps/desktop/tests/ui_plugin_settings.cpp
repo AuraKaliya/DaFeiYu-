@@ -60,7 +60,7 @@ void InteractionProbe::start_plugin_settings() {
             if(fields.type?.startsWith('plugins.')) window.fixturePluginReads.push(fields);
             else post(fields);
         }});
-        document.querySelector('#board-settings').click(); return true;
+        document.querySelector('#board-settings').click(); document.querySelector('#settings-plugins').click(); return true;
     })())JS");
     Json sample{{"event","plugins.directory"},{"instance","host-a"},{"revision","1234567890123456789"},{"state","ready"},{"packages",rows},{"unavailableCount",0}};
     reply(sample);

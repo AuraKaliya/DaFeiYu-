@@ -42,7 +42,7 @@ namespace dfy::ui {
 // 步骤：等待真实后台数据 → 核对本窗日志和目录操作 → 按场景提交退出或观察原进程丢失。
 void InteractionProbe::start_observer(bool stop, bool log_error, const std::filesystem::path& replacement_ready) {
     expect("resident observer ready","document.querySelector('#dialogue-state')?.dataset.accepting==='true' && document.querySelector('#room-location')?.textContent==='书房 · 书桌旁'");
-    evaluate("inspect resident settings","document.querySelector('#board-settings').click(); true");
+    evaluate("inspect resident settings","document.querySelector('#board-settings').click(); document.querySelector('#settings-runtime').click(); true");
     expect("window log status",log_error ? "document.querySelector('#log-status')?.textContent.includes('写入日志失败，系统错误码')" :
         "document.querySelector('#log-status')?.textContent.includes('已写入运行日志')");
     evaluate("open configured log folder","document.querySelector('#open-logs').click(); true");
@@ -63,7 +63,7 @@ void InteractionProbe::start_observer(bool stop, bool log_error, const std::file
         call("reload with replacement resident online",L"Page.reload",Json::object());
         expect("retained original peer after replacement and reload","document.querySelector('#dialogue-state')?.textContent==='本体意外退出' && "
             "document.querySelector('#host-shutdown-status').textContent.trim()===sessionStorage.getItem('fixture-original-exit') && document.querySelector('#host-stop').disabled");
-        evaluate("inspect settings after loss","document.querySelector('#board-settings').click(); true");
+        evaluate("inspect settings after loss","document.querySelector('#board-settings').click(); document.querySelector('#settings-runtime').click(); true");
         evaluate("open local log after loss","document.querySelector('#open-logs').click(); true");
         expect("local log is still available","document.querySelector('#log-status')?.textContent.includes('系统已接收打开目录请求')");
     }
@@ -88,6 +88,18 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
     expect("settings takes the full workspace","document.querySelector('#board-settings').getAttribute('aria-current')==='page' && "
         "!document.querySelector('.chat-pane').getClientRects().length && "
         "document.querySelector('.settings-view').getBoundingClientRect().right===innerWidth");
+    evaluate("open the user avatar page","document.querySelector('#settings-avatar').click(); true");
+    expect("embedded avatar editor is ready","document.querySelector('#avatar-title')?.getClientRects().length && !document.querySelector('#avatar-file')?.disabled");
+    evaluate("upload a local photo through the real input",R"JS((async()=>{
+        const canvas=document.createElement('canvas'); canvas.width=12; canvas.height=8;
+        const ctx=canvas.getContext('2d'); ctx.fillStyle='#dd6832'; ctx.fillRect(0,0,12,8);
+        const blob=await new Promise(done=>canvas.toBlob(done));
+        const files=new DataTransfer(); files.items.add(new File([blob],'avatar.png',{type:'image/png'}));
+        const input=document.querySelector('#avatar-file'); input.files=files.files; input.dispatchEvent(new Event('change')); return true;
+    })())JS");
+    expect("preview has not yet changed the profile","!!document.querySelector('#avatar-save') && !document.querySelector('#avatar-reset')");
+    evaluate("save the avatar","document.querySelector('#avatar-save').click(); true");
+    expect("avatar save acknowledged","document.querySelector('#avatar-feedback').textContent.includes('已保存') && !!document.querySelector('#avatar-reset')");
     evaluate("return to room","document.querySelector('#board-room').click(); true");
     expect("same draft on return","document.querySelector('#dialogue-draft').value==='切换时保留的草稿' && "
         "document.querySelector('#board-room').getAttribute('aria-current')==='page'");
@@ -171,9 +183,9 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
         "document.querySelector('.turn').dataset.exit === 'succeeded' && document.querySelector('.outgoing p').textContent === "+text+
         " && document.querySelector('.incoming p')?.textContent === "+Json("固定回复："+prompt).dump()+
         " && !document.querySelector('.incoming p b') && !document.querySelector('#dialogue-draft').value");
-    expect("only text occupies the outgoing bubble",R"JS((()=>{
-        const row=document.querySelector('.outgoing'), bubble=row?.querySelector('.message-bubble');
-        return row?.querySelector('.chat-avatar') && row.querySelector('time') && !row.querySelector('b') &&
+    expect("saved avatar survives reload and only text occupies the outgoing bubble",R"JS((()=>{
+        const row=document.querySelector('.outgoing'), bubble=row?.querySelector('.message-bubble'), pic=row?.querySelector('img');
+        return pic?.naturalWidth===96 && row.querySelector('time') && !row.querySelector('b') &&
             bubble?.querySelector('p') && !bubble.querySelector('time, img, b, .input-receipt') &&
             !getComputedStyle(row,'::before').content.includes('你');
     })())JS");
@@ -383,7 +395,7 @@ void InteractionProbe::start_panel_shutdown(std::shared_ptr<tests::UiDialogueGat
     wait_for("fixed model is processing original turn",[gate] { return gate->entered.load()==1; });
     expect("record original active turn","document.querySelector(':nth-last-child(1 of .turn)')?.dataset.exit==='pending' && "
         "(window.fixtureStopTurn=document.querySelector(':nth-last-child(1 of .turn)').dataset.turn)");
-    evaluate("confirm shutdown during active turn","document.querySelector('#board-settings').click(); document.querySelector('#host-stop').click(); document.querySelector('#host-confirm-stop').click(); true");
+    evaluate("confirm shutdown during active turn","document.querySelector('#board-settings').click(); document.querySelector('#settings-runtime').click(); document.querySelector('#host-stop').click(); document.querySelector('#host-confirm-stop').click(); true");
     expect("show verified original turn during shutdown","document.querySelector('#host-shutdown-status')?.textContent.includes('的回合 '+window.fixtureStopTurn+' 退出')");
     evaluate("show long wait while the worker is still in flight",R"JS((async()=>{
         const end=performance.now()+12000;

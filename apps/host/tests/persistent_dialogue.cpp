@@ -24,6 +24,22 @@ void drain(app::Application& application) {
         std::this_thread::yield();
     } while (application.conversation().busy() || !application.conversation().display().queue.empty());
 }
+// 重开聊天档案后仍能读到可公开的失败提示，意外异常的私有正文不得写入来信回执。
+void verify_failure_history(const std::filesystem::path& data) {
+    {
+        auto store=std::make_shared<app::MessageStore>(data);
+        app::Application host({},data/"empty",data,model::Backend{[](const auto&,const model::Request&)->model::Response {
+            throw std::runtime_error("fixture private provider body");
+        }});
+        host.bind_messages(store,"failed-host",nullptr);
+        host.main_messages()->terminal("greeting","你好"); drain(host);
+    }
+    app::MessageStore reopened(data);
+    const auto row=reopened.find("terminal","greeting").value();
+    const auto hint=row.receipt.at("failureHint").get<std::string>();
+    if (row.receipt.at("state")!="accepted" || hint.find("模型")==hint.npos || row.receipt.dump().find("fixture private")!=hint.npos)
+        throw std::runtime_error("private error or missing failure history");
+}
 // 核对重开队首或新发原话与房间信件同轮时，两件来源各自可追到原件。
 // 步骤：准备一条持久原话和一封信 → 固定模型实收 → 按原回合逐件核对 Trace。
 void verify_mail_sources(const std::filesystem::path& data, bool restart) {
@@ -364,6 +380,7 @@ int wmain(int argc, wchar_t** argv) {
     try {
         if (argc!=2) return 2;
         const auto root = std::filesystem::path(argv[1])/std::to_string(GetCurrentProcessId())/std::to_string(GetTickCount64());
+        verify_failure_history(root/"failed-history");
         verify_mail_sources(root/"restored-mail",true);
         verify_mail_sources(root/"mixed-mail",false);
         verify(root/"long-history");

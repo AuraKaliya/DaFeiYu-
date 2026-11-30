@@ -22,6 +22,10 @@ button:disabled { cursor: default }
 .state-fields dt, .state-fields dd { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
 .state-fields dt { color: var(--muted) }
 .state-fields dd { font-weight: 550 }
+.settings-content .group-title { margin-top: 0; font-size: 22px }
+.settings-content .source-note { line-height: 1.6 }
+.settings-content #log-folder { overflow-wrap: anywhere }
+.settings-content section > .group-title:not(:first-child) { margin-top: 28px }
 .chat-title { flex: none; margin: 0; padding: 0 0 12px; border-bottom: 1px solid var(--line); font-size: 16px; font-weight: 650 }
 .dialog-actions { display: flex; align-items: center }
 #dialogue-state, .turn-status, .panel-compose output { color: var(--muted); font-size: 13px }

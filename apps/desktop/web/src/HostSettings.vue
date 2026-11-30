@@ -42,7 +42,7 @@ onUnmounted(() => { window.clearInterval(timer); bridge.removeEventListener('mes
 <template>
   <section class="host-settings" :data-settings-state="view.status" :data-settings-instance="view.reading?.instance"
     :data-settings-revision="view.reading?.revision" aria-labelledby="host-settings-heading">
-    <div class="heading"><h3 id="host-settings-heading" class="group-title">本体设置</h3>
+    <div class="heading"><h3 id="host-settings-heading" class="group-title">模型连接</h3>
       <button id="refresh-host-settings" type="button" class="quiet-action" :disabled="!instance" @click="settings.refresh">刷新设置</button>
     </div>
     <p v-if="view.status !== 'ready'" class="source-note" role="status">

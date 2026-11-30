@@ -16,7 +16,7 @@ void InteractionProbe::start_plugin_fields(const std::filesystem::path& data) {
             else if(q.type==='settings.read' && q.owner==='plugin' && holdField)delayedFields.push(q); else post(q);
         }});
         b.addEventListener('message',({data:q})=>{if(q.event==='settings.snapshot' && q.owner==='plugin')publicReplies.push(q);});
-        document.querySelector('#board-settings').click();return true;
+        document.querySelector('#board-settings').click(); document.querySelector('#settings-plugins').click();return true;
     })())JS");
     expect("both real packages listed","!!document.querySelector('[data-package=\"test.second\"]') && !fields()");
     evaluate("select the undeclared original instance","document.querySelector('[data-package=\"test.mail\"]').click();true");
@@ -49,7 +49,7 @@ void InteractionProbe::start_plugin_windows(std::wstring_view mode, const std::f
         window.chrome.webview.addEventListener('message',({data})=>{
             if(data.event==='plugins.directory' && data.state==='ready') window.observedPackages=data;
         });
-        document.querySelector('#board-settings').click(); return true;
+        document.querySelector('#board-settings').click(); document.querySelector('#settings-plugins').click(); return true;
     })())JS");
     expect("both packages come from the real resident","pane()?.dataset.directoryStatus==='ready' && "
         "document.querySelector('[data-package=\"test.mail\"]')?.textContent.includes('已加载') && "
