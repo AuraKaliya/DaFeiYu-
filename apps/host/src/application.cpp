@@ -8,6 +8,7 @@
 #include "main_messages.hpp"
 #include "task_reflection.hpp"
 #include <dafeiyu/digest.hpp>
+#include <dafeiyu/readback_abi_v2.h>
 #include <dafeiyu/utf8.hpp>
 #include <dafeiyu/model_client.hpp>
 #include <algorithm>
@@ -46,6 +47,27 @@ std::string_view package_of(std::string_view id) {
     return id.substr(0,separator);
 }
 
+struct ReaderIdentity { std::string binding; bool legacy; };
+// 从实际加载的提供方核实工具值和对象，能力缺失或异常均不给接续授权。
+std::optional<ReaderIdentity> classify_reader(plugins::PluginInstance& owner,const std::string& reader,std::string_view value) {
+    try {
+        const auto cap=owner.query<dfy_v2_readback_api>(DFY_V2_READBACK_INTERFACE,DFY_V2_READBACK_VERSION);
+        if (!cap || value.size()>1024) return {};
+        const auto local=std::string_view(reader).substr(reader.find('/')+1);
+        return owner.invoke(*cap,[&](const auto& api,auto* native)->std::optional<ReaderIdentity> {
+            dfy_v2_readback_value out{sizeof(out)};
+            dfy_v2_error error{};
+            if (!api.classify || api.classify(native,{local.data(),local.size()},{value.data(),value.size()},&out,&error)!=DFY_V2_OK ||
+                error.length || out.struct_size!=sizeof(out) || out.recognized!=1 || out.legacy>1 || out.reserved ||
+                !out.binding.length || out.binding.length>128 || !out.binding.data) return {};
+            std::string binding(out.binding.data,static_cast<std::size_t>(out.binding.length));
+            if (!runtime::valid_utf8(binding) || binding.find(char{})!=binding.npos) return {};
+            const auto legacy=out.legacy && out.legacy_package_version.data && out.legacy_package_version.length<=64 &&
+                std::string_view(out.legacy_package_version.data,static_cast<std::size_t>(out.legacy_package_version.length))==owner.plugin_version();
+            return ReaderIdentity{std::move(binding),legacy};
+        });
+    } catch (const std::exception&) {return {};}
+}
 // 校验无参数契约，确保前后两次读针对同一个插件状态。
 void require_parameterless(const agent::ToolSnapshot& scope) {
     const auto tools = scope.definitions();
@@ -225,18 +247,29 @@ Application::PreparedTools Application::prepare_tools(std::string_view package) 
     return {instance,std::move(catalog),std::move(registration)};
 }
 
-// 在独立接续回合授权原面板的只读工具，版本或契约不符时保持未知。
-std::shared_ptr<plugins::PluginTools> Application::prepare_resume_reader(agent::RunOptions& options,const std::string& reader) {
-    if (reader!="example.status/read" || options.tools) return {};
+// 为原档案声明的同一对象只授予一个读口，执行及取证都复核原实例和对象。
+// 步骤：读取领域分类 → 比对归档版本与对象 → 冻结读口 → 返回值复核。
+std::function<bool(std::string_view)> Application::prepare_resume_reader(agent::RunOptions& options,const TaskResumeTarget& target) {
+    if (options.tools) return {};
     try {
-        auto prepared=prepare_tools(package_of(reader));
-        auto scope=prepared.catalog->snapshot(std::span(&reader,1));
+        auto prepared=prepare_tools(package_of(target.reader));
+        auto scope=prepared.catalog->snapshot(std::span(&target.reader,1));
         require_parameterless(scope);
-        if (scope.descriptions().front().plugin_version!="1.0.0") return {};
-        auto registration=std::shared_ptr<plugins::PluginTools>(std::move(prepared.registration));
+        const auto identity=classify_reader(*prepared.instance,target.reader,target.expected);
+        if (!identity) return {};
+        const auto description=scope.descriptions().front();
+        if (target.tool_version) {
+            if (description.version!=target.tool_version || description.plugin_version!=target.package_version ||
+                identity->binding!=target.binding) return {};
+        } else if (!identity->legacy || !target.package_version.empty()) return {};
+        auto valid=[instance=prepared.instance,reader=target.reader,binding=identity->binding,
+            registration=std::shared_ptr<plugins::PluginTools>(std::move(prepared.registration))](std::string_view value) {
+            const auto current=classify_reader(*instance,reader,value);
+            return current && current->binding==binding;
+        };
         options.policy.tool_limit=1;
         options.tools=std::move(scope);
-        return registration;
+        return valid;
     } catch (const std::exception&) {return {};}
 }
 
@@ -271,7 +304,17 @@ agent::TurnDiagnostics Application::submit_verified(const std::string& reader, c
     const auto package = package_of(reader);
     if (package_of(change) != package) throw std::invalid_argument("verification: tools must use the same plugin instance");
     auto prepared = prepare_tools(package);
-    require_parameterless(prepared.catalog->snapshot(std::span(&reader,1)));
+    auto reader_scope=prepared.catalog->snapshot(std::span(&reader,1));
+    require_parameterless(reader_scope);
+    nlohmann::json resume_reader;
+    if (main_messages_) {
+        // 当前版本即使未声明读回能力，也要区别于真正的旧档案。
+        resume_reader={{"packageVersion",std::string(prepared.instance->plugin_version())}};
+        if (const auto identity=classify_reader(*prepared.instance,reader,expected)) {
+            resume_reader["toolVersion"]=reader_scope.descriptions().front().version;
+            resume_reader["binding"]=identity->binding;
+        }
+    }
     const auto write_scope = prepared.catalog->snapshot(std::span(&change,1),true);
     require_parameterless(write_scope);
     if (!write_scope.permits_state_changes()) throw std::invalid_argument("verification: state-changing tool required");
@@ -296,7 +339,7 @@ agent::TurnDiagnostics Application::submit_verified(const std::string& reader, c
     const auto goal = prompt+"\nWithin one plan step, make exactly three separate tool calls in this order: "+
         reader+", "+change+", "+reader+". Then summarize the outcome. The host verifies the final state.";
     const auto accepted = conversation_.submit(goal,std::move(options),false,nullptr,DialogueAudience::private_task);
-    if (main_messages_) main_messages_->watch_task(accepted,prompt,change,prepared.instance->generation(),write_scope,expected,std::move(comparison));
+    if (main_messages_) main_messages_->watch_task(accepted,prompt,change,prepared.instance->generation(),write_scope,expected,std::move(comparison),std::move(resume_reader));
     tool_registration_.emplace(ToolRegistration{accepted.turn,prepared.instance,std::move(prepared.registration)});
     verification_.emplace(VerificationReport{{accepted.session,accepted.turn},{}});
     verifier_ = std::move(verifier);

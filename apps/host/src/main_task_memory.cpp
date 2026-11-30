@@ -10,13 +10,14 @@ using Json = nlohmann::json;
 
 // 本体任务入口固定原运行、实际提供实例、用户要求和宿主事先约定的核验条件。
 void MainMessages::watch_task(const agent::TurnDiagnostics& run, const std::string& goal, const std::string& tool,
-    runtime::DomainId provider, const agent::ToolSnapshot& scope, std::optional<std::string> expected,std::optional<ComparisonTag> comparison) {
+    runtime::DomainId provider, const agent::ToolSnapshot& scope, std::optional<std::string> expected,std::optional<ComparisonTag> comparison,Json reader) {
     reflection_->interrupt();
     Json task{{"origin",instance_+"/"+std::to_string(run.session)+"/"+std::to_string(run.turn)},{"goal",goal},{"tool",tool},
         {"provider",provider},{"changes",scope.permits_state_changes()},{"verification","unconfirmed"},{"works",Json::array()}};
     const auto offered = scope.definitions();
     if (offered.size()==1) task["wireName"] = offered.front().name;
     if (expected) task["expected"] = *expected;
+    if (!reader.is_null()) task["resumeReader"]=std::move(reader);
     if (comparison) task["comparison"]={{"name",comparison->name},{"checkpoint",comparison->checkpoint}};
     watched_task_.emplace(agent::RunId{run.session,run.turn},std::move(task));
 }
@@ -132,11 +133,11 @@ std::function<std::optional<agent::DecisionStatusSource>()> MainMessages::prepar
     const std::string& reference,std::uint64_t message) {
     const auto target=store_->task_resume_target(reference);
     options.decision_status->allow_read=false;
-    const auto registration=reply_tools_ && target ? app_.prepare_resume_reader(options,target->reader) : nullptr;
+    const auto registration=reply_tools_ && target ? app_.prepare_resume_reader(options,*target) : nullptr;
     if (registration) {
-        options.extension=[channel=weak_from_this()](agent::ControlPoint point,const agent::PolicyContext& control) {
+        options.extension=[channel=weak_from_this(),registration,expected=target->expected](agent::ControlPoint point,const agent::PolicyContext& control) {
             const auto current=channel.lock();
-            if (point==agent::ControlPoint::tool_start && (!current || !current->resume_context_current_ || control.user_input_pending))
+            if (point==agent::ControlPoint::tool_start && (!current || !current->resume_context_current_ || control.user_input_pending || !registration(expected)))
                 return agent::PolicyDecision{agent::PolicyVerdict::deny,agent::PolicyReason::stale_goal};
             return agent::PolicyDecision{agent::PolicyVerdict::allow,agent::PolicyReason::none};
         };
@@ -160,7 +161,7 @@ std::function<std::optional<agent::DecisionStatusSource>()> MainMessages::prepar
                 const auto actual=run->tool_result(work.candidate);
                 if (work.accepted && work.result==State::succeeded && work.exit==State::succeeded && work.fault==agent::ToolError::none &&
                     actual && actual->succeeded && actual->effect==agent::ToolEffect::not_applied &&
-                    (actual->output=="idle" || actual->output=="focus")) {
+                    registration(actual->output)) {
                     value["current"]=actual->output;
                     value["state"]=actual->output==target->expected ? "satisfied" : "remaining";
                 }

@@ -1,4 +1,5 @@
 ﻿#include <dafeiyu/delegation_abi_v2.h>
+#include <dafeiyu/readback_abi_v2.h>
 #include <string.h>
 
 enum action { read_mode, set_idle, set_focus };
@@ -242,6 +243,15 @@ static dfy_v2_status DFY_V2_CALL domain_cancel(dfy_v2_instance* raw,dfy_v2_strin
     if (!owned(raw) || !equal(binding,"panel") || domain_slot(raw,ref)<0) return report(DFY_V2_NOT_FOUND,error);
     return report(DFY_V2_OK,error);
 }
+// 面板读口沿用同一无参对象，明确兼容历史 1.0.0 档案中的两种模式。
+static dfy_v2_status DFY_V2_CALL classify(dfy_v2_instance* raw,dfy_v2_string_view id,dfy_v2_string_view value,
+    dfy_v2_readback_value* out,dfy_v2_error* error) {
+    if (!owned(raw) || !raw->running || !out || out->struct_size!=sizeof(*out)) return report(DFY_V2_INVALID_ARGUMENT,error);
+    out->recognized=equal(id,"read") && (equal(value,"focus") || equal(value,"idle"));
+    out->legacy=1; out->reserved=0; out->binding=view("panel"); out->legacy_package_version=view("1.0.0");
+    return report(DFY_V2_OK,error);
+}
+static const dfy_v2_readback_api readback={{sizeof(dfy_v2_readback_api),DFY_V2_READBACK_VERSION},classify};
 static const dfy_v2_delegation_api domain={{sizeof(dfy_v2_delegation_api),DFY_V2_DELEGATION_VERSION},domain_description,
     domain_start,domain_read,domain_cancel};
 
@@ -253,6 +263,7 @@ static dfy_v2_status DFY_V2_CALL query(dfy_v2_string_view name, uint32_t version
     if (!output) return report(DFY_V2_INVALID_ARGUMENT,error);
     *output = NULL;
     if (version == 1 && equal(name,DFY_V2_LIFECYCLE_INTERFACE)) *output = &lifecycle;
+    else if (version==DFY_V2_READBACK_VERSION && equal(name,DFY_V2_READBACK_INTERFACE)) *output=&readback;
     else if (version==DFY_V2_DELEGATION_VERSION && equal(name,DFY_V2_DELEGATION_INTERFACE)) *output=&domain;
     else if (version == DFY_V2_TOOL_VERSION && equal(name,DFY_V2_TOOL_INTERFACE)) *output = &tools;
     return report(*output ? DFY_V2_OK : DFY_V2_UNSUPPORTED,error);

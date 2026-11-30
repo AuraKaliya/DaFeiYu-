@@ -9,6 +9,7 @@ function(run_phase phase)
     COMMAND_ERROR_IS_FATAL ANY)
 endfunction()
 
+run_phase(counter)
 run_phase(seed)
 set(database main-conversation.sqlite3)
 file(SHA256 "${run}/seed/${database}" snapshot)

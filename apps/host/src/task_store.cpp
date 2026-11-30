@@ -184,19 +184,20 @@ Json MessageStore::recent_tasks() const {
     return cards;
 }
 
-// 沿仍可读的原任务和独立读回确定目标，首批只接续固定面板的单一状态。
+// 只从仍可读的原任务与独立读回取得接续目标，领域负责识别对象和状态值。
 std::optional<TaskResumeTarget> MessageStore::task_resume_target(std::string_view reference) const {
     const auto prefix=conversation()+"/task/";
     if (!reference.starts_with(prefix) || reference.find('/',prefix.size())!=reference.npos) return {};
     const auto task=positive_id(reference.substr(prefix.size()));
     std::lock_guard lock(state_->mutex);
-    Statement get(state_->db,"SELECT json_extract(o.family,'$[1]'),o.expected,o.readback FROM task_observation o "
+    Statement get(state_->db,"SELECT json_extract(o.family,'$[1]'),o.expected,o.readback,"
+        "coalesce(json_extract(t.body,'$.resumeReader.binding'),''),coalesce(json_extract(t.body,'$.resumeReader.packageVersion'),''),"
+        "coalesce(json_extract(t.body,'$.resumeReader.toolVersion'),0) FROM task_observation o "
         "JOIN task_memory t ON t.id=o.task WHERE o.task=? AND t.active=1");
     get.bind(1,task);
-    if (!get.next() || get.text(0)!="example.status/read") return {};
-    const auto expected=get.text(1);
-    if (expected!="idle" && expected!="focus") return {};
-    return TaskResumeTarget{get.text(0),expected,std::string(reference)+"/receipt/"+std::to_string(get.number(2))};
+    if (!get.next()) return {};
+    return TaskResumeTarget{get.text(0),get.text(1),std::string(reference)+"/receipt/"+std::to_string(get.number(2)),
+        get.text(3),get.text(4),static_cast<std::uint32_t>(get.number(5))};
 }
 
 // 合并主题与原件号命中，按精确程度和新近顺序，在单轮预算内装入证据。

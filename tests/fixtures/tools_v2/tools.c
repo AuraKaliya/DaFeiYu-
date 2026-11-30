@@ -1,4 +1,5 @@
 ﻿#include <dafeiyu/tool_abi_v2.h>
+#include <dafeiyu/readback_abi_v2.h>
 #include <stdio.h>
 #include <string.h>
 #ifdef DFY_CHANNEL_FIXTURE
@@ -187,12 +188,27 @@ static const dfy_v2_companion_api companion={{sizeof(dfy_v2_companion_api),1},de
 static const dfy_v2_companion_partner_api partner={{sizeof(dfy_v2_companion_partner_api),1},listen_partner,stop_partner,partner_status};
 static const dfy_v2_lifecycle_api lifecycle = {{sizeof(dfy_v2_lifecycle_api),1},create,start,stop,stopped,destroy};
 static const dfy_v2_tool_api tools = {{sizeof(dfy_v2_tool_api),1},count,describe,begin,poll,cancel,release};
+// 仅普通计数测试提供方声明其无参读口的十进制值，不允许接续无版本的旧档案。
+static dfy_v2_status DFY_V2_CALL classify_count(dfy_v2_instance* raw,dfy_v2_string_view reader,dfy_v2_string_view value,
+    dfy_v2_readback_value* out,dfy_v2_error* error) {
+    if (!active(owned(raw)) || !out || out->struct_size!=sizeof(*out)) return report(DFY_V2_INVALID_ARGUMENT,error);
+    out->recognized=equal(reader,"read") && value.data && value.length && value.length<=20;
+    for (uint64_t i=0;out->recognized && i<value.length;++i)
+        if (value.data[i]<'0' || value.data[i]>'9') out->recognized=0;
+    out->legacy=0; out->reserved=0; out->binding=view("counter"); out->legacy_package_version=view("");
+    return report(DFY_V2_OK,error);
+}
+static const dfy_v2_readback_api readback={{sizeof(dfy_v2_readback_api),1},classify_count};
+
 // 查询精确版本的静态能力，不创建实例或执行工作。
 static dfy_v2_status DFY_V2_CALL query(dfy_v2_string_view name, uint32_t version, const void** output, dfy_v2_error* error) {
     if (!output) return report(DFY_V2_INVALID_ARGUMENT,error); *output = NULL;
     if (version != 1) return report(DFY_V2_UNSUPPORTED,error);
     if (equal(name,DFY_V2_LIFECYCLE_INTERFACE)) *output = &lifecycle;
     else if (equal(name,DFY_V2_TOOL_INTERFACE)) *output = &tools;
+#ifndef DFY_CHANNEL_FIXTURE
+    else if (equal(name,DFY_V2_READBACK_INTERFACE)) *output=&readback;
+#endif
     else if (mode==DFY_TEST_PARTNER_MISSING_MAILBOX || mode==DFY_TEST_PARTNER_ALLOW_EXIT || mode==DFY_TEST_PARTNER_REJECT_FIRST_STOP) {
         if (equal(name,DFY_V2_COMPANION_INTERFACE)) *output=&companion;
         else if (equal(name,DFY_V2_COMPANION_PARTNER_INTERFACE)) *output=&partner;

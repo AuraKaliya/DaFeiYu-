@@ -75,6 +75,35 @@ Json received_check(const model::Request& request) {
     return nullptr;
 }
 
+// 用同一接续入口装配计数领域声明，确认真实注册、值分类和回执均独立于面板。
+// 步骤：保存第二种已结算任务 → 重开只读复核 → 对照实际请求与当前观察。
+void counter_resume(const fs::path& corpus,const fs::path& data,const fs::path& plugin) {
+    std::size_t original=0;
+    auto task=fixture(corpus,"T08");
+    perform(task,data,plugin,"确认原库存计数",original);
+    auto db=std::make_shared<app::MessageStore>(data);
+    const auto ref=db->conversation()+"/task/1";
+    std::vector<model::Request> requests;
+    app::Application host({},data/"verify",data,model::Backend{[&](const auto&,const model::Request& request)->model::Response {
+        requests.push_back(request);
+        const auto current=received_check(request);
+        if (requests.size()==1) {
+            require(request.tools.size()==1 && current.at("state")=="awaiting_readback","counter reader not authorized");
+            return {{model::Role::assistant,"",{{"read-now",request.tools.front().name,"{}"}}},model::FinishReason::tool_calls};
+        }
+        require(current.at("expected")=="1" && current.at("current")=="0" && current.at("state")=="remaining","counter readback mismatch");
+        return {{model::Role::assistant,"当前为零。"}};
+    }},app::ApplicationRunConfig{.trace_directory=data/"trace"});
+    host.bind_messages(db,"new-counter",nullptr);
+    host.plugins().install(plugin);
+    require(host.plugins().load("test.tools")==0,"counter unavailable");
+    host.main_messages()->terminal("resume-counter","只查当前计数",ref,true);
+    drain(host);
+    const auto works=trace(host.trace_file(),requests);
+    require(requests.size()==2 && works.size()==1 && works.front().at("toolId")=="test.tools/read" &&
+        works.front().at("effect")=="not_applied","unexpected counter mutation");
+}
+
 // 新进程内用真实面板读口验证旧目标，记录当前工作和固定回答的实际入包。
 // 步骤：建立当前面板状态 → 明确接续原号 → 校验仅有读回及本轮裁定 → 核对送达和字节。
 void live_resume(const fs::path& panel,const fs::path& data,const Json& expected,std::string_view phase) {
@@ -147,6 +176,7 @@ void live_resume(const fs::path& panel,const fs::path& data,const Json& expected
 // 重开同一快照，用同一个替身比较首次得到依据的请求并核对实际投递。
 // 步骤：准备对照条件 → 经原私聊入口接纳接续 → 查实收请求、原件与投递 → 输出测量。
 void task_resume(const fs::path& corpus, const fs::path& root, const fs::path& panel, const std::string& phase) {
+    if (phase=="counter") {counter_resume(corpus,root/"counter",panel); return;}
     if (phase=="seed" || phase=="desktop-seed") { seed_resume(corpus,root,panel,phase=="desktop-seed"); return; }
     const auto data = root/phase;
     require(fs::is_regular_file(data/"main-conversation.sqlite3"),"missing replay snapshot");

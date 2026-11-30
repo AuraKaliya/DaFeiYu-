@@ -14,6 +14,7 @@ add_library(dfy_sdk INTERFACE
   include/dafeiyu/plugin_abi_v2.h
   include/dafeiyu/processing_abi_v2.h
   include/dafeiyu/routed_event_abi_v2.h
+  include/dafeiyu/readback_abi_v2.h
   include/dafeiyu/delegation_abi_v2.h
   include/dafeiyu/tool_abi_v2.h)
 target_include_directories(dfy_sdk INTERFACE include)

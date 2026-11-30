@@ -43,7 +43,7 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     void prepare_memory(agent::RunOptions& options, DialogueAudience audience, const std::string& prompt);
     // 绑定本体直接接纳的工具任务，子会话与信箱转述无此入口。
     void watch_task(const agent::TurnDiagnostics& run, const std::string& goal, const std::string& tool,
-        runtime::DomainId provider, const agent::ToolSnapshot& scope, std::optional<std::string> expected = {},std::optional<ComparisonTag> comparison={});
+        runtime::DomainId provider, const agent::ToolSnapshot& scope, std::optional<std::string> expected = {},std::optional<ComparisonTag> comparison={},nlohmann::json reader=nullptr);
     // 在实际提交前验证已登记的比较条件。
     void validate_case(const ComparisonTag& tag) const {store_->validate_case(tag);}
     // 主人登记比较条件或根据已有原件事后指定检查点。

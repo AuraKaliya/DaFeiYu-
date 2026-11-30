@@ -29,6 +29,7 @@ class MainMessages;
 class HostSettings;
 struct MailboxDirectory;
 class MessageStore;
+struct TaskResumeTarget;
 struct VerificationReport {
     agent::RunId run;
     std::optional<agent::ObservationMatch> match;
@@ -197,8 +198,8 @@ class Application {
 
     // 针对用户明确选择的包，临时登记活动实例的工具。
     PreparedTools prepare_tools(std::string_view package);
-    // 只把仍在活动的原面板读口授予接续回合，注册由原回合持有。
-    std::shared_ptr<plugins::PluginTools> prepare_resume_reader(agent::RunOptions& options,const std::string& reader);
+    // 按原对象与版本装配只读工具，返回供执行前和实读后复核的领域契约。
+    std::function<bool(std::string_view)> prepare_resume_reader(agent::RunOptions& options,const TaskResumeTarget& target);
     // 准备并接纳一个工具范围，按入口的授权意图固定人工确认。
     agent::TurnDiagnostics submit_tool(const std::string& tool_id, const std::string& prompt, bool confirm_changes, const std::filesystem::path& workspace);
     // 撤销不属于当前运行或已失效实例的注册。

@@ -26,7 +26,7 @@ std::optional<std::string_view> memory_capture_topic(std::string_view text);
 std::optional<std::string_view> memory_revocation_reference(std::string_view text);
 struct MemoryChange { std::int64_t revision; bool changed, review_due; std::string reference; };
 struct ChildBinding { std::int64_t owner; std::string shared_source; };
-struct TaskResumeTarget {std::string reader, expected, prior_readback;};
+struct TaskResumeTarget {std::string reader,expected,prior_readback,binding,package_version; std::uint32_t tool_version=0;};
 enum class IdleQueue : unsigned {cross_tool,tool_family,letter_digest};
 // 固定三类本体空闲工作的轮转次序，空队列可在同一轮跳过。
 constexpr IdleQueue following_queue(IdleQueue queue) {return static_cast<IdleQueue>((static_cast<unsigned>(queue)+1)%3);}
