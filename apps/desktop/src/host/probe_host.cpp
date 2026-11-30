@@ -45,6 +45,12 @@ HRESULT ProbeHost::message(ICoreWebView2WebMessageReceivedEventArgs* args) noexc
         const auto message = nlohmann::json::parse(utf8(body,limit));
         if (!message.is_object()) return E_INVALIDARG;
         const auto type = message.value("type",std::string());
+        if (type=="composer.read" || type=="composer.save") {
+            if (!panel || message.at("version")!="1" || message.size()!=(type=="composer.save" ? 4u : 3u) ||
+                !message.at("request").is_string() || message.at("request").get_ref<const std::string&>().size()>64 ||
+                (type=="composer.save" && message.at("destination")!="current" && message.at("destination")!="next")) return E_INVALIDARG;
+            return management_reply(message,source,false);
+        }
         if (type=="host.stop" || type=="logs.read" || type=="logs.open") {
             if (!panel || message.size()!=3 || message.at("version")!="1") return E_ACCESSDENIED;
             const auto& id = message.at("request").get_ref<const std::string&>();
@@ -103,6 +109,7 @@ HRESULT ProbeHost::management_reply(const nlohmann::json& request, std::wstring_
             deliver({{"event","dialogue.receipt"},{"version","1"},{"request",request.at("request")},
                 {"receipt",{{"command",request.at("command")},{"state","busy"}}}});
         else if (request.at("type")=="host.stop" || request.at("type")=="logs.open" || request.at("type")=="logs.read" ||
+            request.at("type")=="composer.read" || request.at("type")=="composer.save" ||
             request.value("type",std::string{}).starts_with("messages.") ||
             request.at("type")=="mailbox.list" || request.at("type")=="mailbox.read" ||
             request.at("type")=="plugins.list" || request.at("type")=="plugins.receipt" || request.at("type")=="settings.read" || request.at("type")=="settings.receipt")

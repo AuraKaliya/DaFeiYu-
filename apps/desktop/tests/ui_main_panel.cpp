@@ -3,6 +3,8 @@
 #include "ui_main_panel_fixture.hpp"
 #include <algorithm>
 #include <dafeiyu/model_client.hpp>
+#include <dafeiyu/model_protocol.hpp>
+#include <dafeiyu/composer_message.hpp>
 #include <cstdio>
 
 namespace dfy::tests {
@@ -14,6 +16,14 @@ std::unique_ptr<app::Application> open_panel_fixture(const std::filesystem::path
         [gate](const auto&, const auto& request) -> model::Response {
             const auto messages = fixture_business_messages(request.messages);
             const auto& text = messages.back().content;
+            if (text.starts_with(model::composer_prefix)) {
+                const auto parts=nlohmann::json::parse(model::encode_request_fields(request,false)).at("messages");
+                for (const auto& row:parts) if (row.at("content").is_array() && row.at("content").size()==2 &&
+                    row.at("content")[0].at("text").get<std::string>().find("附件正文")!=std::string::npos &&
+                    row.at("content")[1].at("image_url").at("url").get<std::string>().starts_with("data:image/png;base64,"))
+                    return {{model::Role::assistant,"收到文本文件和图片"}};
+                throw std::runtime_error("UI fixture received incomplete attachments");
+            }
             if (text == "晚上好") throw model::MissingCredential("DEEPSEEK_API_KEY");
             if (text == "等待桌面停止") {
                 ++gate->entered;
@@ -187,6 +197,14 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
     const auto text = Json(prompt).dump();
     call("focus emulation",L"Emulation.setFocusEmulationEnabled",{{"enabled",true}});
     evaluate("focus composer","document.querySelector('#dialogue-draft').focus(); document.activeElement.id === 'dialogue-draft'");
+    key("focus the first composer tool","Tab",9);
+    expect("keyboard focus exposes the standard tool card",R"JS((()=>{
+        const button=document.activeElement,svg=button?.querySelector('svg'),tip=button?.parentElement.querySelector('.tool-tip');
+        return button?.id==='compose-image' && button.getBoundingClientRect().width===36 && button.getBoundingClientRect().height===36 &&
+            svg?.getBoundingClientRect().width===19 && button.textContent.trim()==='' && button.ariaLabel==='添加图片' &&
+            getComputedStyle(button,'::after').opacity!=='0' && getComputedStyle(tip).visibility==='visible';
+    })())JS");
+    evaluate("return to composer for IME","document.querySelector('#dialogue-draft').focus(); document.activeElement.id==='dialogue-draft'");
     call("compose Chinese",L"Input.imeSetComposition",{{"text","你好"},{"selectionStart",2},{"selectionEnd",2}});
     evaluate("composition not submitted","!document.querySelector('.turn') && document.querySelector('#dialogue-send').disabled");
     call("commit entered prompt",L"Input.insertText",{{"text",prompt}});
@@ -345,17 +363,17 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
         return Promise.resolve().then(()=>{document.querySelector('#dialogue-send').click(); return true;});
     })())JS");
     wait_for("second fixed reply is in flight",[gate] { return gate->entered.load() == 2; });
-    expect("narrow viewport keeps stop available","document.querySelector('#dialogue-stop')?.disabled===false && "
-        "document.querySelector('#dialogue-stop').getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth && document.querySelector('#dialogue-clear').disabled");
-    evaluate("preserve a new draft and stop via the button",R"JS((()=>{
+    expect("narrow viewport keeps the shared stop accessible","document.querySelector('#dialogue-send[data-action=stop]')?.disabled===false && "
+        "document.querySelector('#dialogue-send').getBoundingClientRect().bottom<=innerHeight && document.documentElement.scrollWidth<=innerWidth && document.querySelector('#dialogue-clear').disabled");
+    evaluate("stop and then edit while waiting for real exit",R"JS((()=>{
+        document.querySelector('#dialogue-send[data-action=stop]').click();
         const draft=document.querySelector('#dialogue-draft');
-        draft.value='留给下一轮'; draft.dispatchEvent(new Event('input'));
-        document.querySelector('#dialogue-stop').click(); return true;
+        draft.value='留给下一轮'; draft.dispatchEvent(new Event('input')); return true;
     })())JS");
     expect("visible closing state while worker still holds the call","document.querySelector('#dialogue-state').textContent==='正在收尾' && "
-        "document.querySelector(':nth-last-child(1 of .turn) .turn-status').textContent==='已停止回复' && document.querySelector('#dialogue-stop').disabled");
+        "document.querySelector(':nth-last-child(1 of .turn) .turn-status').textContent==='已停止回复' && document.querySelector('#dialogue-send').disabled");
     wait_for("release second cancelled reply",[gate] { gate->release.release(); return true; });
-    expect("actual exit enables idle controls","!document.querySelector('#dialogue-stop') && document.querySelector('#dialogue-clear')?.disabled===false && "
+    expect("actual exit enables idle controls","document.querySelector('#dialogue-send[data-action=send]') && document.querySelector('#dialogue-clear')?.disabled===false && "
         "document.querySelector('#dialogue-state').textContent==='可以聊天' && document.querySelector('#dialogue-draft').value==='留给下一轮'");
     evaluate("confirm clear with a retained draft",R"JS((()=>{
         document.querySelector('#dialogue-clear').click();
@@ -368,6 +386,29 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
     check_dialogue_queue(gate);
     check_dialogue_recovery();
     check_memory_revocation(gate);
+    evaluate("select a file then paste an image into the empty composer",R"JS((async()=>{
+        const box=document.querySelector('#dialogue-draft'); box.value=''; box.dispatchEvent(new Event('input'));
+        const transfer=new DataTransfer(), picker=document.querySelector('.compose-tools input[type=file]:not([accept])');
+        transfer.items.add(new File(['附件正文'],'设计笔记.txt',{type:'text/plain'})); picker.files=transfer.files; picker.dispatchEvent(new Event('change'));
+        const canvas=document.createElement('canvas'); canvas.width=64; canvas.height=44;
+        const ctx=canvas.getContext('2d'); ctx.fillStyle='#d9ebf1'; ctx.fillRect(0,0,64,44);
+        ctx.fillStyle='#447c91'; ctx.beginPath(); ctx.moveTo(0,36); ctx.lineTo(22,16); ctx.lineTo(35,26); ctx.lineTo(48,13); ctx.lineTo(64,29); ctx.lineTo(64,44); ctx.lineTo(0,44); ctx.fill();
+        ctx.fillStyle='#f5ce87'; ctx.beginPath(); ctx.arc(47,9,5,0,Math.PI*2); ctx.fill();
+        const blob=await new Promise(done=>canvas.toBlob(done));
+        const clipboard=new DataTransfer(); clipboard.items.add(new File([blob],'配色参考.png',{type:'image/png'}));
+        box.dispatchEvent(new ClipboardEvent('paste',{clipboardData:clipboard,bubbles:true,cancelable:true})); return true;
+    })())JS");
+    expect("file and image previews can send without caption","document.querySelectorAll('.panel-compose .composer-files li').length===2 && "
+        "document.querySelector('.panel-compose .composer-files img')?.naturalWidth===64 && !document.querySelector('#dialogue-send').disabled");
+    call("reload the unsent multipart draft",L"Page.reload",Json::object());
+    expect("draft image and attachment survive reload","document.querySelectorAll('.panel-compose .composer-files li').length===2 && "
+        "document.querySelector('.panel-compose .composer-files img')?.naturalWidth===64 && !document.querySelector('#dialogue-send').disabled");
+    evaluate("send the fixed attachments","document.querySelector('#dialogue-send').click(); true");
+    expect("accepted attachment draft is cleared","!document.querySelector('.panel-compose .composer-files')");
+    expect("new message is available or past reading position is pinned","document.querySelector('#history-latest') || !!document.querySelector('.outgoing .composer-files')");
+    evaluate("return to the latest message if reading older history","document.querySelector('#history-latest')?.click(); true");
+    expect("image and file reached the model input and history","!document.querySelector('.panel-compose .composer-files') && "
+        "[...document.querySelectorAll('.incoming p')].some(p=>p.textContent==='收到文本文件和图片') && !!document.querySelector('.outgoing .composer-files img')");
     evaluate("dialogue bridge honors application byte limits",R"JS((async()=>{
         const bridge=window.chrome.webview, replies=new Map();
         const collect=({data})=>{ if(data.request?.startsWith('size-')) replies.set(data.request,data); };

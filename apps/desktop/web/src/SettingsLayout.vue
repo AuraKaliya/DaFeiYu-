@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 const groups = [
-  { title: '用户设置', items: [{ id: 'avatar', name: '头像', icon: '\uE77B' }] },
+  { title: '用户设置', items: [{ id: 'avatar', name: '头像', icon: '\uE77B' }, { id: 'chat', name: '聊天', icon: '\uE8BD' }] },
   { title: '应用设置', items: [{ id: 'model', name: '模型连接', icon: '\uE968' }, { id: 'runtime', name: '后台与日志', icon: '\uE9D9' }] },
   { title: '扩展', items: [{ id: 'plugins', name: '插件管理', icon: '\uE74C' }] },
 ] as const;

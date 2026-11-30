@@ -96,8 +96,8 @@ button:disabled { cursor: default }
 .task-panel button:enabled { color: var(--accent); font-weight: 600 }
 .panel-compose {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   align-items: end;
   padding: 12px;
   background: var(--paper);
@@ -106,14 +106,14 @@ button:disabled { cursor: default }
   box-shadow: 0 4px 14px -9px #3c4c3b58;
 }
 .panel-compose:focus-within { border-color: var(--accent) }
-.compose-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; padding-top: 6px; border-top: 1px solid var(--line) }
-.compose-tools button { min-height: 30px; padding: 4px 7px; font-size: 12px }
-.send-destination { grid-column: 1 / -1; display: inline-flex; justify-self: start; gap: 2px; margin: 0; padding: 3px; border: 0; border-radius: 10px; background: #edefe6 }
-.send-destination label { position: relative; cursor: pointer; font-size: 13px }
-.visually-hidden, .send-destination input { position: absolute; width: 1px; height: 1px; margin: -1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap }
-.send-destination span { display: block; padding: 6px 12px; border-radius: 7px; color: var(--muted) }
-.send-destination input:checked + span { background: var(--paper); color: var(--accent); font-weight: 600; box-shadow: 0 1px 3px #314c3826 }
-.send-destination input:focus-visible + span { outline: 2px solid var(--accent) }
+.compose-tools { display:flex; align-items:center; gap:6px; padding:4px 2px 0 }
+.visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap }
+.chat-preferences fieldset { border:0; margin:20px 0; padding:0 }
+.chat-preferences legend { font-weight:600; margin-bottom:12px }
+.chat-preferences label { display:flex; align-items:center; gap:12px; padding:12px; border:1px solid var(--line); border-radius:10px; margin:6px 0; cursor:pointer }
+.chat-preferences label:has(:checked) { background:#edf4ef; border-color:#87a495 }
+.chat-preferences input { accent-color:var(--accent) }
+.chat-preferences small { display:block; margin-top:3px; color:var(--muted) }
 .panel-compose textarea {
   width: 100%;
   min-height: 48px;
@@ -126,7 +126,7 @@ button:disabled { cursor: default }
   line-height: 1.5;
 }
 .panel-compose textarea::placeholder { color: var(--muted) }
-.primary-action, .quiet-action, .stop-action {
+.primary-action, .quiet-action {
   min-height: 40px;
   padding: 8px 16px;
   border: 1px solid transparent;
@@ -138,10 +138,7 @@ button:disabled { cursor: default }
 .primary-action:hover:enabled { background: #194635 }
 .quiet-action { background: transparent; color: var(--muted) }
 .quiet-action:hover:enabled { background: #e8e9df; color: var(--ink) }
-.stop-action { display: inline-flex; align-items: center; gap: 8px; color: #793e2f; background: #f6e7dd }
-.stop-action::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: currentColor }
-.stop-action:hover:enabled { background: #efd5c4 }
-.primary-action:disabled, .stop-action:disabled { background: #e4e7dd; color: #626d64 }
+.primary-action:disabled { background: #e4e7dd; color: #626d64 }
 .quiet-action:disabled { color: #737a70 }
 .panel-compose output { grid-column: 1 / -1; padding: 0 8px; color: #85482b }
 .clear-dialog {
@@ -160,6 +157,5 @@ button:disabled { cursor: default }
 @media (max-width: 520px) {
   .panel-compose { padding: 6px; gap: 4px }
   .chat-title { padding-bottom: 6px; font-size: 14px }
-  .send-destination span { padding: 4px 6px }
   .transcript { padding-block: 16px }
 }

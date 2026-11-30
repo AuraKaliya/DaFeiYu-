@@ -45,13 +45,13 @@ void InteractionProbe::start_room_preview(bool busy) {
     evaluate("answer and collapse", "document.querySelector('.decision button').click(); document.querySelector('#toggle-chat').click(); true");
     expect("collapsed chat", "!document.querySelector('#chat-body').getClientRects().length && document.querySelector('.decision summary').textContent.includes('打开台灯')");
     call("narrow viewport", L"Emulation.setDeviceMetricsOverride", {{"width",360},{"height",690},{"deviceScaleFactor",1},{"mobile",false}});
-    expect("narrow controls", "document.documentElement.scrollWidth <= innerWidth && ['#room-draft','#send-to','#stop-turn'].every(s => document.querySelector(s).getBoundingClientRect().right <= innerWidth)");
+    expect("narrow controls", "document.documentElement.scrollWidth <= innerWidth && ['#room-draft','#preview-file','#preview-send[data-action=stop]'].every(s => document.querySelector(s).getBoundingClientRect().right <= innerWidth)");
     evaluate("queue and send", "const sel=document.querySelector('#send-to'); sel.value='next'; sel.dispatchEvent(new Event('change')); document.querySelector('textarea').focus(); true");
     call("type queued", L"Input.insertText", {{"text","等会儿再聊"}});
     key("queue with enter", "Enter", 13);
     expect("queued locally", "document.querySelector('#chat-body').textContent.includes('下一轮排队等会儿再聊')");
-    evaluate("stop current sample", "document.querySelector('#stop-turn').click(); true");
-    expect("queue paused", "document.querySelector('#chat-body').textContent.includes('队列已暂停') && !document.querySelector('#stop-turn')");
+    evaluate("stop current sample", "document.querySelector('#preview-send[data-action=stop]').click(); true");
+    expect("queue paused", "document.querySelector('#chat-body').textContent.includes('队列已暂停') && document.querySelector('#preview-send').dataset.action==='send'");
     next();
 }
 }

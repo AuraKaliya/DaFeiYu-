@@ -27,7 +27,6 @@
 .chat-bar { min-height:28px; gap:12px }
 .chat-bar h2 { flex:1 }
 .quiet { color:#51675b; font-size:13px!important } .quiet:hover,.decision button:hover { background:#e9eee1 }
-.stop { border:1px solid #b58770; border-radius:6px; background:#fff9ef; color:#804533!important; padding:4px 10px; font-size:13px!important }
 .utterance,.sample-lines p,.decision p { font-size:14px; margin:6px 0; overflow-wrap:anywhere }
 .utterance b,.sample-lines span { margin-right:10px; font-weight:600; color:#486556 }
 .sample-lines { display:flex; gap:3px 22px; flex-wrap:wrap }
@@ -37,15 +36,17 @@
 .decision button { border:1px solid #bdb7a0; background:#fffcf4 }
 .compose { margin-top:10px; gap:6px; padding:5px; border:1px solid #aebdaf; border-radius:9px; background:#fffef8 }
 .compose:focus-within { border-color:#39705b }
+.preview-compose { display:grid; align-items:stretch }
+.preview-tools { display:flex; gap:6px; align-items:center }
+.preview-preference { margin-top:8px; font-size:13px }
+.preview-preference label { display:flex; gap:8px; padding:6px 0 }
 .compose textarea { flex:1; min-width:0; padding:6px 8px; border:0; resize:vertical; max-height:90px; background:transparent; font-size:14px }
-.compose select { border:0; background:transparent; color:#4a6356; font-size:13px }
-.send { background:#345e4e; color:#fffdf0!important; border:0; padding:7px 14px; border-radius:6px }
-.send:disabled { background:#657a6c; cursor:default }
+.preview-preference select { border:0; background:transparent; color:#4a6356; font-size:13px }
 .feedback { font-size:12px; color:#4b6457 } .feedback:not(:empty) { display:block; margin-top:6px }
 @media(max-width:570px) {
   .room-preview { padding:0 12px 12px } .mast { min-height:52px; gap:7px; margin-bottom:10px }
   .samples small { font-size:10px; padding:0 2px } .samples button { padding:5px 6px }
   .room-bar,.conversation,.sample-state { padding:10px 12px }
   .chat-bar { gap:3px; flex-wrap:wrap } .chat-bar h2 { font-size:15px }
-  .sample-lines { display:block } .send { padding:7px 9px }
+  .sample-lines { display:block }
 }

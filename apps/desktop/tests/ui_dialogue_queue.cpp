@@ -96,11 +96,20 @@ void InteractionProbe::check_dialogue_queue(std::shared_ptr<tests::UiDialogueGat
         document.querySelector('#dialogue-send').click(); return true;
     })())JS");
     wait_for("composer round actually entered backend",[gate] { return gate->entered.load() == 4; });
-    expect("busy input defaults to current run","document.querySelector('#dialogue-send').textContent==='追加本轮'");
+    expect("empty busy input shows stop","document.querySelector('#dialogue-send[data-action=stop]')?.disabled===false");
+    evaluate("paste a file into the empty held composer",R"JS((()=>{
+        const bag=new DataTransfer(); bag.items.add(new File(['待核对'],'paste.txt',{type:'text/plain'}));
+        document.querySelector('#dialogue-draft').dispatchEvent(new ClipboardEvent('paste',{clipboardData:bag,bubbles:true,cancelable:true}));
+        return true;
+    })())JS");
+    expect("file alone changes stop to push","document.querySelector('#dialogue-send[data-action=push]')?.ariaLabel==='附加推送到本轮' && "
+        "!!document.querySelector('.panel-compose .composer-files button') && !document.querySelector('#dialogue-send').disabled");
+    evaluate("remove the last staged file","document.querySelector('.panel-compose .composer-files button').click(); true");
+    expect("removing the last file restores stop","document.querySelector('#dialogue-send[data-action=stop]')?.disabled===false");
     evaluate("send work query outside the held model turn",R"JS((async()=>{
         const draft=document.querySelector('#dialogue-draft'), send=document.querySelector('#dialogue-send');
         draft.value='/work list'; draft.dispatchEvent(new Event('input')); await Promise.resolve();
-        if(send.disabled || send.textContent!=='发送工作命令') return false;
+        if(send.disabled || send.ariaLabel!=='发送工作命令') return false;
         send.click(); return true;
     })())JS");
     expect("host work receipt appears before releasing model and leaves the turn untouched",R"JS((()=>{
@@ -113,21 +122,25 @@ void InteractionProbe::check_dialogue_queue(std::shared_ptr<tests::UiDialogueGat
     call("input supplement before stop",L"Input.insertText",{{"text","留在本轮的补充"}});
     key("append using Enter","Enter",13);
     expect("supplement has a waiting receipt","document.querySelector(':nth-last-child(1 of .turn) .turn-input')?.dataset.state==='waiting' && !document.querySelector('#dialogue-draft').value");
+    evaluate("open chat preferences","document.querySelector('#board-settings').click(); document.querySelector('#settings-chat').click(); true");
+    expect("current is the initial preference","document.querySelector('input[value=current]')?.checked && !document.querySelector('input[value=next]').disabled");
     evaluate("choose next round explicitly","document.querySelector('input[name=destination][value=next]').click(); true");
-    expect("busy primary control names next round","document.querySelector('#dialogue-send').textContent==='排到下一轮'");
+    expect("next round saved","document.querySelector('input[value=next]').checked && !document.querySelector('input[value=next]').disabled");
+    evaluate("return to composer","document.querySelector('#board-room').click(); true");
     evaluate("focus actual queue composer","document.querySelector('#dialogue-draft').focus(); document.activeElement.id==='dialogue-draft'");
     call("input first waiting item",L"Input.insertText",{{"text","稍后聊窗边的书"}});
+    expect("typed busy input shows push","document.querySelector('#dialogue-send[data-action=push]')?.ariaLabel==='附加推送到下一轮'");
     key("queue first using Enter","Enter",13);
     expect("first waiting item with editable composer","document.querySelector('.queue-list li span')?.textContent==='稍后聊窗边的书' && !document.querySelector('#dialogue-draft').value");
     call("input second waiting item",L"Input.insertText",{{"text","可移除的消息"}});
     evaluate("queue by button","document.querySelector('#dialogue-send').click(); true");
     expect("both waiting items displayed","document.querySelectorAll('.queue-list li').length===2");
     call("reload while queue is waiting",L"Page.reload",Json::object());
-    expect("reload restores both destinations","document.querySelectorAll('.queue-list li').length===2 && document.querySelector('#dialogue-stop')?.disabled===false && "
+    expect("reload restores both destinations","document.querySelectorAll('.queue-list li').length===2 && document.querySelector('#dialogue-send[data-action=stop]')?.disabled===false && "
         "document.querySelector(':nth-last-child(1 of .turn) .turn-input p')?.textContent==='留在本轮的补充'");
     evaluate("remove second visible waiting item","document.querySelectorAll('.queue-remove')[1].click(); true");
     expect("removal preserves first waiting item","document.querySelectorAll('.queue-list li').length===1 && document.querySelector('.queue-list li span').textContent==='稍后聊窗边的书'");
-    evaluate("stop original with remaining item","document.querySelector('#dialogue-stop').click(); true");
+    evaluate("stop original with remaining item","document.querySelector('#dialogue-send[data-action=stop]').click(); true");
     expect("paused list and narrow input both remain reachable","document.querySelector('.queue-panel')?.dataset.paused==='true' && "
         "document.querySelector('#dialogue-resume')?.disabled===false && document.querySelector('#dialogue-state').textContent==='正在收尾' && "
         "document.documentElement.scrollWidth<=innerWidth && document.querySelector('#dialogue-send').getBoundingClientRect().bottom<=innerHeight");
@@ -159,10 +172,17 @@ void InteractionProbe::check_dialogue_queue(std::shared_ptr<tests::UiDialogueGat
         await Promise.resolve(); document.querySelector('#dialogue-send').click(); return true;
     })())JS");
     wait_for("next composer run reached backend",[gate] { return gate->entered.load()==5; });
-    expect("next turn resets the destination","document.querySelector('#dialogue-send').textContent==='追加本轮'");
+    expect("new turn is visible and has settled the initiating draft","document.querySelector('#dialogue-send[data-action=stop]')?.disabled===false && !document.querySelector('#dialogue-draft').value");
+    evaluate("reopen saved preferences","document.querySelector('#board-settings').click(); document.querySelector('#settings-chat').click(); true");
+    expect("next persists across reload and new run","document.querySelector('input[value=next]')?.checked && !document.querySelector('input[value=current]').disabled");
+    evaluate("restore current preference","document.querySelector('input[value=current]').click(); true");
+    expect("current saved","document.querySelector('input[value=current]').checked && !document.querySelector('input[value=current]').disabled");
+    evaluate("return for supplement","document.querySelector('#board-room').click(); true");
     evaluate("double-click one current supplement",R"JS((async()=>{
         const box=document.querySelector('#dialogue-draft'); box.value='窗口补充，保持同一轮'; box.dispatchEvent(new Event('input'));
-        await Promise.resolve(); const send=document.querySelector('#dialogue-send'); send.click(); send.click(); return true;
+        await Promise.resolve(); const send=document.querySelector('#dialogue-send');
+        if (send.disabled || send.ariaLabel!=='附加推送到本轮') return false;
+        send.click(); send.click(); return true;
     })())JS");
     expect("one accepted supplement before model dispatch","document.querySelectorAll(':nth-last-child(1 of .turn) .turn-input').length===1 && "
         "document.querySelector(':nth-last-child(1 of .turn) .turn-input').dataset.state==='waiting' && !document.querySelector(':nth-last-child(1 of .turn) .incoming')");

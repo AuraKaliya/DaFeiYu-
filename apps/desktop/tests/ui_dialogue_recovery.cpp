@@ -24,7 +24,7 @@ void InteractionProbe::check_memory_revocation(std::shared_ptr<tests::UiDialogue
         return await typeRevokeFixture('等待桌面停止');
     })())JS");
     wait_for("owner turn entered the fixed backend",[gate]{return gate->entered==6;});
-    expect("composer accepts a supplement", "document.querySelector('#dialogue-send')?.textContent==='追加本轮'");
+    expect("empty composer offers stop", "document.querySelector('#dialogue-send[data-action=stop]')?.disabled===false");
     evaluate("capture the original pending intent at submission",R"JS((async()=>{
         if(!await typeRevokeFixture(revokeText)) return false;
         const pending=history.state.dialogue, input=pending.commands[0];

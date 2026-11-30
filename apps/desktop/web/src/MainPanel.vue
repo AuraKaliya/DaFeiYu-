@@ -6,6 +6,11 @@ import { frameList, frameUpdates } from './frame-updates';
 import { readPosition, savePosition } from './history-viewport';
 import MessageTime from './MessageTime.vue';
 import ChatMessage from './ChatMessage.vue';
+import ComposerTool from './ComposerTool.vue';
+import ComposerFiles from './ComposerFiles.vue';
+import { packInput, unpackInput, inputSummary, type PreInput } from './composer-input';
+import { useFileIntake } from './composer-files';
+import { useComposerPreference } from './composer-preference';
 import AvatarSettings from './AvatarSettings.vue';
 import SettingsLayout from './SettingsLayout.vue';
 import { useAvatar } from './profile-avatar';
@@ -85,9 +90,14 @@ watch(projected, rows => { if (selectedText()) presented.pause(); presented.repl
 const composer = ref<HTMLTextAreaElement>();
 const clearDialog = ref<HTMLDialogElement>();
 const clearTarget = shallowRef<Target>();
-const draft = ref('');
-const destination = ref<'current' | 'next'>('current');
+const input = ref<PreInput>({text:'',files:[]});
+const draft = computed({get: () => packInput(input.value), set: value => { input.value=unpackInput(value); }});
+const imagePicker = ref<HTMLInputElement>(), filePicker = ref<HTMLInputElement>();
+const preference = useComposerPreference();
+const { destination } = preference;
+const hasInput = computed(() => !!input.value.text.trim() || input.value.files.length>0);
 const notice = ref('');
+const { readingFiles, picked, paste } = useFileIntake(input, composer, notice);
 const connectionNotice = ref('');
 const shutdownDialog = ref<HTMLDialogElement>();
 const shutdown = ref<'idle' | 'requested' | 'stopping' | 'unknown' | 'exited'>('idle');
@@ -103,8 +113,14 @@ const queueMode = computed(() => lastTurn.value?.exit === 'pending');
 const workCommand = computed(() => draft.value.startsWith('/work '));
 const canChoose = computed(() => queueMode.value && !workCommand.value && lastTurn.value?.result === 'pending' && lastTurn.value.acceptsInput);
 const appendMode = computed(() => canChoose.value && destination.value === 'current');
+const routeBlocked = computed(() => queueMode.value && hasInput.value && !workCommand.value && destination.value==='current' && !canChoose.value ?
+  '本轮已停止接收补充。可等待本轮退出，或在聊天设置中改为下一轮。' : '');
 const canSend = computed(() => ready.value && messages.subscribed.value && (accepting.value || queueMode.value) &&
-  !pending.value && !!draft.value.trim() && !tooLong.value);
+  !pending.value && hasInput.value && !readingFiles.value && !tooLong.value && !routeBlocked.value &&
+  (!queueMode.value || workCommand.value || (preference.ready.value && !preference.saving.value)));
+const primaryIcon = computed(() => !queueMode.value ? 'send' : hasInput.value || readingFiles.value ? 'push' : 'stop');
+const primaryLabel = computed(() => primaryIcon.value==='stop' ? '停止回复' : workCommand.value ? '发送工作命令' :
+  primaryIcon.value==='push' ? (destination.value==='current' ? '附加推送到本轮' : '附加推送到下一轮') : '发送消息');
 const taskConnection = computed(() => ready.value && messages.subscribed.value && shutdown.value === 'idle' ? messages.instance.value : '');
 const avatar = useAvatar(messages.conversation, taskConnection, 'user');
 const fishAvatar = useAvatar(messages.conversation, taskConnection, 'assistant');
@@ -559,8 +575,10 @@ function resumeOldTask(task: TaskCard): void {
 
 // 由用户把未带入的原话放回编辑区，保留已有草稿并等待显式发送。
 function reuseInput(input: TurnInput): void {
-  const combined = draft.value ? draft.value + '\n' + input.text : input.text;
-  if (encoder.encode(combined).length > byteLimit) {
+  const restored = unpackInput(input.text), existing = unpackInput(draft.value);
+  const merged = {text:[existing.text,restored.text].filter(Boolean).join('\n'), files:[...existing.files,...restored.files]};
+  const combined = packInput(merged);
+  if (merged.files.length>8 || encoder.encode(combined).length > byteLimit) {
     notice.value = '加入后草稿会超过 1 MiB，请先缩短当前草稿。';
     return;
   }
@@ -703,7 +721,6 @@ watch(messages.rows, () => {
   if (restorePosition && restorePosition.conversation === messages.conversation.value) viewport.reveal(restorePosition.message);
 }, {flush:'sync'});
 watch(messages.conversation, (current, previous) => { if (previous && current !== previous) { viewport.latest(); readingTurns.value = undefined; } });
-watch(() => lastTurn.value?.turn, () => { destination.value = 'current'; });
 watch([tasksOpen, taskConnection], readTasks);
 watch(draft, value => {
   try { rememberDraft(value); } catch { notice.value = '当前窗口无法保留刷新前的草稿。'; }
@@ -738,6 +755,13 @@ onUnmounted(() => {
     </template>
     <template #settings="{ active }">
       <SettingsLayout v-slot="{ page }">
+      <section v-if="page==='chat'" class="chat-preferences"><h3 class="group-title">聊天</h3>
+        <fieldset><legend>回复期间的附加推送</legend>
+          <label v-for="mode in (['current','next'] as const)" :key="mode"><input type="radio" name="destination" :value="mode"
+            :checked="destination===mode" :disabled="!preference.ready.value || preference.saving.value" @change="preference.save(mode)">
+            <span><strong>{{ mode==='current' ? '本轮补充' : '下一轮' }}</strong><small>{{ mode==='current' ? '把新消息带入正在进行的回合。' : '加入待发队列，等当前回合结束后发送。' }}</small></span></label>
+        </fieldset><p v-if="preference.error.value" role="status">{{ preference.error.value }}</p>
+      </section>
       <AvatarSettings v-show="page === 'avatar'" :user="avatar" :assistant="fishAvatar" :profile="messages.conversation.value" />
       <HostSettings v-show="page === 'model'" :active="active && page === 'model'" :instance="ready && messages.subscribed.value && shutdown === 'idle' ? messages.instance.value : ''" />
       <PluginSettings v-show="page === 'plugins'" :active="active && page === 'plugins'" :connected="ready && shutdown === 'idle'" />
@@ -795,7 +819,7 @@ onUnmounted(() => {
       <p v-else-if="!tasks.length">暂无可接续的旧任务</p>
       <ol v-else class="task-list" aria-label="可接续的旧任务">
         <li v-for="task in tasks" :key="task.reference" :data-task-reference="task.reference">
-          <div><strong>{{ task.goal }}</strong><small>#{{ task.reference.split('/').at(-1) }} · <MessageTime :record="task" /></small></div>
+          <div><strong>{{ inputSummary(task.goal) }}</strong><small>#{{ task.reference.split('/').at(-1) }} · <MessageTime :record="task" /></small></div>
           <button type="button" class="task-action" :disabled="!canResumeTask" :aria-label="`接着聊 · 任务 ${task.reference.split('/').at(-1)}`"
             aria-describedby="dialogue-state" @click="resumeOldTask(task)">接着聊</button>
         </li>
@@ -805,25 +829,25 @@ onUnmounted(() => {
       <summary><strong>待发消息</strong><span>{{ queuePaused ? '已暂停' : '按顺序发送' }} · {{ queue.length }} 条</span></summary>
       <ol class="queue-list" aria-label="等待下一轮的消息">
         <li v-for="(item, index) in displayedQueue.rows.value" :key="item.message" :data-message="item.message">
-          <MessageBody :text="item.text" :frames="frames" compact />
+          <MessageBody :text="inputSummary(item.text)" :frames="frames" compact />
           <button type="button" class="queue-remove" :disabled="!!pending" :aria-label="`移除第 ${index + 1} 条待发消息`" @click="editQueue('remove', item)">移除</button>
         </li>
       </ol>
       <button v-if="queuePaused && queue[0]" id="dialogue-resume" type="button" class="queue-resume" :disabled="!!pending" @click="editQueue('resume', queue[0])">继续发送</button>
     </details>
-    <form class="panel-compose" @submit.prevent="send">
-      <textarea id="dialogue-draft" ref="composer" v-model="draft" rows="2" :maxlength="byteLimit" aria-label="给大肥鱼的消息" placeholder="给大肥鱼发消息" @keydown.enter="enter"></textarea>
-      <button id="dialogue-send" class="primary-action" type="submit" :disabled="!canSend">{{ workCommand ? '发送工作命令' : appendMode ? '追加本轮' : queueMode ? '排到下一轮' : '发送' }}</button>
-      <div v-if="turns.length" class="compose-tools" role="group" aria-label="聊天工具">
-        <fieldset v-if="canChoose" class="send-destination">
-          <legend class="visually-hidden">忙时消息去向</legend>
-          <label><input v-model="destination" type="radio" name="destination" value="current"><span>本轮补充</span></label>
-          <label><input v-model="destination" type="radio" name="destination" value="next"><span>下一轮</span></label>
-        </fieldset>
-        <button v-if="lastTurn?.exit === 'pending'" id="dialogue-stop" class="stop-action" type="button" :disabled="!canStop" @click="stop">停止回复</button>
-        <button id="dialogue-clear" class="quiet-action" type="button" :disabled="!canClear" @click="askClear">重置上下文</button>
+    <form class="panel-compose" @submit.prevent="send" @paste="paste">
+      <ComposerFiles v-if="input.files.length" :files="input.files" editable @remove="input.files.splice($event,1)" />
+      <textarea id="dialogue-draft" ref="composer" v-model="input.text" rows="2" :maxlength="byteLimit" aria-label="给大肥鱼的消息" placeholder="给大肥鱼发消息" @keydown.enter="enter"></textarea>
+      <div class="compose-tools" role="group" aria-label="聊天工具">
+        <input ref="imagePicker" type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif" @change="picked($event,true)">
+        <input ref="filePicker" type="file" hidden multiple @change="picked($event,false)">
+        <ComposerTool id="compose-image" icon="image" label="添加图片" @activate="imagePicker?.click()" />
+        <ComposerTool id="compose-file" icon="file" label="添加附件" @activate="filePicker?.click()" />
+        <ComposerTool id="dialogue-clear" icon="clear" label="重置上下文" :disabled="!canClear" @activate="askClear" />
+        <ComposerTool id="dialogue-send" primary :icon="primaryIcon" :label="primaryLabel" :intent="[primaryIcon,destination,lastTurn?.session,lastTurn?.turn].join('/')"
+          :disabled="primaryIcon==='stop' ? !canStop || readingFiles>0 : !canSend" @activate="primaryIcon==='stop' ? stop() : send()" />
       </div>
-      <output v-if="tooLong || connectionNotice || notice" aria-live="polite">{{ tooLong ? '消息不能超过 1 MiB。' : connectionNotice || notice }}</output>
+      <output v-if="readingFiles || tooLong || connectionNotice || notice || routeBlocked" aria-live="polite">{{ readingFiles ? '正在读取附件…' : tooLong ? '消息与附件合计超过 1 MiB，请移除附件或缩短正文。' : connectionNotice || notice || routeBlocked }}</output>
     </form>
     <dialog ref="clearDialog" class="clear-dialog" aria-labelledby="clear-title" @close="clearTarget = undefined">
       <h2 id="clear-title">重置当前对话上下文？</h2>

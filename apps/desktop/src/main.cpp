@@ -179,6 +179,18 @@ struct Window : std::enable_shared_from_this<Window> {
             main_panel,[weak](const nlohmann::json& request,dfy::ui::ProbeHost::Reply reply) {
                 const auto self = weak.lock();
                 if (!self || self->closing) return false;
+                if (request.at("type")=="composer.read" || request.at("type")=="composer.save") {
+                    const auto folder = self->main_panel_check ? self->profile.path() : self->user_data;
+                    const auto file = std::filesystem::absolute(folder.empty() ? dfy::app::default_user_data() : folder)/L"chat-composer.ini";
+                    nlohmann::json value{{"event","composer.preference"},{"version","1"},{"request",request.at("request")}};
+                    if (request.at("type")=="composer.save" && !WritePrivateProfileStringW(L"chat",L"busyInput",
+                        request.at("destination")=="next" ? L"next" : L"current", file.c_str())) value["event"]="management.error";
+                    wchar_t stored[16]{};
+                    GetPrivateProfileStringW(L"chat",L"busyInput",L"current",stored,16,file.c_str());
+                    value["destination"]=std::wstring_view(stored)==L"next" ? "next" : "current";
+                    reply(value);
+                    return true;
+                }
                 if (!self->tray_instance.empty() && !self->tray_verified) {
                     if (request.at("type") != "dialogue.read") return false;
                     return self->resident_client->post(request, [weak, reply=std::move(reply)](const auto& value) {
