@@ -96,7 +96,8 @@ const accepting = ref(false);
 const tooLong = computed(() => encoder.encode(draft.value).length > byteLimit);
 const lastTurn = computed(() => turns.value.at(-1));
 const queueMode = computed(() => lastTurn.value?.exit === 'pending');
-const canChoose = computed(() => queueMode.value && lastTurn.value?.result === 'pending' && lastTurn.value.acceptsInput);
+const workCommand = computed(() => draft.value.startsWith('/work '));
+const canChoose = computed(() => queueMode.value && !workCommand.value && lastTurn.value?.result === 'pending' && lastTurn.value.acceptsInput);
 const appendMode = computed(() => canChoose.value && destination.value === 'current');
 const canSend = computed(() => ready.value && messages.subscribed.value && (accepting.value || queueMode.value) &&
   !pending.value && !!draft.value.trim() && !tooLong.value);
@@ -518,7 +519,7 @@ function stopHost(): void {
 }
 
 // 按输入区当前标明的去向发送原稿，只有原生接纳后才清除。
-// 步骤：核对草稿 → 固定命令和所见回合 → 按所选去向提交普通问答、补充或下一轮。
+// 步骤：核对草稿 → 固定命令和所见回合 → 工作命令直达本体，其余按所选去向提交。
 function send(): void {
   if (!canSend.value) return;
   const id = String(++command), target = lastTurn.value;
@@ -526,7 +527,7 @@ function send(): void {
   const original = { command: id, submission: crypto.randomUUID(), sourceUtcMs: Date.now(), text };
   originalConversation = messages.conversation.value;
   notice.value = '';
-  if (target && queueMode.value) {
+  if (target && queueMode.value && !workCommand.value) {
     const action = appendMode.value ? 'append' : 'enqueue';
     pending.value = { id, action, text };
     post({ type: `dialogue.${action}`, ...original, instance: messages.instance.value, session: target.session, turn: target.turn });
@@ -752,8 +753,8 @@ onUnmounted(() => {
         </li>
         <template v-for="entry in timeline" :key="entry.key">
         <li v-if="'row' in entry" class="history-message" :data-entry="entry.key">
-          <div class="message" :class="entry.row.sender === 'assistant' ? 'incoming' : 'outgoing'" :data-stored-message="entry.row.message">
-            <b>{{ entry.row.sender === 'assistant' ? '大肥鱼' : '你' }} <MessageTime :record="entry.row" /></b><MessageBody :text="entry.row.text" :frames="frames" />
+          <div class="message" :class="entry.row.sender === 'user' ? 'outgoing' : 'incoming'" :data-stored-message="entry.row.message">
+            <b>{{ entry.row.sender === 'host' ? '本体回执' : entry.row.sender === 'assistant' ? '大肥鱼' : '你' }} <MessageTime :record="entry.row" /></b><MessageBody :text="entry.row.text" :frames="frames" />
             <MessageReceipt v-if="entry.row.sender === 'user'" :record="entry.row" :lookup="messages.receipt" />
           </div>
         </li>
@@ -800,7 +801,7 @@ onUnmounted(() => {
     </details>
     <form class="panel-compose" @submit.prevent="send">
       <textarea id="dialogue-draft" ref="composer" v-model="draft" rows="2" :maxlength="byteLimit" aria-label="给大肥鱼的消息" placeholder="给大肥鱼发消息" @keydown.enter="enter"></textarea>
-      <button id="dialogue-send" class="primary-action" type="submit" :disabled="!canSend">{{ appendMode ? '追加本轮' : queueMode ? '排到下一轮' : '发送' }}</button>
+      <button id="dialogue-send" class="primary-action" type="submit" :disabled="!canSend">{{ workCommand ? '发送工作命令' : appendMode ? '追加本轮' : queueMode ? '排到下一轮' : '发送' }}</button>
       <div v-if="turns.length" class="compose-tools" role="group" aria-label="聊天工具">
         <fieldset v-if="canChoose" class="send-destination">
           <legend class="visually-hidden">忙时消息去向</legend>

@@ -97,6 +97,18 @@ void InteractionProbe::check_dialogue_queue(std::shared_ptr<tests::UiDialogueGat
     })())JS");
     wait_for("composer round actually entered backend",[gate] { return gate->entered.load() == 4; });
     expect("busy input defaults to current run","document.querySelector('#dialogue-send').textContent==='追加本轮'");
+    evaluate("send work query outside the held model turn",R"JS((async()=>{
+        const draft=document.querySelector('#dialogue-draft'), send=document.querySelector('#dialogue-send');
+        draft.value='/work list'; draft.dispatchEvent(new Event('input')); await Promise.resolve();
+        if(send.disabled || send.textContent!=='发送工作命令') return false;
+        send.click(); return true;
+    })())JS");
+    expect("host work receipt appears before releasing model and leaves the turn untouched",R"JS((()=>{
+        const last=document.querySelector(':nth-last-child(1 of .turn)');
+        return !document.querySelector('#dialogue-draft').value && last?.dataset.exit==='pending' &&
+            !last.querySelector('.turn-input') && [...document.querySelectorAll('.history-message .incoming')].some(row=>
+                row.querySelector('b')?.textContent.includes('本体回执') && row.textContent.includes('本档案还没有领域委托'));
+    })())JS");
     evaluate("focus current input","document.querySelector('#dialogue-draft').focus(); document.activeElement.id==='dialogue-draft'");
     call("input supplement before stop",L"Input.insertText",{{"text","留在本轮的补充"}});
     key("append using Enter","Enter",13);
