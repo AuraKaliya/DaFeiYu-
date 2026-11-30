@@ -2,6 +2,7 @@
 #include "persona.hpp"
 #include "main_messages.hpp"
 #include <dafeiyu/digest.hpp>
+#include <dafeiyu/model_client.hpp>
 #include <dafeiyu/plugin_hooks.hpp>
 #include <algorithm>
 #include <random>
@@ -10,6 +11,27 @@ namespace dfy::app {
 using runtime::OperationState;
 namespace {
 constexpr std::size_t display_turn_limit = 16;
+// 只将受信的失败类别转换成操作提示，私有异常和供应商响应留在诊断通道。
+std::string user_failure(const std::exception_ptr& error,agent::TurnFailure stage) {
+    try { if (error) std::rethrow_exception(error); }
+    catch (const model::MissingCredential& missing) {
+        const auto& name=missing.variable;
+        if (!name.empty() && name.size()<=128 && name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_0123456789")==name.npos)
+            return "缺少模型密钥。请在 Windows 用户环境变量中设置 "+name+"，退出并重新启动大肥鱼后再发送。";
+        return "缺少模型密钥。请检查模型配置指定的环境变量，重新启动大肥鱼后再发送。";
+    } catch (const std::exception& exception) {
+        const std::string_view reason=exception.what();
+        if (reason=="credentials: expected printable ASCII without whitespace" || reason=="model: HTTP 401")
+            return "模型密钥无效。请核对配置中的密钥，重新启动大肥鱼后再发送。";
+        if (reason=="model: HTTP 403") return "模型服务拒绝访问。请检查账号和模型权限。";
+        if (reason=="model: HTTP 429") return "模型服务已限流。请稍后再发送，并检查账号额度。";
+        if (reason=="network: timeout") return "模型请求超时。请检查网络，或在本体设置中调整请求超时。";
+        if (reason.starts_with("network: WinHTTP error ")) return "无法连接模型服务。请检查网络和代理设置后再发送。";
+    } catch (...) {}
+    if (stage==agent::TurnFailure::model || stage==agent::TurnFailure::model_response)
+        return "模型未能返回可用回复。请稍后再发送；若持续失败，可在设置中查看运行日志。";
+    return "本轮处理失败。请查看设置中的运行日志，再决定是否重新发送。";
+}
 }
 
 // 接纳问答并固定唯一回合，拒绝覆盖尚待退出的工作。
@@ -122,6 +144,7 @@ void Conversation::update_display(const agent::TurnDiagnostics& status, const st
     }
     if (completed) {
         turn.result = status.result;
+        turn.failure_hint = completed->failure_hint;
         if ((!main_messages_ || !user_output_) && status.result == OperationState::succeeded && !completed->error) {
             turn.answer = completed->answer;
             display_bytes_ += turn.answer.size();
@@ -183,6 +206,7 @@ std::optional<CompletedTurn> Conversation::advance() {
             try { completed->answer = current_->answer(); }
             catch (...) { completed->error = std::current_exception(); }
         }
+        if (status.result==OperationState::failed) completed->failure_hint=user_failure(completed->error,status.failure);
         reported_ = true;
     }
 

@@ -15,6 +15,7 @@ struct CompletedTurn {
     std::string answer;
     std::exception_ptr error;
     bool user_facing = false;
+    std::string failure_hint;
 };
 // 仅供受信界面读取的本进程对话，使用正式会话签发的回合身份。
 struct DisplayedTurn {
@@ -25,6 +26,7 @@ struct DisplayedTurn {
     bool accepts_input = false;
     std::uint64_t input_revision = 0;
     std::vector<agent::TurnInput> inputs;
+    std::string failure_hint;
 };
 struct QueuedDialogue {
     std::uint64_t message;

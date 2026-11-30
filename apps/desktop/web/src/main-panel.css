@@ -53,6 +53,7 @@ button:disabled { cursor: default }
 .incoming { margin-left: 32px; background: #edf2ee; border-radius: 4px 14px 14px }
 .outgoing { margin-right: 32px; align-self: flex-end; background: #e0eef7; border-radius: 14px 4px 14px 14px }
 .turn-status { margin: 0 8px }
+.failure-notice { border-inline-start: 3px solid #bd714b; background: #fff4ec; color: #783f29; border-radius: 4px; margin-block: 4px; padding: 8px 12px; overflow-wrap: anywhere; line-height: 1.55 }
 .queue-origin { padding-inline-start: 8px; font-weight: 400 }
 .turn-input { background: #ebf0e7; border-inline-start: 2px solid #81a28c }
 .input-receipt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 12px }

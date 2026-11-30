@@ -21,7 +21,7 @@ type InputState = 'waiting' | 'submitted' | 'cancelled' | 'deadline' | 'limit' |
 interface TurnInput { readonly message: string; readonly text: string; readonly state: InputState; readonly modelStep: string }
 interface Turn {
   readonly session: string; readonly turn: string; readonly prompt: string; readonly answer: string;
-  readonly result: Operation; readonly exit: Operation; readonly queuedMessage: string; readonly acceptsInput: boolean; readonly inputs: readonly TurnInput[];
+  readonly failureHint?: string; readonly result: Operation; readonly exit: Operation; readonly queuedMessage: string; readonly acceptsInput: boolean; readonly inputs: readonly TurnInput[];
 }
 interface QueuedMessage { readonly session: string; readonly message: string; readonly text: string }
 type Poll = { type: 'dialogue.read'; revision: string; command: string } | { type: 'room.read' };
@@ -187,7 +187,7 @@ function isTurnInput(value: unknown): value is TurnInput {
 function isTurn(value: unknown): value is Turn {
   return isRecord(value) && isDecimal(value.session) && isDecimal(value.turn) &&
     isDecimal(value.queuedMessage) && typeof value.prompt === 'string' && typeof value.answer === 'string' &&
-    typeof value.acceptsInput === 'boolean' && Array.isArray(value.inputs) && value.inputs.every(isTurnInput) &&
+    (value.failureHint === undefined || typeof value.failureHint === 'string') && typeof value.acceptsInput === 'boolean' && Array.isArray(value.inputs) && value.inputs.every(isTurnInput) &&
     operations.has(value.result) && operations.has(value.exit);
 }
 
@@ -757,6 +757,7 @@ onUnmounted(() => {
             <b>{{ entry.row.sender === 'host' ? '本体回执' : entry.row.sender === 'assistant' ? '大肥鱼' : '你' }} <MessageTime :record="entry.row" /></b><MessageBody :text="entry.row.text" :frames="frames" />
             <MessageReceipt v-if="entry.row.sender === 'user'" :record="entry.row" :lookup="messages.receipt" />
           </div>
+          <div v-if="typeof entry.row.receipt.failureHint === 'string'" class="turn-status failure-notice" role="note">{{ entry.row.receipt.failureHint }}</div>
         </li>
         <li v-else class="turn" :data-entry="entry.key" :data-turn="entry.turn.turn" :data-result="entry.turn.result" :data-exit="entry.turn.exit" :data-queued-message="entry.turn.queuedMessage">
           <div class="message outgoing" :data-stored-message="entry.prompt?.message"><b>你<span v-if="entry.turn.queuedMessage !== '0'" class="queue-origin">从待发队列发出</span> <MessageTime :record="entry.prompt" /></b><MessageBody :text="entry.prompt?.text ?? entry.turn.prompt" :frames="frames" />
@@ -769,7 +770,7 @@ onUnmounted(() => {
             </MessageReceipt>
           </div>
           <div v-for="answer in entry.answers" :key="answer.message" class="message incoming" :data-stored-message="answer.message"><b>大肥鱼 <MessageTime :record="answer" /></b><MessageBody :text="answer.text" :frames="frames" /></div>
-          <div v-if="!entry.answers.length || entry.turn.result !== 'succeeded'" class="turn-status">{{ entry.turn.result === 'succeeded' && entry.turn.answer.trim() ? '本轮已完成，答复投递待核对' : statusText[entry.turn.result] }}</div>
+          <div v-if="!entry.answers.length || entry.turn.result !== 'succeeded'" class="turn-status" :class="{ 'failure-notice': entry.turn.result === 'failed' }">{{ entry.turn.failureHint || (entry.turn.result === 'succeeded' && entry.turn.answer.trim() ? '本轮已完成，答复投递待核对' : statusText[entry.turn.result]) }}</div>
           <small v-if="entry.turn.result !== 'pending' && entry.turn.exit === 'pending'" class="turn-status">本轮仍在收尾</small>
         </li>
         </template>

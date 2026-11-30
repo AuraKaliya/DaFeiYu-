@@ -130,7 +130,7 @@ nlohmann::json dialogue_response(Host& host, const nlohmann::json& request, cons
                     inputs.push_back({{"message",std::to_string(input.message)},{"text",input.text},{"state",agent::input_state_name(input.state)},
                         {"modelStep",std::to_string(input.model_step)}});
                 turns.push_back({{"session",std::to_string(turn.run.session)},{"turn",std::to_string(turn.run.sequence)},
-                    {"prompt",turn.prompt},{"answer",turn.answer},{"result",operation_state(turn.result)},{"exit",operation_state(turn.exit)},
+                    {"prompt",turn.prompt},{"answer",turn.answer},{"failureHint",turn.failure_hint},{"result",operation_state(turn.result)},{"exit",operation_state(turn.exit)},
                     {"queuedMessage",std::to_string(turn.queued_message)},{"acceptsInput",turn.accepts_input},{"inputs",std::move(inputs)}});
             }
             queue = nlohmann::json::array();

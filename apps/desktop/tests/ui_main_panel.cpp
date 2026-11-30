@@ -2,6 +2,7 @@
 #include "ui_fixture_messages.hpp"
 #include "ui_main_panel_fixture.hpp"
 #include <algorithm>
+#include <dafeiyu/model_client.hpp>
 #include <cstdio>
 
 namespace dfy::tests {
@@ -13,7 +14,7 @@ std::unique_ptr<app::Application> open_panel_fixture(const std::filesystem::path
         [gate](const auto&, const auto& request) -> model::Response {
             const auto messages = fixture_business_messages(request.messages);
             const auto& text = messages.back().content;
-            if (text == "模拟请求失败") throw std::runtime_error("fixed private provider error");
+            if (text == "晚上好") throw model::MissingCredential("DEEPSEEK_API_KEY");
             if (text == "等待桌面停止") {
                 ++gate->entered;
                 if (!gate->release.try_acquire_for(std::chrono::seconds(15))) throw std::runtime_error("UI fixture gate timed out");
@@ -199,10 +200,10 @@ void InteractionProbe::start_main_panel(std::shared_ptr<const FrameChecks> check
     });
     evaluate("remove probe document","document.querySelector('iframe').remove(); true");
     wait_for("separate document exited",[checks] { return checks->destroyed == 1 && !checks->active; });
-    evaluate("enter a fixed failure request","const box=document.querySelector('#dialogue-draft'); box.focus(); box.value='模拟请求失败'; box.dispatchEvent(new Event('input')); true");
+    evaluate("enter a fixed failure request","const box=document.querySelector('#dialogue-draft'); box.focus(); box.value='晚上好'; box.dispatchEvent(new Event('input')); true");
     key("send failure using Enter","Enter",13);
     expect("failed round without exception text","document.querySelectorAll('.turn').length === 2 && document.querySelector(':nth-last-child(1 of .turn)').dataset.result === 'failed' && "
-        "document.querySelector(':nth-last-child(1 of .turn) .turn-status').textContent === '本轮回复失败' && !document.body.textContent.includes('fixed private provider error')");
+        "document.querySelector(':nth-last-child(1 of .turn) .turn-status').textContent.includes('DEEPSEEK_API_KEY') && document.querySelector('.failure-notice').textContent.includes('重新启动')");
     call("open other top document",L"Page.navigate",{{"url",utf8(std::wstring(center_url)+L"#room-idle")}});
     expect("other local document loaded","!!document.querySelector('#room-draft')");
     evaluate("other top document cannot submit or read dialogue",R"JS((async()=>{

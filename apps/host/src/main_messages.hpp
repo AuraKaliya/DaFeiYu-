@@ -238,6 +238,7 @@ class MainMessages : public std::enable_shared_from_this<MainMessages> {
     void bind_parent(agent::RunId run,const ChatOrigin& origin);
     std::pair<agent::RunId,std::int64_t> parent_{};
     ChatOrigin parent_origin_;
+    nlohmann::json parent_receipt_;
     std::map<std::string,PendingWrite> replies_;
     struct PendingInput { nlohmann::json envelope; std::int64_t stored_utc_ms; ChatOrigin origin; bool write_failed; };
     std::map<std::int64_t,PendingInput> pending_;

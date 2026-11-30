@@ -15,7 +15,7 @@ namespace {
 std::string send_request(const Config& config, const std::string& body) {
     const char* value = std::getenv(config.api_key_env.c_str());
     const std::string key = value ? value : "";
-    if (key.empty()) throw std::runtime_error("credentials: missing environment variable " + config.api_key_env);
+    if (key.empty()) throw MissingCredential(config.api_key_env);
     if (std::any_of(key.begin(), key.end(), [](unsigned char c) { return c <= 32 || c >= 127; }))
         throw std::runtime_error("credentials: expected printable ASCII without whitespace");
 

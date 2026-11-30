@@ -17,6 +17,7 @@ Json user_envelope(std::string_view route, const std::string& text, const std::s
 void MainMessages::bind_parent(agent::RunId run,const ChatOrigin& origin) {
     parent_={run,origin.message};
     parent_origin_=origin;
+    parent_receipt_=nullptr;
 }
 // 以原后台的身份记录失败，存储层错误与 Agent Trace 独立。
 void MainMessages::storage_failed() const noexcept {
@@ -24,6 +25,7 @@ void MainMessages::storage_failed() const noexcept {
 }
 // 已取得的回执可重试写盘，外部效果不能重放。
 void MainMessages::publish(const ChatOrigin& origin,const Json& receipt) {
+    if (origin.message && origin.message==parent_origin_.message) parent_receipt_=receipt;
     chat_log_.admission(origin,receipt);
     save_receipt(origin,receipt);
 }
@@ -325,6 +327,10 @@ void MainMessages::observe(agent::RunId run, const std::vector<agent::TurnInput>
     const auto disposition=!completed->user_facing ? "internal" : !succeeded ? "no_answer" : has_text ? "user_text" : "empty";
     chat_log_.settled(parent_.first==run ? parent_origin_ : ChatOrigin{},run,
         cancelled ? "cancelled" : succeeded ? "succeeded" : "failed",disposition);
+    if (completed->user_facing && !completed->failure_hint.empty() && parent_.first==run && parent_receipt_.is_object()) {
+        parent_receipt_["failureHint"]=completed->failure_hint;
+        save_receipt(parent_origin_,parent_receipt_);
+    }
     if (completed->user_facing && succeeded && has_text) final_reply(run,completed->answer);
 }
 }
