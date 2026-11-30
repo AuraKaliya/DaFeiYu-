@@ -7,6 +7,7 @@
 #include "probe_host.hpp"
 #include "browser_lifetime.hpp"
 #include "panel_activation.hpp"
+#include "tray_resource.h"
 #include "management/client.hpp"
 #include "management/resident_connection.hpp"
 #include "management/run_protocol.hpp"
@@ -582,8 +583,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
 #else
         state->assets = dfy::app::executable_directory()/L"ui";
 #endif
-        WNDCLASSW kind{}; kind.lpfnWndProc = procedure; kind.hInstance = instance; kind.lpszClassName = dfy::ui::panel_window_class;
-        kind.hCursor = LoadCursorW(nullptr,IDC_ARROW); if (!RegisterClassW(&kind)) throw std::runtime_error("window class failed");
+        WNDCLASSEXW kind{};
+        kind.cbSize = sizeof(kind);
+        kind.lpfnWndProc = procedure;
+        kind.hInstance = instance;
+        kind.lpszClassName = dfy::ui::panel_window_class;
+        kind.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+        kind.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(IDI_DAFEIYU));
+        kind.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_DAFEIYU), IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+        if (!RegisterClassExW(&kind)) throw std::runtime_error("window class failed");
         const DWORD extended = automatic ? WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW : 0;
         const auto title = state->main_panel ? L"大肥鱼管理中心" : state->room_preview ? L"大肥鱼管理中心 · 首屏预览" : L"大肥鱼管理中心 · U01 验证";
         state->handle = CreateWindowExW(extended,kind.lpszClassName,title,WS_OVERLAPPEDWINDOW,

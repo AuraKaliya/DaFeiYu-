@@ -7,6 +7,10 @@ target_link_libraries(dfy_resident_tray PRIVATE dfy_build_options shell32 user32
 target_compile_definitions(dfy_resident_tray PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 dfy_group_target(dfy_resident_tray App)
 
+# 桌面与纯终端发行都携带带托盘的本体，随图标保留美术署名与许可。
+install(FILES resources/artwork/NOTICE resources/artwork/LICENSE-ARTWORK
+  DESTINATION licenses/whale-girl CONFIGURATIONS Release COMPONENT Runtime)
+
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
